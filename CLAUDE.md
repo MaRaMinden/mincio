@@ -12,6 +12,15 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 - `manual` checks are done by a person, locally until staging exists (SPEC.md, "Local first": no VPS or live Authentik before all of v1 works locally); note them in the PR description.
 - Do not build things the spec lists as out of scope (CSV, Markdown download, callouts, quotes, sign-up page, AI writing to the workspace, …).
 
+## Tests first
+
+Each issue's tests are written from its SPEC.md checks before the code:
+
+1. The plan lists the test titles (one or more per check, each starting with the ID) and, for e2e tests, the roles and labels the UI will use.
+2. The first commit holds only these tests. Run them once and make sure they fail for the right reason (the feature is missing), not because of a typo or setup error.
+3. Then implement until `npm run check` passes.
+4. Never change a test just to make it pass. If a test was wrong, fix it and say why in the PR description.
+
 ## Definition of done for a PR
 
 1. `npm run check` passes (typecheck, build, unit tests, e2e tests).
