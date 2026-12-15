@@ -4,8 +4,10 @@
 //   node scripts/check-requirements.ts            report only (CI)
 //   node scripts/check-requirements.ts --strict M1  fail if an automated ID of M0..M1 has no test
 //
-// A test "names" an ID when the ID appears in a test file under test/ or e2e/,
-// usually in the test title: test("DB-3: deleting a row hides its links", ...).
+//
+// A test "names" an ID when its title starts with it: test("DB-3: deleting a row hides its links", ...).
+//
+// An ID only mentioned in another test's title or body does not count.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -42,7 +44,7 @@ function testedIds(): Set<string> {
     readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
   for (const dir of ["test", "e2e"]) {
     for (const file of walk(join(ROOT, dir)).filter((f) => /\.(test|spec)\.ts$/.test(f))) {
-      for (const m of readFileSync(file, "utf8").matchAll(/\b([A-Z]{2,3}-\d+)\b/g)) ids.add(m[1]);
+      for (const m of readFileSync(file, "utf8").matchAll(/\btest(?:\.\w+)?\(\s*["`]([A-Z]{2,3}-\d+):/g)) ids.add(m[1]);
     }
   }
   return ids;

@@ -12,6 +12,7 @@ import type { DB } from "./db.ts";
 import { readFile, storeFile } from "./files.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { createMcpEndpoint } from "./mcp.ts";
+import { pageMarkdown, ReadError } from "./read.ts";
 import { applyMutation, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -29,6 +30,12 @@ type Env = {
 
 /** Routes that answer without a session. Every other /api route needs one (AC-3). */
 export const PUBLIC_API_ROUTES = ["/api/auth/*", "/api/config"];
+
+/**
+ * The only /api routes that also accept a personal API key (AI-5): read-only GETs.
+ * Every other /api route needs a session, so a key can never change data (AI-2).
+ */
+const API_KEY_ROUTES: { method: string; path: RegExp }[] = [{ method: "GET", path: /^\/api\/pages\/[^/]+\.md$/ }];
 
 const SECURITY_HEADERS = {
   // SEC-2: no inline scripts; styles may be inline because the editor and the design use style attributes.
@@ -108,11 +115,12 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   // Tells the sign-in page whether to show the Authentik button.
   app.get("/api/config", (c) => c.json({ oidc: config.oidc !== null }));
 
-  // AC-3: everything else under /api needs a valid session. API keys and OAuth tokens
-  // are for /mcp only (AI-2), so no AI credential can reach a route that changes data.
+  // AC-3: everything else under /api needs a valid session. OAuth tokens are for /mcp only and API keys
+  // for /mcp and the routes in API_KEY_ROUTES (AI-2, AI-5), so no AI credential can reach a route that changes data.
   app.use("/api/*", async (c, next) => {
     const principal = await authenticate(c.req.raw);
-    if (principal?.via !== "session") return c.json({ error: "Not signed in" }, 401);
+    const keyAllowed = API_KEY_ROUTES.some((r) => r.method === c.req.method && r.path.test(c.req.path));
+    if (principal?.via !== "session" && !(keyAllowed && principal?.via === "api-key")) return c.json({ error: "Not signed in" }, 401);
     c.set("user", principal.user);
     await next();
   });
@@ -138,6 +146,16 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
 
   // PG-4: what a link to a page finds: open, in the trash (with what to restore), or gone.
   app.get("/api/pages/:id", (c) => {
+    // AI-5: `<id>.md` is the page as Markdown, the complete read_page output.
+    const markdownId = c.req.param("id").match(/^(.+)\.md$/)?.[1];
+    if (markdownId) {
+      try {
+        return c.body(pageMarkdown(db, markdownId), 200, { "Content-Type": "text/markdown; charset=utf-8" });
+      } catch (error) {
+        if (error instanceof ReadError) return c.json({ error: error.message }, error.status);
+        throw error;
+      }
+    }
     const status = pageStatus(db, c.req.param("id"));
     return status ? c.json(status) : c.json({ error: "Page not found" }, 404);
   });
