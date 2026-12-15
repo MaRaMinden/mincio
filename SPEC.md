@@ -259,7 +259,7 @@ At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name an
 
 | Token | Value | Used for |
 | --- | --- | --- |
-| Font | Inter 400, 500, 600, 700; body 15 px; page title 36 px; database title 32 px; heading 22 px | All text |
+| Font | Inter 400, 500, 600, 700, bundled with the app (SIL Open Font License), never loaded from another site; body 15 px; page title 36 px; database title 32 px; heading 22 px | All text |
 | Text | `#1f2328` | Body text |
 | Muted text | `#5f636a` | Labels, breadcrumbs, secondary text |
 | Border | `#e5e5e3`; light `#efefed` | Lines, table cells, inputs |
@@ -274,6 +274,7 @@ At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name an
 | Icons | A few inline stroke SVG icons, no icon library | Menus, search, buttons |
 
 - unit: a CI script finds no colour value outside the tokens file.
+- unit: the built app contains the Inter font file and its licence, and its styles load no font from another site.
 
 ## Tech stack
 
