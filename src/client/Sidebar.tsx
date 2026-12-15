@@ -106,6 +106,7 @@ export function Sidebar({ open, currentId, onClose, onSignOut }: Props) {
         {loaded && pages.length === 0 ? <span className="sidebar-item muted">No pages yet</span> : renderList(null, 0)}
       </div>
       <button className="sidebar-item muted" type="button" onClick={() => createPage(null)}>+ New page</button>
+      <NavLink to="/trash" className="sidebar-item">Trash</NavLink>
       <NavLink to="/settings" className="sidebar-item">Settings</NavLink>
       <button className="sidebar-item muted" type="button" onClick={onSignOut}>Sign out</button>
     </nav>
