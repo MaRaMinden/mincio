@@ -20,6 +20,19 @@ Each issue's tests are written from its SPEC.md checks before the code:
 2. The first commit holds only these tests. Run them once and make sure they fail for the right reason (the feature is missing), not because of a typo or setup error.
 3. Then implement until `npm run check` passes.
 4. Never change a test just to make it pass. If a test was wrong, fix it and say why in the PR description.
+5. Before pushing, the owner tests the change by hand (see "Local check before pushing").
+
+## Local check before pushing
+
+Every change that runs in the app is tried by hand on a hot-reloading dev instance after `npm run check` passes and before anything is pushed, so CI only runs on changes the owner has seen working.
+
+1. Start `npm run dev` in the background in this checkout. It prints the URL to open; each checkout has its own ports, so parallel worktrees don't collide.
+2. Create the accounts the change needs with `npm run user -- add <email> [name]` (two for anything collaborative or live, such as co-editing or change events). These are local test accounts: print each email and password in chat.
+3. Create the data that shows the change, including its edge cases: through the app's API or a small seed script, not by editing the database by hand where the app can do it. Then open the URL in the browser pane and sign in to check the setup works.
+4. Give the owner the URL, the accounts with their passwords, and step-by-step instructions for each check of the issue plus anything that changed in the plan: where to click, what to type and what should happen (for two-browser checks, say to use a second browser or a private window). Then wait. Fix what they report in the running instance (it reloads on save), re-run the affected tests, and ask again.
+5. Push and open the PR only after the owner says it works. Then stop the dev server.
+
+Changes that cannot be seen in the app (tests only, scripts, docs) skip this check; say so when asking to push.
 
 ## Definition of done for a PR
 
@@ -33,7 +46,7 @@ Each issue's tests are written from its SPEC.md checks before the code:
 | Command | What it does |
 | --- | --- |
 | `npm install` | install dependencies (Node 24) |
-| `npm run dev` | server on :3000 (restarts on change) and Vite on :5173 (reloads on change, proxies `/api`); open :5173. Also separately: `dev:server`, `dev:client` |
+| `npm run dev` | server (restarts on change) and Vite (reloads on change, proxies `/api`) on two ports picked per checkout (`DEV_PORT=<n>` overrides: server n, Vite n+1); open the URL it prints. Also separately: `dev:server` (:3000), `dev:client` (:5173) |
 | `npm run user -- add <email> [name]` | create an account and print its password (also `reset-password`, `remove`) |
 | `npm run typecheck` | `tsc` in strict mode, no output files |
 | `npm run build` | build the client into `dist/client` |
