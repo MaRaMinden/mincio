@@ -9,7 +9,7 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 - Each requirement ID outside the NF table has one GitHub issue, titled `ID · Name` (e.g. `PG-1 · Page tree`), in its GitHub milestone (`M1 · Collaborative pages`, …), with the requirement's text and checks from SPEC.md as the body. A new ID in SPEC.md gets its issue with `gh issue create --milestone`.
 - Work on one issue (one requirement ID) per pull request. If the spec is unclear or wrong, change SPEC.md in the same PR and say so in the PR description; never quietly do something else.
 - Every automated check in SPEC.md becomes a test whose title starts with the ID: `test("DB-3: deleting a row hides its links", …)`.
-- `manual` checks are done by a person on staging; note them in the PR description.
+- `manual` checks are done by a person, locally until staging exists (SPEC.md, "Local first": no VPS or live Authentik before all of v1 works locally); note them in the PR description.
 - Do not build things the spec lists as out of scope (CSV, Markdown download, callouts, quotes, sign-up page, AI writing to the workspace, …).
 
 ## Definition of done for a PR
