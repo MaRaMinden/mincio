@@ -93,12 +93,17 @@ export function connectEvents() {
   };
 }
 
+/** The tree as it is shown now (for tests and non-React code). */
+export function treeSnapshot(): Snapshot {
+  return snapshot;
+}
+
 export function useTree(): Snapshot {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => snapshot,
+    treeSnapshot,
   );
 }

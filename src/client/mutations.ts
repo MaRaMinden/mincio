@@ -5,6 +5,7 @@
 import type { Mutation } from "../shared/pages.ts";
 import { api, ApiError } from "./api.ts";
 import { isOffline } from "./connection.ts";
+import { reloadTrash, trashListening } from "./trash.ts";
 import { reloadTree, revert, showError, showMutation } from "./tree.ts";
 
 const OFFLINE_MESSAGE = "You are offline. The change was not saved.";
@@ -55,6 +56,8 @@ async function flush() {
       );
       revert();
       await reloadTree().catch(() => {});
+      // The trash hides an entry at once (hideTrashed); a refused restore or purge brings it back.
+      if (trashListening()) await reloadTrash().catch(() => {});
     }
   }
   sending = false;
