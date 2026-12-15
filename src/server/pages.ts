@@ -1,4 +1,4 @@
-import type { Mutation, TreePage } from "../shared/pages.ts";
+import type { Mutation, TrashedPage, TreePage } from "../shared/pages.ts";
 import type { DB } from "./db.ts";
 
 /** A mutation the server refuses, with a sentence that says why. */
@@ -53,6 +53,39 @@ function subtree(db: DB, id: string): string[] {
 }
 
 /**
+ * PG-6: a trashed page and every page below it that was deleted at the same
+ * moment. One `page.delete` stamps one timestamp on the whole subtree, while a
+ * sub-page trashed earlier keeps its own, older one and so is not part of the set.
+ */
+function trashSet(db: DB, id: string): string[] {
+  return (
+    db
+      .prepare(
+        `with recursive sub(id) as (
+           select id from pages where id = ?
+           union
+           select p.id from pages p join sub on p.parent_id = sub.id
+           where p.deleted_at = (select deleted_at from pages where id = ?)
+         ) select id from sub`,
+      )
+      .all(id, id) as { id: string }[]
+  ).map((r) => r.id);
+}
+
+/** PG-6: the trash lists the root of each deleted set, newest first. */
+export function listTrash(db: DB): TrashedPage[] {
+  return db
+    .prepare(
+      `select p.id, p.kind, p.title, p.deleted_at as deletedAt from pages p
+       left join pages parent on parent.id = p.parent_id
+       where p.deleted_at is not null
+         and (parent.id is null or parent.deleted_at is null or parent.deleted_at != p.deleted_at)
+       order by p.deleted_at desc, p.id desc`,
+    )
+    .all() as TrashedPage[];
+}
+
+/**
  * CO-4: applies one mutation. Every mutation is idempotent, so applying it a
  * second time changes nothing. Returns whether the tree changed.
  */
@@ -92,6 +125,35 @@ export function applyMutation(db: DB, m: Mutation, userId: string): boolean {
         let changed = 0;
         for (const id of ids) changed += update.run(now, id).changes;
         return changed > 0;
+      }
+      case "page.restore": {
+        const page = requirePage(db, m.id);
+        if (!page.deleted_at) return false;
+        const parent = page.parent_id ? find(db, page.parent_id) : undefined;
+        if (page.kind === "row") {
+          if (parent?.deleted_at) throw new MutationError(400, "Restore its database first.");
+        } else if (page.parent_id && (!parent || parent.deleted_at)) {
+          // The old place is gone or in the trash: the page comes back at the top level.
+          db.prepare("update pages set parent_id = null where id = ?").run(m.id);
+        }
+        db.prepare("update pages set deleted_at = null where id in (select value from json_each(?))").run(
+          JSON.stringify(trashSet(db, m.id)),
+        );
+        return true;
+      }
+      case "page.purge": {
+        const page = find(db, m.id);
+        if (!page) return false;
+        if (!page.deleted_at) throw new MutationError(400, "Only pages in the trash can be deleted permanently.");
+        const set = JSON.stringify(trashSet(db, m.id));
+        // Sub-pages trashed on their own earlier stay in the trash, now at the top level.
+        db.prepare(
+          `update pages set parent_id = null
+           where parent_id in (select value from json_each(?)) and id not in (select value from json_each(?))`,
+        ).run(set, set);
+        // PG-5 and M2 delete the set's files, cell values and relations here too.
+        db.prepare("delete from pages where id in (select value from json_each(?))").run(set);
+        return true;
       }
     }
   })();
