@@ -1,7 +1,7 @@
 // Starts a throwaway suction instance for the Playwright tests: a fresh data
-// folder, one test account, the built client (run `npm run build` first), and a
+// folder, two test accounts, the built client (run `npm run build` first), and a
 // mock OIDC provider (scripts/oidc-mock.ts) so "Sign in with Authentik" works.
-// The account's credentials go to test-results/e2e-account.json for the tests.
+// Their credentials go to test-results/e2e-account.json and e2e-settings-account.json.
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,11 +26,19 @@ const { addUser } = await import("../src/server/users.ts");
 const config = loadConfig();
 const db = openDatabase(config.dataDir);
 migrate(db, join(root, "migrations"));
+const auth = createAuth(db, config);
 const email = "e2e@example.org";
-const password = await addUser(createAuth(db, config), email, "E2E Tester");
+const password = await addUser(auth, email, "E2E Tester");
+// A second account for the password-change test (AC-1), so the main one keeps its password.
+const settingsEmail = "settings@example.org";
+const settingsPassword = await addUser(auth, settingsEmail, "Settings Tester");
 db.close();
 
 mkdirSync(join(root, "test-results"), { recursive: true });
 writeFileSync(join(root, "test-results", "e2e-account.json"), JSON.stringify({ email, password }));
+writeFileSync(
+  join(root, "test-results", "e2e-settings-account.json"),
+  JSON.stringify({ email: settingsEmail, password: settingsPassword }),
+);
 
 await import("../src/server/main.ts");

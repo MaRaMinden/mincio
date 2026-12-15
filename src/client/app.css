@@ -31,6 +31,14 @@ button { font: inherit; }
 .content { flex: 1 1 0; min-width: 0; }
 .page { max-width: var(--page-width); margin: 0 auto; padding: 40px var(--space-5) 64px; line-height: 1.6; }
 .page h1 { font-size: var(--size-title-page); line-height: 1.2; margin: 0 0 var(--space-5); }
+.brand-link { background: none; border: none; padding: 0; cursor: pointer; }
+.sidebar-item.active { background: var(--sidebar-active); color: var(--text); }
+
+/* Settings (AC-1): change password. */
+.settings-form { max-width: 360px; display: flex; flex-direction: column; gap: var(--space-4); }
+.settings-form h2 { font-size: var(--size-heading); margin: 0; }
+.settings-form .hint { font-size: var(--size-small); margin: 0; }
+.success { color: var(--text); font-size: var(--size-small); margin: 0; }
 
 /* Phone width: a top bar with a Pages button; the sidebar opens over the whole screen (UI-1). */
 .topbar, .sidebar-close { display: none; }

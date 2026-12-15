@@ -147,6 +147,7 @@ Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, 
 Users can change their own password in settings; it must have at least 12 characters.
 
 - unit: each command does what it says, and a removed user's pages still exist.
+- e2e: a user changes their password in settings; the old one stops working, and a new password under 12 characters is refused.
 
 **AC-2 · Authentik sign-in (OIDC)** (M0). Setting three environment variables (issuer URL, client ID, client secret) adds a "Sign in with Authentik" button. A first sign-in creates an account automatically; if an account with the same verified email exists, the two are linked.
 

@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The test account that scripts/e2e-server.ts creates. */
-export function account(): { email: string; password: string } {
-  return JSON.parse(readFileSync(join(import.meta.dirname, "..", "test-results", "e2e-account.json"), "utf8"));
+/** A test account that scripts/e2e-server.ts creates (the main one by default). */
+export function account(file = "e2e-account.json"): { email: string; password: string } {
+  return JSON.parse(readFileSync(join(import.meta.dirname, "..", "test-results", file), "utf8"));
 }
 
 export async function signIn(page: Page) {
