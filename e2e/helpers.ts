@@ -102,8 +102,8 @@ export async function pasteFile(page: Page, file: TestFile) {
 
 /** PG-5: drops the file onto the page body. */
 export async function dropFile(page: Page, file: TestFile) {
-  // The editor loads as its own chunk; wait for the body before dropping onto it.
-  await expect(page.getByRole("textbox", { name: "Page body" })).toBeVisible();
+  // The editor is a lazily loaded chunk: wait until the body exists.
+  await page.getByRole("textbox", { name: "Page body" }).waitFor();
   await page.evaluate(async (f) => {
     const bytes = Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0));
     const data = new DataTransfer();
