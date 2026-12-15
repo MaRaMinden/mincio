@@ -5,7 +5,7 @@ import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
-import { applyMutation, listTree, MutationError } from "./pages.ts";
+import { applyMutation, listTree, listTrash, MutationError } from "./pages.ts";
 
 type Env = {
   Variables: {
@@ -53,6 +53,9 @@ export function createApp(db: DB, auth: Auth, config: Config) {
 
   // PG-1: the page tree for the sidebar.
   app.get("/api/pages", (c) => c.json({ pages: listTree(db) }));
+
+  // PG-6: the trash view.
+  app.get("/api/trash", (c) => c.json({ pages: listTrash(db) }));
 
   // CO-4: the one endpoint for database changes; the client's mutation queue sends one mutation at a time.
   app.post("/api/mutations", async (c) => {

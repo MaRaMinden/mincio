@@ -8,6 +8,14 @@ export type TreePage = {
   title: string;
 };
 
+/** PG-6: one entry of the trash: the root of a deleted set (a page and what was deleted with it). */
+export type TrashedPage = {
+  id: string;
+  kind: "page" | "database" | "row";
+  title: string;
+  deletedAt: string;
+};
+
 /** PG-1: an empty title shows as "Untitled". */
 export function displayTitle(title: string): string {
   return title.trim() === "" ? "Untitled" : title;
@@ -58,5 +66,7 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("page.rename"), id, title }),
   z.object({ type: z.literal("page.move"), id, parentId: id.nullable() }),
   z.object({ type: z.literal("page.delete"), id }),
+  z.object({ type: z.literal("page.restore"), id }),
+  z.object({ type: z.literal("page.purge"), id }),
 ]);
 export type Mutation = z.infer<typeof Mutation>;

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -18,13 +18,17 @@ export async function signIn(page: Page, file = "e2e-account.json") {
 
 /** PG-1: creates a page with "+ New page" (or "New sub-page" on the open page) and gives it a title. */
 export async function createPage(page: Page, title: string, { sub = false } = {}) {
+  // Wait for the new page before typing, or a slow browser types into the previous page's title.
+  const before = page.url();
   if (sub) {
     await page.getByRole("button", { name: "Page actions" }).click();
     await page.getByRole("menuitem", { name: "New sub-page" }).click();
   } else {
     await page.getByRole("button", { name: "+ New page" }).click();
   }
+  await page.waitForURL((url) => url.href !== before && url.pathname.startsWith("/p/"));
   const input = page.getByLabel("Page title");
+  await expect(input).toHaveValue("");
   await input.fill(title);
   await input.press("Enter");
   await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: title, exact: true }).waitFor();
