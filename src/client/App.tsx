@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation, useMatch, useNavigate } from "react-router";
 import { api, type Me } from "./api.ts";
+import { OAuthConsent } from "./OAuthConsent.tsx";
 import { PageView } from "./PageView.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -81,6 +82,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           <Route path="/p/:id" element={<PageView me={me} />} />
           <Route path="/trash" element={<Trash />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/oauth/consent" element={<OAuthConsent />} />
           <Route
             path="*"
             element={

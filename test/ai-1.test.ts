@@ -1,24 +1,9 @@
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { serve } from "@hono/node-server";
 import { Client, StreamableHTTPClientTransport, type VersionNegotiationMode } from "@modelcontextprotocol/client";
-import { addUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { running } from "./helpers.ts";
 
 const TOOLS = ["query_database", "read_page", "search"];
-
-/** A running suction server and a session cookie (AI-2 adds API keys and OAuth tokens). */
-async function running() {
-  const { app, auth } = setup();
-  const password = await addUser(auth, "ai@example.org", "Ada");
-  const cookie = sessionCookie(await signIn(app, "ai@example.org", password));
-  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-    const s = serve({ fetch: app.fetch, port: 0 }, () => resolve(s));
-  });
-  const url = new URL(`http://localhost:${(server.address() as AddressInfo).port}/mcp`);
-  return { url, cookie, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
-}
 
 async function listToolNames(mode: VersionNegotiationMode) {
   const { url, cookie, close } = await running();

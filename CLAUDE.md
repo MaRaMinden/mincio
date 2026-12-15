@@ -59,7 +59,8 @@ Changes that cannot be seen in the app (tests only, scripts, docs) skip this che
 
 - TypeScript, strict. The server runs `.ts` files directly with Node's type stripping, so use only erasable syntax: no `enum`, no `namespace`, no parameter properties. Import local files with the `.ts` extension.
 - Server: Hono. Routes under `/api` need a session, except those in `PUBLIC_API_ROUTES` (`src/server/app.ts`); AC-3's test checks every route.
-- Credentials are checked in one place, `authenticate()` in `src/server/app.ts`, for `/api` and `/mcp`.
+- Credentials are checked in one place, `authenticate()` in `src/server/app.ts`, for `/api` and `/mcp`. It returns the user and how they proved it (`via`: session, API key or OAuth token). `/api` accepts only sessions, so an AI credential can never reach a route that changes data; `/mcp` accepts all three.
+- AI sign-in (AI-2): personal API keys (`@better-auth/api-key`, prefix `suction_`, hashed) and OAuth for chat apps (`@better-auth/mcp` with the `jwt` plugin, `cimd`). OAuth access tokens are JWTs, so `authenticate()` also checks that the user's `oauthConsent` row still exists: revoking an app in settings works on the next request. Better Auth's own endpoints (`/api/auth/api-key/*`, `/api/auth/oauth2/*`) serve settings and the consent page; they hold auth data, not workspace data, so they don't use the mutation queue. In `npm run dev`, `PUBLIC_URL` is the Vite URL (sign-in and consent pages live there; Vite also forwards `/mcp` and `/.well-known`).
 - MCP: `src/server/mcp.ts`, official SDK v2 (`@modelcontextprotocol/server`), one stateless server per request for both protocol revisions. Tools only read.
 - Data: SQLite through better-sqlite3, plain SQL, no ORM. Schema changes are new files `migrations/NNNN_name.sql`, run in order at startup (DS-2).
 - Auth: Better Auth. After adding a Better Auth plugin, run `node scripts/generate-auth-migration.ts` and save its output as the next migration.
