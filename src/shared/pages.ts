@@ -16,6 +16,37 @@ export type TrashedPage = {
   deletedAt: string;
 };
 
+/** PG-4: one entry of the @-list: a page, database or row whose title matches. */
+export type TitleHit = {
+  id: string;
+  kind: "page" | "database" | "row";
+  title: string;
+  /** The title of the parent page (or the database a row belongs to), if any. */
+  parentTitle: string | null;
+};
+
+/** PG-4: what a link to a page finds there: open, in the trash, and which set to restore. */
+export type PageStatus = {
+  id: string;
+  kind: "page" | "database" | "row";
+  title: string;
+  deletedAt: string | null;
+  /** The root of the trashed set this page belongs to; null when it is not in the trash. */
+  restoreId: string | null;
+};
+
+const PAGE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/**
+ * PG-4: the page ID in a pasted text that is exactly one suction page URL
+ * (`/p/<id>` or `<this origin>/p/<id>`); anything else gives null.
+ */
+export function pageIdFromUrl(text: string, origin: string): string | null {
+  const escaped = origin.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const match = new RegExp(`^(?:${escaped})?/p/(${PAGE_ID})$`, "i").exec(text.trim());
+  return match ? match[1]!.toLowerCase() : null;
+}
+
 /** PG-1: an empty title shows as "Untitled". */
 export function displayTitle(title: string): string {
   return title.trim() === "" ? "Untitled" : title;

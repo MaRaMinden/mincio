@@ -9,7 +9,7 @@ import type { DB } from "./db.ts";
 import { readFile, storeFile } from "./files.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { createMcpEndpoint } from "./mcp.ts";
-import { applyMutation, listTrash, listTree, MutationError } from "./pages.ts";
+import { applyMutation, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -124,6 +124,15 @@ export function createApp(db: DB, auth: Auth, config: Config) {
 
   // PG-1: the page tree for the sidebar.
   app.get("/api/pages", (c) => c.json({ pages: listTree(db) }));
+
+  // PG-4: the @-list.
+  app.get("/api/titles", (c) => c.json({ hits: lookupTitles(db, c.req.query("q") ?? "") }));
+
+  // PG-4: what a link to a page finds: open, in the trash (with what to restore), or gone.
+  app.get("/api/pages/:id", (c) => {
+    const status = pageStatus(db, c.req.param("id"));
+    return status ? c.json(status) : c.json({ error: "Page not found" }, 404);
+  });
 
   // PG-6: the trash view.
   app.get("/api/trash", (c) => c.json({ pages: listTrash(db) }));

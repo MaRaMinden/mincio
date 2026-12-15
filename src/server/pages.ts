@@ -1,4 +1,4 @@
-import type { Mutation, TrashedPage, TreePage } from "../shared/pages.ts";
+import { compareTitles, type Mutation, type PageStatus, type TitleHit, type TrashedPage, type TreePage } from "../shared/pages.ts";
 import * as Y from "yjs";
 import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
@@ -107,6 +107,45 @@ export function listTrash(db: DB): TrashedPage[] {
        order by p.deleted_at desc, p.id desc`,
     )
     .all() as TrashedPage[];
+}
+
+/** PG-4: up to 10 untrashed pages, databases and rows whose title contains `q`; prefix matches first. */
+export function lookupTitles(db: DB, q: string): TitleHit[] {
+  const select = `select p.id, p.kind, p.title, parent.title as parentTitle from pages p
+    left join pages parent on parent.id = p.parent_id
+    where p.deleted_at is null`;
+  if (q === "") return db.prepare(`${select} order by p.updated_at desc, p.id desc limit 10`).all() as TitleHit[];
+  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const hits = db.prepare(`${select} and p.title like ? escape '\\'`).all(like) as TitleHit[];
+  const needle = q.toLowerCase();
+  const rank = (h: TitleHit) => (h.title.toLowerCase().startsWith(needle) ? 0 : 1);
+  return hits.sort((a, b) => rank(a) - rank(b) || compareTitles(a, b)).slice(0, 10);
+}
+
+/**
+ * PG-4: what a link finds at a page ID. For a trashed page, `restoreId` is the root of
+ * its trashed set (the page itself or the nearest ancestor deleted at the same moment),
+ * so Restore brings the whole set back where it was (PG-6). Null when the page is gone.
+ */
+export function pageStatus(db: DB, id: string): PageStatus | null {
+  const page = db.prepare("select id, kind, title, deleted_at as deletedAt from pages where id = ?").get(id) as
+    | Omit<PageStatus, "restoreId">
+    | undefined;
+  if (!page) return null;
+  let restoreId: string | null = null;
+  if (page.deletedAt) {
+    restoreId = page.id;
+    for (;;) {
+      const parent = db
+        .prepare(
+          `select p.id from pages p join pages c on c.parent_id = p.id where c.id = ? and p.deleted_at = ?`,
+        )
+        .get(restoreId, page.deletedAt) as { id: string } | undefined;
+      if (!parent) break;
+      restoreId = parent.id;
+    }
+  }
+  return { ...page, restoreId };
 }
 
 /**

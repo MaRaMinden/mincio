@@ -5,6 +5,7 @@ import Image from "@tiptap/extension-image";
 import { Extension, type Extensions } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
 import { elementExtensions } from "../../shared/elements.ts";
+import { PageLinks } from "./page-links.ts";
 import { IMAGE_URL } from "../../shared/files.ts";
 import { uploadImage } from "../files.ts";
 
@@ -87,10 +88,12 @@ const ImageFiles = Extension.create({
  * The one place where the editor's extensions are registered. Later issues add theirs
  * here: the full element list (PG-2), Markdown input (PG-3), @-links (PG-4), images (PG-5).
  */
-export function editorExtensions({ provider, user }: { provider: HocuspocusProvider; user: { id: string; name: string } }): Extensions {
+export function editorExtensions({ provider, user, navigate }: { provider: HocuspocusProvider; user: { id: string; name: string }; navigate: (href: string) => void }): Extensions {
   return [
     // PG-2: the elements a page can hold.
     ...elementExtensions,
+    // PG-4: @-links, page URLs pasted as links, and in-app navigation on /p/ links.
+    PageLinks.configure({ navigate }),
     // PG-5: images.
     PageImage,
     ImageFiles,

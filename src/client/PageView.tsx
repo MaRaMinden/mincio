@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { displayTitle, moveTargets, type TreePage } from "../shared/pages.ts";
-import type { Me } from "./api.ts";
+import { displayTitle, moveTargets, type PageStatus, type TreePage } from "../shared/pages.ts";
+import { api, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
 import { enqueue } from "./mutations.ts";
 import { ancestors, useCreatePage } from "./Sidebar.tsx";
@@ -16,15 +16,49 @@ export function PageView({ me }: { me: Me }) {
   const { pages, loaded } = useTree();
   const page = pages.find((p) => p.id === id);
   if (!loaded) return null;
-  if (!page) {
+  if (!page && id) return <MissingPage key={id} id={id} pages={pages} />;
+  if (!page) return null;
+  return <PageContent key={page.id} page={page} pages={pages} me={me} />;
+}
+
+/**
+ * PG-4: a page that is not in the tree is in the trash (a notice with Restore) or gone
+ * for good ("Page not found"). Asked again whenever the tree changes, so Restore opens the page.
+ */
+function MissingPage({ id, pages }: { id: string; pages: TreePage[] }) {
+  const [status, setStatus] = useState<PageStatus | "gone" | null>(null);
+  useEffect(() => {
+    let current = true;
+    api<PageStatus>(`/api/pages/${id}`).then(
+      (s) => current && setStatus(s),
+      () => current && setStatus("gone"),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, pages]);
+
+  if (status === null) return null;
+  if (status === "gone" || !status.deletedAt || !status.restoreId) {
     return (
       <article className="page">
         <h1>Page not found</h1>
-        <p className="muted">This page does not exist or is in the trash.</p>
+        <p className="muted">This page was deleted permanently or never existed.</p>
       </article>
     );
   }
-  return <PageContent key={page.id} page={page} pages={pages} me={me} />;
+  const restoreId = status.restoreId;
+  return (
+    <article className="page">
+      <h1>{displayTitle(status.title)}</h1>
+      <div className="notice" role="status">
+        <span>This page is in the trash.</span>
+        <button type="button" className="btn" onClick={() => enqueue({ type: "page.restore", id: restoreId })}>
+          Restore
+        </button>
+      </div>
+    </article>
+  );
 }
 
 function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; me: Me }) {
@@ -83,7 +117,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
       <article className="page">
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
         <Suspense fallback={null}>
-          <Editor pageId={page.id} user={me} />
+          <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} />
         </Suspense>
       </article>
       {moving && <MovePicker page={page} pages={pages} onClose={() => setMoving(false)} />}
