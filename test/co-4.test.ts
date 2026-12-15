@@ -35,6 +35,8 @@ function state(db: DB) {
     // together (PG-6). Sorted by id: the trash's order comes from deletion times, which a replay renews.
     trash: listTrash(db).map((p) => p.id).sort(),
     files: db.prepare("select id from files order by id").all(),
+    // AI-3: the search index, kept in step with pages by triggers.
+    search: db.prepare("select id, title, plain_text from pages_fts order by id, title").all(),
   };
 }
 
@@ -82,6 +84,7 @@ test("CO-4: a second create with the same ID does not bring back a page deleted 
   assert.equal((await send({ type: "page.create", id, parentId: null, title: "Old" })).status, 200);
   assert.deepEqual(await tree(), []);
   assert.equal(db.prepare("select count(*) from pages").pluck().get(), 0);
+  assert.equal(db.prepare("select count(*) from pages_fts").pluck().get(), 0, "the search index forgets the page too");
 });
 
 test("CO-4: the server refuses a create whose ID was not made as a UUIDv7", async () => {
