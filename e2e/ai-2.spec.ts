@@ -78,6 +78,8 @@ test("AI-2: signing in from an app's authorization request shows the consent pag
 
   // The approved app is listed under Connected apps and can be revoked.
   await page.goto("/");
+  // Wait for the app to load, or the phone's Pages button is not there yet when openSettings looks for it.
+  await page.getByRole("heading", { name: /^Welcome, / }).waitFor();
   await openSettings(page);
   const apps = page.getByRole("list", { name: "Connected apps" });
   await expect(apps.getByText("Le Test Chat")).toBeVisible();
