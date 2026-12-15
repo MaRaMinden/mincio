@@ -1,8 +1,8 @@
-// Creates one GitHub issue per requirement in SPEC.md, labelled with its
-// milestone, using the GitHub CLI's REST calls (gh api). Run from the repo root:
+// Creates one GitHub issue per requirement in SPEC.md, in its GitHub milestone,
+// using the GitHub CLI's REST calls (gh api). Run from the repo root:
 //
 //   node scripts/create-issues.ts            show what would be created
-//   node scripts/create-issues.ts --create   create the labels and issues
+//   node scripts/create-issues.ts --create   create the milestones and issues
 //
 // Issues that already exist (same title) are skipped. GitHub lists new issues with a
 // delay, so wait a minute before running it again, or it may create duplicates.
@@ -14,6 +14,14 @@ const repo = process.env.GITHUB_REPOSITORY ?? "MaRaMinden/suction";
 const spec = readFileSync(join(import.meta.dirname, "..", "SPEC.md"), "utf8").split("\n");
 type Issue = { title: string; milestone: string; body: string };
 const issues: Issue[] = [];
+
+// Milestone titles and descriptions come from the table in "Milestones, publishing and hosting":
+// | M0 · Foundation | scope | gate |
+const milestones = new Map<string, { title: string; description: string }>();
+for (const line of spec) {
+  const row = line.match(/^\| (M\d) · ([^|]+?) \| ([^|]+?) \| ([^|]+?) \|$/);
+  if (row) milestones.set(row[1], { title: `${row[1]} · ${row[2]}`, description: `${row[3]}. Gate: ${row[4]}.` });
+}
 
 for (let i = 0; i < spec.length; i++) {
   const head = spec[i].match(/^\*\*([A-Z]{2,3}-\d+) · ([^*]+)\*\* \((M\d)[^)]*\)\.?\s*(.*)$/);
@@ -46,17 +54,23 @@ const gh = (...args: string[]) => execFileSync("gh", ["api", ...args], { encodin
 const existing = new Set(
   gh("--paginate", `repos/${repo}/issues?state=all&per_page=100`, "--jq", ".[].title").split("\n").filter(Boolean),
 );
-const labels = new Set(gh("--paginate", `repos/${repo}/labels?per_page=100`, "--jq", ".[].name").split("\n"));
-for (const milestone of new Set(issues.map((i) => i.milestone))) {
-  if (!labels.has(milestone)) {
-    gh(`repos/${repo}/labels`, "-f", `name=${milestone}`, "-f", "color=3b6fd4", "-f", `description=Milestone ${milestone}`);
-  }
+// Milestone number by its short name ("M0"), creating missing milestones from the table.
+const numbers = new Map<string, string>();
+for (const line of gh("--paginate", `repos/${repo}/milestones?state=all&per_page=100`, "--jq", '.[] | "\\(.number) \\(.title)"').split("\n")) {
+  const m = line.match(/^(\d+) (M\d)\b/);
+  if (m) numbers.set(m[2], m[1]);
+}
+for (const short of new Set(issues.map((i) => i.milestone))) {
+  if (numbers.has(short)) continue;
+  const m = milestones.get(short);
+  if (!m) throw new Error(`${short} is not in the milestone table in SPEC.md`);
+  numbers.set(short, gh(`repos/${repo}/milestones`, "-f", `title=${m.title}`, "-f", `description=${m.description}`, "--jq", ".number").trim());
 }
 for (const issue of issues) {
   if (existing.has(issue.title)) {
     console.log(`exists  ${issue.title}`);
     continue;
   }
-  gh(`repos/${repo}/issues`, "-f", `title=${issue.title}`, "-f", `body=${issue.body}`, "-f", `labels[]=${issue.milestone}`);
+  gh(`repos/${repo}/issues`, "-f", `title=${issue.title}`, "-f", `body=${issue.body}`, "-F", `milestone=${numbers.get(issue.milestone)}`);
   console.log(`created ${issue.title}`);
 }
