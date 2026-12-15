@@ -32,6 +32,13 @@ button { font: inherit; }
 .page { max-width: var(--page-width); margin: 0 auto; padding: 40px var(--space-5) 64px; line-height: 1.6; }
 .page h1 { font-size: var(--size-title-page); line-height: 1.2; margin: 0 0 var(--space-5); }
 
+/* Phone width: a top bar with a Pages button; the sidebar opens over the whole screen (UI-1). */
+.topbar, .sidebar-close { display: none; }
 @media (max-width: 640px) {
-  .sidebar { max-width: none; border-right: none; border-bottom: 1px solid var(--sidebar-border); }
+  .shell { display: block; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; padding: var(--space-2) var(--space-4); background: var(--sidebar-bg); border-bottom: 1px solid var(--sidebar-border); }
+  .sidebar { display: none; }
+  .sidebar.open { display: flex; position: fixed; inset: 0; max-width: none; border: none; overflow-y: auto; }
+  .sidebar-close { display: inline-block; }
+  .page { padding: var(--space-6) var(--space-4) 64px; }
 }
