@@ -224,7 +224,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 **Data safety in v1**
 
-**DS-1 · Backups** (M0). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into suction.
+**DS-1 · Backups** (M3). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into suction.
 
 - manual: provider backups are switched on for the VPS.
 
