@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { Extensions } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
+import { elementExtensions } from "../../shared/elements.ts";
 import { PageLinks } from "./page-links.ts";
 
 /** How many cursor colours tokens.css defines (--cursor-1 … --cursor-6). */
@@ -26,9 +26,8 @@ function slotOf(user: Record<string, unknown>): string {
  */
 export function editorExtensions({ provider, user, navigate }: { provider: HocuspocusProvider; user: { id: string; name: string }; navigate: (href: string) => void }): Extensions {
   return [
-    // Collaboration brings its own undo history. Quotes are out of scope; the
-    // remaining PG-2 elements come with PG-2.
-    StarterKit.configure({ undoRedo: false, blockquote: false, strike: false, underline: false, code: false, link: { openOnClick: false, autolink: true, linkOnPaste: true } }),
+    // PG-2: the elements a page can hold.
+    ...elementExtensions,
     // PG-4: @-links, page URLs pasted as links, and in-app navigation on /p/ links.
     PageLinks.configure({ navigate }),
     // CO-1: the page body is a Yjs document synced through Hocuspocus.

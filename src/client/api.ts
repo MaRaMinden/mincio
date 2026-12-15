@@ -16,7 +16,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "content-type": "application/json", ...init?.headers },
     credentials: "same-origin",
   });
-  const body = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
+  // Some Better Auth endpoints (delete-consent) answer with an empty body.
+  const text = response.headers.get("content-type")?.includes("json") ? await response.text() : "";
+  const body = text ? JSON.parse(text) : null;
   if (!response.ok) throw new ApiError(response.status, body?.message ?? body?.error ?? response.statusText);
   return body as T;
 }
