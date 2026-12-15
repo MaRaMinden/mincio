@@ -37,7 +37,7 @@ before(async () => {
   addPage(s, ROADMAP, PROJECTS, "Garden roadmap", "## Spring\n\nLaunch plan.");
   addPage(s, TRASHED, null, "Old", "Gone soon.");
   applyMutation(s.db, { type: "page.delete", id: TRASHED }, userId);
-  addPage(s, LONG, null, "Handbook", Array.from({ length: 400 }, (_, i) => `Paragraph ${i + 1} of the handbook explains one small rule.`).join("\n\n"));
+  addPage(s, LONG, null, "Handbook", Array.from({ length: 900 }, (_, i) => `Paragraph ${i + 1} of the handbook explains one small rule.`).join("\n\n"));
   key = (await createKey(s)).key;
   client = new Client({ name: "suction-test", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(s.url, { requestInit: { headers: { authorization: `Bearer ${key}` } } }));
@@ -66,7 +66,7 @@ test("AI-5: the response is byte-identical to the complete read_page output of t
 test("AI-5: a page longer than read_page's limit comes back whole, without a cut-off line", async () => {
   const text = await (await get(LONG, { authorization: `Bearer ${key}` })).text();
   assert.ok(text.length > 32000, `expected more than 32000 characters, got ${text.length}`);
-  assert.ok(text.includes("Paragraph 400 of the handbook"));
+  assert.ok(text.includes("Paragraph 900 of the handbook"));
   assert.ok(!text.includes("Cut off here"));
   // The same text, read in slices through read_page.
   assert.ok((await readPage(LONG, { max_chars: 32000 })).includes("Cut off here"));
@@ -90,7 +90,7 @@ test("AI-5: it works with an API key", async () => {
 });
 
 test("AI-5: it returns 401 without credentials, or with a wrong key or an OAuth token", async () => {
-  for (const headers of [{}, { authorization: "Bearer suction_nonsense" }, { authorization: `Bearer ${(await oauthToken(s)).accessToken}` }]) {
+  for (const headers of [{} as Record<string, string>, { authorization: "Bearer suction_nonsense" }, { authorization: `Bearer ${(await oauthToken(s)).accessToken}` }]) {
     const response = await get(PROJECTS, headers);
     assert.equal(response.status, 401);
     assert.deepEqual(Object.keys(await response.json()), ["error"]);
@@ -119,5 +119,5 @@ test("AI-5: an API key cannot reach any other /api route, nor change data", asyn
   ] as const) {
     assert.equal((await fetch(`${s.origin}${path}`, { method, headers, body })).status, 401, `${method} ${path}`);
   }
-  assert.equal(s.db.prepare("select count(*) as n from pages where id = ?").get(ID(50)).n, 0);
+  assert.equal((s.db.prepare("select count(*) as n from pages where id = ?").get(ID(50)) as { n: number }).n, 0);
 });
