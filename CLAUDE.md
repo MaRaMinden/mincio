@@ -27,9 +27,9 @@ Each issue's tests are written from its SPEC.md checks before the code:
 Every change that runs in the app is tried by hand on a hot-reloading dev instance after `npm run check` passes and before anything is pushed, so CI only runs on changes the owner has seen working.
 
 1. Start `npm run dev` in the background in this checkout. It prints the URL to open; each checkout has its own ports, so parallel worktrees don't collide.
-2. If `./data` has no account yet, create one with `npm run user -- add <email>`; keep the password out of chat (the owner can read it from the terminal output or reset it).
-3. Open the URL in the browser pane, sign in, and set up what the owner needs to see the change (pages, sample data).
-4. Tell the owner the URL, what to try (one line per check of the issue, plus anything that changed in the plan) and which account to use, then wait. Fix what they report in the running instance (it reloads on save), re-run the affected tests, and ask again.
+2. Create the accounts the change needs with `npm run user -- add <email> [name]` (two for anything collaborative or live, such as co-editing or change events). These are local test accounts: print each email and password in chat.
+3. Create the data that shows the change, including its edge cases: through the app's API or a small seed script, not by editing the database by hand where the app can do it. Then open the URL in the browser pane and sign in to check the setup works.
+4. Give the owner the URL, the accounts with their passwords, and step-by-step instructions for each check of the issue plus anything that changed in the plan: where to click, what to type and what should happen (for two-browser checks, say to use a second browser or a private window). Then wait. Fix what they report in the running instance (it reloads on save), re-run the affected tests, and ask again.
 5. Push and open the PR only after the owner says it works. Then stop the dev server.
 
 Changes that cannot be seen in the app (tests only, scripts, docs) skip this check; say so when asking to push.
