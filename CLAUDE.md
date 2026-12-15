@@ -38,7 +38,7 @@ Each issue's tests are written from its SPEC.md checks before the code:
 | `npm run typecheck` | `tsc` in strict mode, no output files |
 | `npm run build` | build the client into `dist/client` |
 | `npm test` | unit tests (`node:test`, `test/**/*.test.ts`); needs a build for NF-1 |
-| `npm run test:e2e` | Playwright tests in `e2e/` against a throwaway server (`scripts/e2e-server.ts`); locally `PW_CHROME=/path/to/chrome` uses an installed Chrome |
+| `npm run test:e2e` | Playwright tests in `e2e/` against a throwaway server (`scripts/e2e-server.ts`); locally `PW_CHROME=/path/to/chrome` uses an installed Chrome. Each checkout gets its own port (from its path; `E2E_PORT` overrides), so worktrees can run e2e at the same time |
 | `npm run requirements` | lists every requirement ID and whether a test names it; `-- --strict M1` fails if an automated ID up to M1 has none |
 | `npm run check` | everything CI runs |
 
