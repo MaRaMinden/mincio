@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { apiKey } from "@better-auth/api-key";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
@@ -33,6 +34,19 @@ export function createAuth(db: DB, config: Config) {
     advanced: {
       useSecureCookies: secure,
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
+    },
+    hooks: {
+      // SEC-3: revoking an app (Settings, Connected apps) deletes its consent. Better Auth leaves the
+      // app's refresh tokens alone, so the app could keep minting access tokens; they go too.
+      // Their access-token rows go with them (on delete cascade).
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/oauth2/delete-consent") return;
+        db.prepare(
+          `delete from "oauthRefreshToken" where "userId" is not null and not exists (
+             select 1 from "oauthConsent" c
+             where c."userId" = "oauthRefreshToken"."userId" and c."clientId" = "oauthRefreshToken"."clientId")`,
+        ).run();
+      }),
     },
     // The OAuth provider issues the tokens itself; /token is the session-token route of the JWT plugin.
     disabledPaths: ["/token"],
