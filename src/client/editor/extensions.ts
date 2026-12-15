@@ -1,12 +1,11 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
-import Image from "@tiptap/extension-image";
 import { Extension, type Extensions } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
 import { elementExtensions } from "../../shared/elements.ts";
+import { MarkdownPaste } from "./markdown-paste.ts";
 import { PageLinks } from "./page-links.ts";
-import { IMAGE_URL } from "../../shared/files.ts";
 import { uploadImage } from "../files.ts";
 
 /** How many cursor colours tokens.css defines (--cursor-1 … --cursor-6). */
@@ -23,29 +22,6 @@ function slotOf(user: Record<string, unknown>): string {
   const slot = Number(user.slot);
   return String(Number.isInteger(slot) && slot >= 1 && slot <= CURSOR_SLOTS ? slot : 1);
 }
-
-/**
- * PG-5: images are only ever our own `/files/<id>` URLs. Pasted HTML with any other image
- * (another site, a data: URL) is dropped, so a page cannot load content from elsewhere (SEC-2).
- */
-const PageImage = Image.extend({
-  parseHTML() {
-    return [
-      {
-        tag: "img[src]",
-        getAttrs: (element) => {
-          const src = (element as HTMLElement).getAttribute("src") ?? "";
-          try {
-            const url = new URL(src, location.origin);
-            return url.origin === location.origin && IMAGE_URL.test(url.pathname) ? { src: url.pathname } : false;
-          } catch {
-            return false;
-          }
-        },
-      },
-    ];
-  },
-});
 
 /** PG-5: image files pasted or dropped into the page are uploaded and inserted where they were dropped. */
 const ImageFiles = Extension.create({
@@ -94,9 +70,10 @@ export function editorExtensions({ provider, user, navigate }: { provider: Hocus
     ...elementExtensions,
     // PG-4: @-links, page URLs pasted as links, and in-app navigation on /p/ links.
     PageLinks.configure({ navigate }),
-    // PG-5: images.
-    PageImage,
+    // PG-5: image files pasted or dropped are uploaded (the image node itself is in the element list).
     ImageFiles,
+    // PG-3: pasted Markdown becomes elements.
+    MarkdownPaste,
     // CO-1: the page body is a Yjs document synced through Hocuspocus.
     Collaboration.configure({ document: provider.document }),
     // CO-1: named cursors. Colours come from tokens (UI-2), so the caret carries a slot, not a colour.
