@@ -1,0 +1,50 @@
+/* UI-2: the design tokens. This is the only file that may contain colour values
+   (checked by test/ui-2.test.ts). Every other style uses these variables. */
+:root {
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --size-body: 15px;
+  --size-small: 13px;
+  --size-heading: 22px;
+  --size-title-database: 32px;
+  --size-title-page: 36px;
+
+  --text: #1f2328;
+  --text-muted: #5f636a;
+  --border: #e5e5e3;
+  --border-light: #efefed;
+  --surface: #ffffff;
+
+  --sidebar-bg: #f2f6fc;
+  --sidebar-border: #dfe6f1;
+  --sidebar-hover: #e9effa;
+  --sidebar-active: #e1eaf8;
+
+  --accent: #3b6fd4;
+  --accent-hover: #2c57ad;
+  --accent-text: #ffffff;
+  --accent-tint: #eef3fc;
+
+  --chip-bg: #f0f5fc;
+  --chip-border: #c9d8ee;
+  --chip-text: #2b4a7a;
+
+  --table-header-bg: #f3f6fb;
+  --table-header-text: #3b4a63;
+  --table-header-border: #dde4ef;
+
+  --danger: #b91c1c;
+  --shadow-menu: 0 6px 20px rgb(0 0 0 / 8%);
+
+  --radius-control: 6px;
+  --radius-box: 8px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --sidebar-width: 250px;
+  --page-width: 720px;
+}

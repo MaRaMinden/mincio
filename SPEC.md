@@ -1,0 +1,433 @@
+# suction (working title) – v1 spec and architecture
+
+Owner: Matteo Ramin. Moved from the planning doc on 2026-12-15; this file is now the only source of truth. Change it through pull requests.
+
+## Summary
+
+suction is a small, self-hosted workspace for the AllerLeih team. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
+
+**Why build instead of adopt:** Outline and Docmost have no databases, so CRM-style use is impossible. AFFiNE and AppFlowy have databases but are too heavy, and AppFlowy was buggy and slow in testing.
+
+**Rules for every decision**
+
+- **Occam's razor.** A feature, dependency or service goes in only if v1 cannot do its job without it. Function comes before looks.
+- **Mainstream tech.** Pick what fits the functional and non-functional requirements best and what AI models know best, not what is newest.
+- **One process, one file.** One server process and one SQLite file that holds everything, images included. A backup is a copy of that file.
+- **Fast.** Few dependencies, filtering on the server and a small first load (targets below).
+- **Portable data.** Every page is readable as Markdown through MCP and over HTTP (AI-3, AI-5), and all data sits in one SQLite file that standard tools can read.
+
+## Scope of v1
+
+v1 is done when the team runs its CRM and its working docs in suction without falling back to another tool. Everything in the right-hand column waits until real use shows it is needed.
+
+| Area | In v1 | Out of v1 |
+| --- | --- | --- |
+| Pages | Page tree, collaborative Markdown editor, @-links to other pages, images, trash | Slash menu, Markdown file download, backlinks, tables inside pages, comments, page history, templates, public pages |
+| Databases | Table view; text, number, select and relation properties; filter, sort and saved views; each row opens as a page; columns can be reordered | More property types (text fields cover dates, URLs, emails and phones), board and calendar views, formulas, rollups, CSV import and export |
+| Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (planned right after v1, prepared by CO-4), full offline mode, showing who is editing a cell, chat |
+| Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
+| Search | One search box (Ctrl/Cmd+K) over titles and page text | Search inside database cells, favourites, recent pages |
+| Ops | One Docker image, health endpoint, the VPS provider's backups | In-app backups and restore, metrics, scaling beyond one server |
+| AI access | Built-in read-only MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP | AI writing into the workspace, built-in AI chat, semantic (embedding) search |
+
+## Functional requirements
+
+Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person on staging). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`. Behaviour marked was decided while writing the spec and awaits the owner's review.
+
+### Pages
+
+**PG-1 · Page tree** (M1). The sidebar shows all pages as a tree, sorted alphabetically and case-insensitively. Database rows are not in the tree. Users create, rename and delete pages, and move a page or database under another page or to the top level with a "Move to…" picker. An empty title shows as "Untitled". Tree changes reach other open browsers through change events.
+
+- e2e: creating "beta", "Alpha" and "gamma" at the top level shows Alpha, beta, gamma.
+- e2e: the "Move to…" picker never offers the page itself or its sub-pages.
+- e2e: a move made in browser A appears in browser B within 1 s, without reloading.
+
+**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists, code blocks, dividers and images. Any other pasted element becomes plain text.
+
+- e2e: each element can be created and is unchanged after a reload.
+- unit: pasting HTML that contains a `<script>` tag and a table yields only plain text and allowed elements.
+
+**PG-3 · Markdown input** (M1). Markdown shortcuts work while typing: ` #  `, ` ##  `, ` ###  `, ` -  `, ` 1.  `, ` []  `, three backticks, `---`, `**bold**` and `*italic*`. The typed characters convert into formatting at once and disappear, as in Notion; the editor never shows Markdown syntax. Pasted Markdown turns into the elements of PG-2.
+
+- e2e: each shortcut produces its element.
+- unit: a Markdown file using every supported element converts to the editor format and back to identical Markdown.
+
+**PG-4 · @-links** (M1). Typing `@` opens a list of up to 10 pages and rows whose titles match the characters typed after it. Picking one inserts an ordinary link: its text is the target's title at that moment, and its URL is `/p/<id>`. There is no special link type, so the text stays as it was if the target is renamed later, while the URL keeps working because it uses the ID. Pasting a suction page URL also inserts such a link, with the target's title as its text. A link to a page in the trash opens a notice with a Restore button; a link to a permanently deleted page opens a "Page not found" notice.
+
+- e2e: picking a page inserts a link whose text is the title and whose URL is `/p/<id>`; `read_page` shows it as `[Title](/p/<id>)`.
+- e2e: after the target is renamed, the existing link still opens it.
+- e2e: a link to a trashed page opens the notice, and Restore brings the page back.
+
+**PG-5 · Images** (M1). PNG and JPEG images up to 5 MB can be pasted or dropped into a page and are stored in the database. Other file types, including SVG because it can carry scripts, and larger images are rejected with a message that names the limit.
+
+- e2e: a 4 MB PNG appears and is still there after a reload; a 6 MB PNG and an SVG are rejected with the message.
+
+**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent no longer exists. Deleting permanently removes the set and its images. Nothing leaves the trash automatically.
+
+- e2e: deleting a page with two sub-pages removes all three from the tree and from search; restoring brings all three back.
+- unit: permanent deletion leaves no records of the set in `pages`, `cell_values`, `relations` or `files`.
+
+### Databases
+
+**DB-1 · Databases and rows** (M2). A database is a page that holds rows and shows them as a table. Each row is also a page: opening it shows its properties at the top and a normal page body below.
+
+- e2e: create a database, add a row, open it and write in its body; after a reload the body is there and the row's title matches the table.
+
+**DB-2 · Property types** (M2). Every database has a title property plus up to 50 other properties. Property names are unique within a database, ignoring case. The type is chosen when a property is created and cannot be changed later. Deleting a property asks for confirmation and deletes its values.
+
+| Type | Value | Rules |
+| --- | --- | --- |
+| Text | Plain text, up to 10,000 characters | Empty allowed |
+| Number | A decimal number | Empty allowed; anything else is rejected in the cell |
+| Select | One option from the property's list | Typing a new value in a cell creates the option. Renaming an option changes every cell that uses it. Deleting an option empties those cells, after a confirmation that says how many |
+| Relation | Links to any number of rows of one chosen target database. Only rows of that database can be picked, and each link shows the linked row's title | The target is chosen when the column is created. This also adds a linked column to the target database, which shows for each of its rows the rows that link to it; editing either column changes both (DB-3) |
+
+- unit: a number cell rejects "abc" and accepts "-3.5" and empty.
+- unit: a second property named "status" next to "Status" is rejected.
+- e2e: renaming option "Lead" to "Prospect" changes every cell that showed "Lead".
+
+**DB-3 · Two-sided relations** (M2). Creating a relation property also creates its counterpart in the target database, named after the source database; it can be renamed. Both sides show the same links, and editing either side changes both. A relation may point to its own database (for example "Parent" and "Children"). Deleting either property deletes both and all their links, after a confirmation. A row in the trash disappears from relation cells on both sides and reappears when it is restored.
+
+- e2e: linking contact A to company X on A's row shows A in X's Contacts cell; removing it on X's row empties A's Company cell.
+- e2e: trashing X empties A's Company cell; restoring X brings the link back.
+- unit: deleting the relation property removes both properties and all their links.
+
+**DB-4 · Filters** (M2). Text: contains, ignoring case. Number: equals, less than, greater than. Select: is any of. Relation: contains a given row. All types: is empty, is not empty. A row is shown only if it matches all filters. Number comparisons never match empty cells.
+
+- unit: each operator on a seeded database returns exactly the expected rows.
+
+**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number or select property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order. Columns move with "Move left" and "Move right"; the title column always stays first.
+
+- unit: sorting puts empty values last in both directions.
+- e2e: "Move right" on the second column swaps it with the third, and browser B shows the new order within 1 s.
+
+**DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database, and appears as a tab above the table. Changing filters while a view is open changes only the URL until "Save view" is clicked. A filter or sort on a deleted property is dropped when the view opens.
+
+- e2e: opening a copied table URL in a new browser session shows the same rows in the same order.
+- unit: a view whose sort property was deleted opens without a sort and without an error.
+
+**DB-7 · Editing rows** (M2). Cells are edited inline; Enter or leaving the cell saves. New rows are added at the bottom. Deleted rows go to the trash with their bodies (PG-6). The table loads all rows at once, with no paging; a line under the table shows the row count. The server's rows endpoint still accepts `limit` and `offset`, which `query_database` (AI-3) needs anyway, so paging can be added later in the UI alone, once databases get large.
+
+- e2e: a database with 450 rows shows all 450 rows and the line "450 rows".
+- unit: the rows endpoint returns the requested slice for a given `limit` and `offset`.
+
+### Collaboration
+
+**CO-1 · Co-editing** (M1). Several people can edit the same page at once. Edits merge automatically, and everyone sees the others' cursors labelled with their names.
+
+- e2e: two browsers type into the same paragraph at the same time; within 1 s both browsers show both texts.
+
+**CO-2 · Short disconnects** (M1). If the connection drops, the page stays editable and a banner says "Offline – changes will sync". Edits sync once the connection is back. Database edits need a connection: while offline they fail with a message and are not queued.
+
+- e2e: with the network cut for 10 s, text typed in browser A reaches browser B after the network returns.
+- e2e: editing a cell while offline shows an error and keeps the old value.
+
+**CO-3 · Live database updates** (M2). When anyone changes a database's rows, cells or properties, every open table and row page of that database reloads within 1 s. If two people save the same cell, the later save wins, without a warning.
+
+- e2e: a cell edited in browser A shows its new value in browser B within 1 s.
+
+**CO-4 · Offline-ready design** (M1 for pages, M2 for databases). v1 does not work offline beyond CO-2, but it is built so that working through a spotty connection can be added right after v1 without a rewrite:
+
+Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, rows, properties, options and views, so nothing needs the server to exist. Second, every database change in the browser goes through one mutation queue, also when online; the queue sends mutations in order and shows an error if one fails. Third, every mutation is idempotent: creates carry their client-generated ID, updates set absolute values, and moves set absolute positions, so sending the same mutation twice changes nothing.
+
+- unit: the server accepts a client-generated ID, and a second create with the same ID changes nothing.
+- unit: replaying any recorded sequence of mutations twice gives the same state as replaying it once.
+- unit: the client code makes no database change outside the mutation queue (an import check in CI).
+
+**After v1: spotty-connection support.** With CO-4 in place, this adds three things: page text stored in the browser with `y-indexeddb`, so edits survive reloads and longer gaps; a service worker that opens the app and recently viewed pages without a connection; and a mutation queue that waits and replays when the connection returns, dropping mutations whose row or property was deleted meanwhile, with a notice. Full offline work, including filtering and search on data never opened before, is not planned.
+
+### Accounts and access
+
+**AC-1 · Password sign-in** (M0). Users sign in with email and password. There is no sign-up page and no email sending. Server commands manage accounts:
+
+- `user add <email>` creates an account and prints a generated password.
+- `user reset-password <email>` prints a new password and ends that user's sessions.
+- `user remove <email>` deletes the account, its sessions and its API keys; the user's pages stay.
+
+Users can change their own password in settings; it must have at least 12 characters.
+
+- unit: each command does what it says, and a removed user's pages still exist.
+
+**AC-2 · Authentik sign-in (OIDC)** (M0). Setting three environment variables (issuer URL, client ID, client secret) adds a "Sign in with Authentik" button. A first sign-in creates an account automatically; if an account with the same verified email exists, the two are linked.
+
+- e2e, against a mock OIDC provider: a first sign-in creates an account, and a sign-in with an existing email links to that account.
+
+**AC-3 · Access** (M0). Everyone who is signed in can read and edit everything. Every HTTP, WebSocket and MCP request without a valid session, API key or OAuth token gets status 401 and no data.
+
+- unit: every route in the route list returns 401 without credentials.
+
+### Search
+
+**SE-1 · Search box** (M3). Ctrl/Cmd+K opens one search box. While typing, it lists up to 10 page and row titles that start with or contain the text, then full-text hits in titles and page text, best match first (FTS5 ranking), each with a snippet of up to 200 characters around the match. Pages in the trash never appear.
+
+- unit: a seeded set of pages returns the expected hits in the expected order, without trashed pages.
+- e2e: pressing Enter opens the selected hit.
+
+### AI access
+
+The tools are few and return Markdown, so they cost few tokens; their behaviour is fixed by the contract below, so any model can rely on them. suction has no built-in AI chat.
+
+**AI-1 · MCP endpoint** (M1). suction serves MCP over Streamable HTTP at `/mcp`, using the official TypeScript SDK. It supports the current protocol revision (2026-07-28) and the previous one (2025-11-25). Support for 2025-11-25 is dropped once every AI app the team uses speaks 2026-07-28.
+
+- mcp: an SDK client on each revision lists exactly the three tools below.
+
+**AI-2 · AI sign-in** (M1). AI access is read-only: no tool can create, change or delete anything, so the workspace holds only content written by people. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to suction and approves read access on a consent page. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
+
+- mcp: the tool list contains only `search`, `read_page` and `query_database`, for both OAuth tokens and API keys.
+- mcp: a revoked key gets status 401.
+- manual: on staging, connect Claude Desktop through OAuth and Claude Code with a key, then search and read a page from each.
+
+**AI-3 · Tool contract** (M1; `query_database` in M2)
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| `search` | `query` (1–200 characters); `limit` (1–50, default 10); `database_id` (optional: only rows of that database) | One line per hit, best first: `- [Title](/p/<id>) · page, row or database · in <parent title>: <snippet of up to 200 characters>`. "No results." when nothing matches |
+| `read_page` | `id` (optional); `offset` in characters (default 0); `max_chars` (default 8,000, at most 32,000) | YAML front matter with `id`, `title`, `kind`, `parent`, `updated`; for a row its properties; for a database its properties with types and options, and its row count. Then the body as Markdown, then the sub-pages as links. If the body is cut off, a last line names the `offset` to continue from. Without `id`: the top-level pages as links |
+| `query_database` | `database_id`; `filters`: list of `{property, op, value}` with `op` one of `contains`, `equals`, `lt`, `gt`, `any_of`, `relation_contains`, `is_empty`, `is_not_empty`; `sort`: `{property, direction}`; `limit` (default 50, at most 200); `offset` | A Markdown table with `id`, the title and the properties in column order; relation cells list linked titles separated by "; ". A last line such as "Rows 1–50 of 312." |
+
+Property values in front matter: text as a string; number as a number or empty; select as the option name; relation as a list of `[Title](/p/<id>)` links. Markdown output uses only the elements of PG-2. Links to pages appear as `/p/<id>` and images as `/files/<id>`. Errors are MCP tool errors with one sentence that says what was wrong and how to fix it, for example "Unknown property 'Stauts'. Properties: Name, Status, Revenue." Errors never contain stack traces.
+
+- mcp: each tool's output for a seeded workspace matches a stored reference file.
+- mcp: every error case named above returns its message.
+- mcp: no output exceeds its size limit.
+
+**AI-5 · Markdown over HTTP** (M1). `GET /api/pages/<id>.md` with a session or an API key returns the same Markdown as `read_page`, without a length limit, for scripts that don't use MCP.
+
+- unit: the response is identical to the complete `read_page` output for the same page.
+
+## Non-functional requirements
+
+The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people working at the same time: suction is built for small, fast-moving teams.
+
+| ID | What | Target | Checked by |
+| --- | --- | --- | --- |
+| NF-1 | First load of the app (JavaScript, gzipped) | ≤ 200 KB; the editor loads separately when a page opens | unit: CI script on the build output |
+| NF-2 | Filtering or sorting a database of 10,000 rows | ≤ 150 ms on the server | unit: seeded database |
+| NF-3 | Opening a page | ≤ 300 ms | manual: on staging |
+| NF-4 | An edit appearing for others on the same page | ≤ 1 s | e2e: CO-1 |
+| NF-5 | An AI tool call (search or read) | ≤ 300 ms; at most 8,000 characters (about 2,000 tokens) per result unless more is requested | mcp: seeded workspace |
+
+**Security**
+
+**SEC-1 · Passwords and sessions** (M0). Passwords are stored hashed, and Better Auth's default rate limiting stays on; v1 adds no account lockout of its own. Sessions use HTTP-only, SameSite cookies.
+
+- unit: the users table holds no plain-text password; the session cookie has the HttpOnly and SameSite flags.
+
+**SEC-2 · Allowed content** (M1). Pages only ever contain the elements of PG-2, so pasted HTML cannot carry scripts. The server sends a strict Content Security Policy that forbids inline scripts.
+
+- unit: every HTML response carries the policy header.
+
+**SEC-3 · AI credentials** (M1). API keys are stored hashed. OAuth access tokens expire after a short time and are refreshed. Both can be revoked in the user's settings (AI-2). Page content returned to an AI is data, and the tools only read, and only what the key's owner can see in the app.
+
+- unit: the API key table holds no plain-text key.
+
+**Data safety in v1**
+
+**DS-1 · Backups** (M0). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into suction.
+
+- manual: provider backups are switched on for the VPS.
+
+**DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails.
+
+- unit: a broken migration file stops startup with an error naming the file.
+
+**Maintainability**
+
+- TypeScript in strict mode everywhere, with types shared between client and server.
+- One `CLAUDE.md` file holds the conventions, a short architecture overview and the commands for every check.
+- Nothing is merged unless type checks, unit, e2e and mcp tests pass.
+
+## User interface
+
+The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design lives on the canvas [suction – v1 screens](https://claude.ai/artifact/DDqLX3ktXkCptEMpbcPgfs); at the start of M0 its four screens are exported as screenshots into `docs/design/` in the repository, because the implementer cannot open the canvas.
+
+**UI-1 · Screens** (M1–M3). Each screen is built to match its screenshot roughly.
+
+| Screen | Shows | Requirements | Screenshot |
+| --- | --- | --- | --- |
+| Page | Sidebar with page tree and search button, a page with headings, lists and tasks, the @-link picker, a collaborator's named cursor | PG-1 to PG-4, CO-1 | `docs/design/page.png` |
+| Database | Table with saved-view tabs, filter chips, sort, "+ New row", the column menu with Move left and Move right, the row count | DB-2 to DB-7 | `docs/design/database.png` |
+| Row page | A row opened as a page: properties at the top, including a relation, and a normal body below | DB-1, DB-3 | `docs/design/row.png` |
+| Search | The Ctrl/Cmd+K box: title hits first, then text hits with a snippet | SE-1 | `docs/design/search.png` |
+
+- manual: at each milestone, every screen that milestone delivers roughly matches its screenshot on staging, at desktop width and at phone width (where the sidebar sits above the content).
+
+**UI-2 · Design tokens** (M0). These values live in one CSS file of variables, and every style uses the variables. Select values show as chips in the accent tint; per-option colours are not part of v1.
+
+| Token | Value | Used for |
+| --- | --- | --- |
+| Font | Inter 400, 500, 600, 700; body 15 px; page title 36 px; database title 32 px; heading 22 px | All text |
+| Text | `#1f2328` | Body text |
+| Muted text | `#5f636a` | Labels, breadcrumbs, secondary text |
+| Border | `#e5e5e3`; light `#efefed` | Lines, table cells, inputs |
+| Sidebar | Background `#f2f6fc`; border `#dfe6f1`; hover `#e9effa`; open page `#e1eaf8` | Sidebar |
+| Accent | `#3b6fd4`; hover `#2c57ad` | Links, primary button, active tab, app name |
+| Accent tint | `#eef3fc` | Selected search hit, menu hover, @-link highlight, select chips |
+| Filter chip | Background `#f0f5fc`; border `#c9d8ee`; text `#2b4a7a` | Filter chips |
+| Table header | Background `#f3f6fb`; text `#3b4a63`; border `#dde4ef` | Table header row |
+| Radius | 6 px for controls; 8 px for tables, menus and dialogs | Corners |
+| Spacing | Steps of 4, 8, 12, 16, 24 and 32 px | Gaps and padding |
+| Layout | Sidebar 240–260 px; page text at most 720 px wide; tables use the full content width | Page layout |
+| Icons | A few inline stroke SVG icons, no icon library | Menus, search, buttons |
+
+- unit: a CI script finds no colour value outside the tokens file.
+
+## Tech stack
+
+Each part below is needed for a requirement above; anything a few lines of our own code can do is not a dependency. Everything is TypeScript in one package and one server process. AI writes TypeScript best, client and server share types, and Yjs, the most mature co-editing library, is native to it.
+
+| Part | Choice | Needed for |
+| --- | --- | --- |
+| Language and runtime | TypeScript (strict) on Node.js 24 LTS | Node 24 runs TypeScript directly (type stripping is stable since 24.12), so the server needs no build step |
+| HTTP server | Hono | Routes for the API, sign-in, images and change events |
+| Co-editing | Yjs + Hocuspocus 4, in the same process | Merging, cursors and reconnects, ready-made; MIT licence |
+| Editor | Tiptap 3 with its collaboration, mention and Markdown extensions | Editing, @-links, Markdown shortcuts and paste, Markdown output for AI |
+| Frontend | React 19, Vite, React Router | React has Tiptap's main bindings; Vite builds the client; the router keeps filters and sort in the URL |
+| Styling | One plain CSS file | A plain look needs no styling tool |
+| Database and search | SQLite via better-sqlite3, with FTS5; plain SQL and numbered `.sql` migration files | All data in one file; search built in |
+| Sign-in | Better Auth: built-in email and password, plus its generic OAuth plugin for Authentik | Tested password hashing, sessions and rate limiting |
+| Validation | Zod | Rejects bad API input; the client uses the same schemas |
+| Tests | Node's built-in test runner, Playwright | Unit tests with no extra library; Playwright drives two browsers for the co-editing test |
+| CI and running | GitHub Actions, Docker Compose, Caddy | Checks every pull request; runs the app with automatic HTTPS |
+| AI access | Official MCP TypeScript SDK; Better Auth's API Key and MCP (OAuth) plugins | The MCP endpoint, personal API keys and OAuth sign-in for AI apps, all ready-made |
+
+**Alternatives rejected**
+
+- **Locking blocks while someone edits instead of Yjs:** needs custom lock handling (stale locks, disconnects, handing over). Yjs + Hocuspocus is less code to own.
+- **A Go backend:** Yjs servers outside JavaScript are less mature, so a Node service would be needed anyway.
+- **Postgres, an ORM, Redis or object storage:** not needed at team scale. Each would add a service or a layer to maintain.
+- **Further tools (a CSS framework, a data-fetching library, a virtual-scrolling library, a linter, a separate test framework):** plain CSS, a small fetch helper, loading all rows at once, TypeScript's own checks and Node's test runner cover v1.
+- **Patching open tables cell by cell:** reloading the rows after a change event is simpler and fast enough at this size.
+- **Magic-link sign-in:** needs an SMTP provider. Passwords set with a server command need nothing extra.
+
+## Architecture
+
+One container serves the app, the API and real-time sync, and keeps all data in one SQLite file.
+
+```
+Browser (React app)            AI apps (any MCP client, any model)
+   | HTTPS, WebSocket, SSE        | MCP over HTTPS (OAuth or API key)
+   v                              v
+Caddy (automatic HTTPS)
+   |
+   v
+Node.js process (one Docker container)
+   - Hono HTTP API: REST, images, sign-in (Better Auth)
+   - Hocuspocus: Yjs page documents, named cursors
+   - Change events: SSE stream per database
+   - MCP server: 3 read-only tools
+   |                                    \
+   v                                     -> Authentik (optional OIDC sign-in)
+SQLite database file: pages, properties, cell values, relations, views,
+Yjs state, images, FTS5 index, sessions, API keys
+   |
+   v
+VPS provider's daily backups
+```
+
+Caddy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Database edits go through the HTTP API, and a server-sent event (SSE) tells open tables to reload.
+
+### How data syncs
+
+- **Page bodies** are Yjs documents. Hocuspocus merges edits, shows cursors and saves the document to SQLite about 2 seconds after the last change. Each save also stores the page's plain text for search.
+- **Database data** is plain SQL: row titles are in `pages`, values in `cell_values` and links in `relations`. Filtering and sorting run as SQL queries. Every edit is an HTTP call. After it, the server sends a "database changed" event, and open tables of that database reload their rows.
+
+### Data model
+
+| Table | Holds | Columns |
+| --- | --- | --- |
+| `pages` | Pages, databases and rows | `id`, `parent_id`, `kind` (page, database, row), `title`, `doc` (Yjs state), `plain_text`, `deleted_at`, `created_by`, `created_at`, `updated_at` |
+| `properties` | A database's columns | `id`, `database_id`, `name`, `type` (text, number, select, relation), `position`, `options` (JSON: the select options, or for a relation the other database and the paired property) |
+| `cell_values` | One value per row and property | `row_id`, `property_id`, `text_value`, `number_value`; select values are stored as text |
+| `relations` | Links between rows; each link is stored once and read from both sides | `row_id`, `property_id`, `target_row_id` |
+| `views` | Saved views | `id`, `database_id`, `name`, `filters`, `sort` (JSON) |
+| `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
+| `pages_fts` | Search index (FTS5) | `title`, `plain_text` |
+| Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens | Managed by Better Auth |
+
+Pages sort alphabetically, and rows by creation time unless a sort is set. Each column has a `position` number; "Move left" and "Move right" swap it with the neighbouring column's.
+
+### Code layout
+
+One package:
+
+- `src/client`: React app
+- `src/server`: Hono routes, Hocuspocus, sign-in, SQL, user commands, MCP tools
+- `src/shared`: Zod schemas and types used by both
+- `migrations/`: numbered `.sql` files
+- `e2e/`: Playwright tests
+- `deploy/`: `docker-compose.yml`, `Caddyfile`
+
+## Milestones, publishing and hosting
+
+The build runs in four milestones. Each ends with something the team can use on the real server, so hosting starts in M0.
+
+| Milestone | Scope | Gate |
+| --- | --- | --- |
+| M0 · Foundation | Repository, CI, Docker image, staging on the VPS, deploy on merge; password sign-in, optional Authentik; `CLAUDE.md` | The team can sign in on staging |
+| M1 · Collaborative pages | Page tree, Tiptap editor with Yjs and Hocuspocus, named cursors; @-links, images, trash, Markdown; MCP tools, OAuth and API keys | The team writes docs together in it |
+| M2 · Databases | Properties, two-sided relations, table, filter, sort, change events; saved views, column order, row pages, MCP tools for rows | CRM data entered and in use |
+| M3 · Search and release 1.0 | Search box, README, public repository; version tag, production deploy | v1.0 tagged, production live |
+
+A milestone starts only when the previous gate has passed.
+
+The editor is collaborative from the first day. Adding Yjs to a finished editor would mean rewriting how pages are stored.
+
+### How the AI-driven build works
+
+1. At the start of M0, this spec moves into the repository as `SPEC.md` and becomes the only source of truth. Spec changes go through pull requests, so a requirement and its tests change together.
+2. Each milestone becomes GitHub issues, one per requirement ID tagged with that milestone.
+3. Claude Code implements one issue per pull request, with its tests, and keeps `CLAUDE.md` up to date. Every test names the ID it covers.
+4. GitHub Actions runs type checks and the unit, e2e and mcp tests. A script lists requirement IDs that have no passing test. A failing pull request is not merged.
+5. Each merge to `main` builds the image and redeploys staging over SSH. You test the running app and file what you find as issues.
+6. A milestone is done when every automated check of its IDs passes, its manual checks are signed off, and its gate is met.
+
+### Publishing
+
+- A public GitHub repository under AGPL-3.0, with a README covering what suction is, a screenshot and setup with `docker compose up`.
+- Each version tag builds a Docker image and publishes it to the GitHub Container Registry.
+- The repository includes an example `docker-compose.yml` and `.env.example`.
+
+### Hosting
+
+- One VPS in Germany (2 vCPUs, 4 GB RAM) with the provider's daily backups switched on.
+- Docker Compose runs Caddy and two app containers: staging (follows `main`) and production (runs the latest version tag). Each has its own data volume and subdomain; the domain is decided later.
+- Configuration is set through environment variables: the public URL and, if Authentik is used, the OIDC issuer URL, client ID and secret.
+- An uptime monitor checks the `/health` endpoint.
+
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Linkable databases | Two-sided relation properties between databases; no embedded views |
+| @-links | To any page, including database rows |
+| Property types | Title, text, number, select and relation; dates, URLs, emails and phone numbers go into text fields |
+| Property type changes | Not possible; create a new property instead |
+| Column order | "Move left" and "Move right" in the column menu |
+| Page tree | Sorted alphabetically; pages move with a "Move to…" picker |
+| CSV import and export | After v1 |
+| Sign-in | Email and password, with accounts created by a server command; Authentik (OIDC) optional |
+| Email (SMTP) | Not needed in v1 |
+| Permissions | Every member can read and edit everything |
+| Team size | Up to 10 people working at the same time |
+| Data safety | VPS provider backups while testing; in-app backups before real use |
+| Licence | AGPL-3.0 |
+| Code hosting | GitHub |
+| Name and domain | suction (working title); the subdomain is decided later |
+| AI access | MCP server built into suction, read-only, usable with any MCP client and any model; AI never writes into the workspace; no built-in AI chat |
+| AI authentication | OAuth sign-in for chat apps (Claude apps, Le Chat); personal API keys for Claude Code, local models and scripts |
+| AI search | Keyword search (FTS5) in v1; semantic search with embeddings later, if keyword search proves too weak |
+| Spec location | This doc until M0 starts; then SPEC.md in the repository is the only source, changed through pull requests |
+| Offline | v1 handles short drops for page text only, with an offline-ready design (CO-4); spotty-connection support right after v1; no full offline mode |
+
+### Sources
+
+- [Hocuspocus 4 release notes](https://github.com/ueberdosis/hocuspocus/releases)
+- [Tiptap Markdown extension docs](https://tiptap.dev/docs/editor/markdown)
+- [Better Auth Generic OAuth plugin](https://better-auth.com/docs/plugins/generic-oauth)
+- [Better Auth plugin list](https://better-auth.com/docs/plugins)
+- [Node.js TypeScript docs (type stripping)](https://nodejs.org/api/typescript.html)
+- [MCP specification changelog (2026-07-28)](https://modelcontextprotocol.io/specification/latest/changelog)
+- [Linux Foundation: Agentic AI Foundation and MCP](https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation)
+- [Better Auth API Key plugin](https://better-auth.com/docs/plugins/api-key)
+- [Better Auth MCP plugin (OAuth for MCP clients)](https://better-auth.com/docs/plugins/mcp)

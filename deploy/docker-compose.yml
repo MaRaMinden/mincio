@@ -1,0 +1,35 @@
+# Runs on the VPS in /opt/suction (see docs/deploy.md).
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  app-staging:
+    image: ghcr.io/maraminden/suction:main
+    restart: unless-stopped
+    env_file: staging.env
+    volumes:
+      - staging_data:/data
+
+  # From M3, production runs the latest version tag next to staging:
+  # app-production:
+  #   image: ghcr.io/maraminden/suction:latest
+  #   restart: unless-stopped
+  #   env_file: production.env
+  #   volumes:
+  #     - production_data:/data
+
+volumes:
+  caddy_data:
+  caddy_config:
+  staging_data:
+  # production_data:

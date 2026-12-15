@@ -1,0 +1,29 @@
+// All configuration comes from environment variables (see .env.example).
+
+export type Config = {
+  port: number;
+  dataDir: string;
+  publicUrl: string;
+  authSecret: string;
+  oidc: { issuer: string; clientId: string; clientSecret: string } | null;
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const publicUrl = env.PUBLIC_URL ?? "http://localhost:3000";
+  const authSecret = env.BETTER_AUTH_SECRET ?? "";
+  if (authSecret.length < 32 && env.NODE_ENV === "production") {
+    throw new Error("BETTER_AUTH_SECRET must be set to at least 32 random characters");
+  }
+  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET } = env;
+  const oidc =
+    OIDC_ISSUER && OIDC_CLIENT_ID && OIDC_CLIENT_SECRET
+      ? { issuer: OIDC_ISSUER.replace(/\/$/, ""), clientId: OIDC_CLIENT_ID, clientSecret: OIDC_CLIENT_SECRET }
+      : null;
+  return {
+    port: Number(env.PORT ?? 3000),
+    dataDir: env.DATA_DIR ?? "./data",
+    publicUrl,
+    authSecret: authSecret || "dev-secret-change-me-dev-secret-change-me",
+    oidc,
+  };
+}

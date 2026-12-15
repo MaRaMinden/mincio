@@ -1,0 +1,10 @@
+{$STAGING_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app-staging:3000
+}
+
+# From M3:
+# {$PRODUCTION_DOMAIN} {
+# 	encode zstd gzip
+# 	reverse_proxy app-production:3000
+# }

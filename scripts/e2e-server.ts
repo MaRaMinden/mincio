@@ -1,0 +1,29 @@
+// Starts a throwaway suction instance for the Playwright tests: a fresh data
+// folder, one test account, and the built client (run `npm run build` first).
+// The account's credentials go to test-results/e2e-account.json for the tests.
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "suction-e2e-"));
+process.env.PORT ??= "3100";
+process.env.PUBLIC_URL ??= `http://localhost:${process.env.PORT}`;
+
+const { loadConfig } = await import("../src/server/config.ts");
+const { openDatabase } = await import("../src/server/db.ts");
+const { migrate } = await import("../src/server/migrate.ts");
+const { createAuth } = await import("../src/server/auth.ts");
+const { addUser } = await import("../src/server/users.ts");
+
+const config = loadConfig();
+const db = openDatabase(config.dataDir);
+migrate(db, join(root, "migrations"));
+const email = "e2e@example.org";
+const password = await addUser(createAuth(db, config), email, "E2E Tester");
+db.close();
+
+mkdirSync(join(root, "test-results"), { recursive: true });
+writeFileSync(join(root, "test-results", "e2e-account.json"), JSON.stringify({ email, password }));
+
+await import("../src/server/main.ts");

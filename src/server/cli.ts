@@ -1,0 +1,43 @@
+// Account commands (AC-1). Run on the server:
+//   node src/server/cli.ts user add <email> [name]
+//   node src/server/cli.ts user reset-password <email>
+//   node src/server/cli.ts user remove <email>
+// In Docker: docker compose exec app-staging node src/server/cli.ts user add <email>
+import { join } from "node:path";
+import { createAuth } from "./auth.ts";
+import { loadConfig } from "./config.ts";
+import { openDatabase } from "./db.ts";
+import { migrate } from "./migrate.ts";
+import { addUser, removeUser, resetPassword } from "./users.ts";
+
+const [group, command, email, name] = process.argv.slice(2);
+const usage = "Usage: user add <email> [name] | user reset-password <email> | user remove <email>";
+
+if (group !== "user" || !command || !email) {
+  console.error(usage);
+  process.exit(2);
+}
+
+const config = loadConfig();
+const db = openDatabase(config.dataDir);
+migrate(db, join(import.meta.dirname, "..", "..", "migrations"));
+const auth = createAuth(db, config);
+
+try {
+  if (command === "add") {
+    const password = await addUser(auth, email, name);
+    console.log(`Created ${email}. Password: ${password}`);
+  } else if (command === "reset-password") {
+    const password = await resetPassword(auth, email);
+    console.log(`New password for ${email}: ${password} (all sessions ended)`);
+  } else if (command === "remove") {
+    await removeUser(auth, email);
+    console.log(`Removed ${email}`);
+  } else {
+    console.error(usage);
+    process.exit(2);
+  }
+} catch (error) {
+  console.error((error as Error).message);
+  process.exit(1);
+}

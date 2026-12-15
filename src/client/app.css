@@ -1,0 +1,37 @@
+/* Plain CSS, tokens only (UI-2). No colour values in this file. */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); font-size: var(--size-body); color: var(--text); background: var(--surface); }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:hover { color: var(--accent-hover); }
+button { font: inherit; }
+
+.btn { padding: var(--space-2) 14px; border-radius: var(--radius-control); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; min-height: 40px; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 500; }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+.field { display: flex; flex-direction: column; gap: var(--space-1); }
+.field label { font-size: var(--size-small); color: var(--text-muted); }
+.field input { padding: 10px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); font: inherit; }
+.field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.signin { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--sidebar-bg); padding: var(--space-4); }
+.signin-box { width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--sidebar-border); border-radius: var(--radius-box); padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-4); }
+.signin-box h1 { margin: 0; font-size: var(--size-heading); }
+.brand { font-weight: 700; color: var(--accent); }
+.error { color: var(--danger); font-size: var(--size-small); margin: 0; }
+.muted { color: var(--text-muted); }
+.divider { text-align: center; font-size: var(--size-small); color: var(--text-muted); }
+
+.shell { min-height: 100vh; display: flex; flex-wrap: wrap; }
+.sidebar { flex: 1 1 var(--sidebar-width); max-width: var(--sidebar-width); background: var(--sidebar-bg); border-right: 1px solid var(--sidebar-border); padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
+.sidebar-head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-1) var(--space-2) var(--space-3); }
+.sidebar-spacer { flex: 1; }
+.sidebar-item { padding: 6px var(--space-2); border-radius: var(--radius-control); color: var(--text); text-decoration: none; background: none; border: none; text-align: left; cursor: pointer; }
+.sidebar-item:hover { background: var(--sidebar-hover); color: var(--text); }
+.content { flex: 999 1 560px; min-width: 0; }
+.page { max-width: var(--page-width); margin: 0 auto; padding: 40px var(--space-5) 64px; line-height: 1.6; }
+.page h1 { font-size: var(--size-title-page); line-height: 1.2; margin: 0 0 var(--space-5); }
+
+@media (max-width: 640px) {
+  .sidebar { max-width: none; border-right: none; border-bottom: 1px solid var(--sidebar-border); }
+}
