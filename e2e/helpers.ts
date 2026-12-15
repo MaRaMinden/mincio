@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { randomFillSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -113,4 +113,16 @@ export async function dropFile(page: Page, file: TestFile) {
     target.dispatchEvent(new DragEvent("dragover", init));
     target.dispatchEvent(new DragEvent("drop", init));
   }, file);
+}
+
+/** Browser A (E2E Tester) creates a page; browser B (Cursor Tester) opens it from the sidebar. */
+export async function twoBrowsersOnOnePage(browser: Browser, title: string) {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await signIn(a);
+  await signIn(b, "e2e-coeditor-account.json");
+  await createPage(a, title);
+  await b.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: title, exact: true }).click();
+  await expect(b.getByLabel("Page title")).toHaveValue(title);
+  return { a, b };
 }
