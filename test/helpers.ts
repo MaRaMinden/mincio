@@ -16,7 +16,7 @@ export function setup() {
   const db = openDatabase(dataDir);
   migrate(db, join(ROOT, "migrations"));
   const auth = createAuth(db, config);
-  const app = createApp(auth, config);
+  const app = createApp(db, auth, config);
   return { dataDir, config, db, auth, app };
 }
 

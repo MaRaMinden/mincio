@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { uuidv7 } from "../src/shared/uuid.ts";
 import { addUser, removeUser, resetPassword } from "../src/server/users.ts";
 import { sessionCookie, setup, signIn } from "./helpers.ts";
 
@@ -40,14 +41,22 @@ test("AC-1: user reset-password sets a new password and ends all sessions", asyn
   assert.equal((await signIn(app, "ben@example.org", newPassword)).status, 200);
 });
 
-test("AC-1: user remove deletes the account and its sessions", async () => {
-  const { auth, app } = setup();
+test("AC-1: user remove deletes the account and its sessions; the user's pages stay", async () => {
+  const { auth, app, db } = setup();
   const password = await addUser(auth, "cem@example.org");
   const cookie = sessionCookie(await signIn(app, "cem@example.org", password));
+  const pageId = uuidv7();
+  const created = await app.request("/api/mutations", {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ type: "page.create", id: pageId, parentId: null, title: "Cem's notes" }),
+  });
+  assert.equal(created.status, 200);
   await removeUser(auth, "cem@example.org");
   assert.equal((await app.request("/api/me", { headers: { cookie } })).status, 401);
   assert.notEqual((await signIn(app, "cem@example.org", password)).status, 200);
-  // M1: extend this test to check that the removed user's pages still exist.
+  const page = db.prepare("select title, deleted_at, created_by from pages where id = ?").get(pageId);
+  assert.deepEqual({ ...(page as object) }, { title: "Cem's notes", deleted_at: null, created_by: null });
 });
 
 test("AC-1: user remove of an unknown email fails with a clear message", async () => {

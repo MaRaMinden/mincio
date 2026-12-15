@@ -50,7 +50,9 @@ Each issue's tests are written from its SPEC.md checks before the code:
 - Auth: Better Auth. After adding a Better Auth plugin, run `node scripts/generate-auth-migration.ts` and save its output as the next migration.
 - Pages and rows must survive the deletion of the user who made them: never add `ON DELETE CASCADE` from content tables to `user`.
 - Client: React, plain CSS. Colours, radii and spacing come only from the variables in `src/client/tokens.css` (UI-2 test). No UI library.
-- IDs are UUIDv7 made by the client; database changes go through the one idempotent mutation queue (see SPEC.md, Architecture).
+- IDs are UUIDv7 made by the client (`uuidv7()` in `src/shared/uuid.ts`). Every database change goes through the one idempotent mutation queue: add a variant to `Mutation` in `src/shared/pages.ts`, apply it in `applyMutation` (`src/server/pages.ts`) behind `POST /api/mutations`, and call `enqueue()` (`src/client/mutations.ts`) from components. Never call the API to change data from anywhere else (CO-4).
+- Change events: one SSE stream per browser (`GET /api/events`). After a change the server emits an event naming what changed (`{type: "tree"}`, later a database), and the client reloads that data instead of patching it.
+- Routing: React Router. Pages live at `/p/<id>`.
 - Keep dependencies few. Adding one needs a sentence in the PR description saying why.
 - No AI-written content goes into the workspace: AI access is read-only (AI-1 to AI-5).
 

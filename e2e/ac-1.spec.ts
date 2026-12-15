@@ -40,7 +40,7 @@ test("AC-1: a user changes their own password in settings; it needs at least 12 
     // At phone width, Settings sits in the sidebar behind the Pages button (UI-1).
     const pages = page.getByRole("button", { name: "Pages" });
     if (await pages.isVisible()) await pages.click();
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings" }).click();
     await expect(page.getByRole("heading", { name: "Change password" })).toBeVisible();
   }
   async function changePassword(current: string, next: string) {

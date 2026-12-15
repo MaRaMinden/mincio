@@ -319,7 +319,7 @@ Caddy (automatic HTTPS)
 Node.js process (one Docker container)
    - Hono HTTP API: REST, images, sign-in (Better Auth)
    - Hocuspocus: Yjs page documents, named cursors
-   - Change events: SSE stream per database
+   - Change events: one SSE stream per browser
    - MCP server: 3 read-only tools
    |                                    \
    v                                     -> Authentik (optional OIDC sign-in)
@@ -330,7 +330,7 @@ Yjs state, images, FTS5 index, sessions, API keys
 VPS provider's daily backups
 ```
 
-Caddy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Database edits go through the HTTP API, and a server-sent event (SSE) tells open tables to reload.
+Caddy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Page tree and database edits go through the HTTP API. Each open browser holds one server-sent event (SSE) stream, and each event names what changed (the page tree or a database), so the sidebar or open tables reload.
 
 ### How data syncs
 
