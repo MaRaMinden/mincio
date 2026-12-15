@@ -37,7 +37,7 @@ Each issue's tests are written from its SPEC.md checks before the code:
 | `npm run user -- add <email> [name]` | create an account and print its password (also `reset-password`, `remove`) |
 | `npm run typecheck` | `tsc` in strict mode, no output files |
 | `npm run build` | build the client into `dist/client` |
-| `npm test` | unit tests (`node:test`, `test/**/*.test.ts`); needs a build for NF-1 |
+| `npm test` | unit and mcp tests (`node:test`, `test/**/*.test.ts`); mcp tests start the server on a free port and connect an SDK client; needs a build for NF-1 |
 | `npm run test:e2e` | Playwright tests in `e2e/` against a throwaway server (`scripts/e2e-server.ts`); locally `PW_CHROME=/path/to/chrome` uses an installed Chrome |
 | `npm run requirements` | lists every requirement ID and whether a test names it; `-- --strict M1` fails if an automated ID up to M1 has none |
 | `npm run check` | everything CI runs |
@@ -46,6 +46,8 @@ Each issue's tests are written from its SPEC.md checks before the code:
 
 - TypeScript, strict. The server runs `.ts` files directly with Node's type stripping, so use only erasable syntax: no `enum`, no `namespace`, no parameter properties. Import local files with the `.ts` extension.
 - Server: Hono. Routes under `/api` need a session, except those in `PUBLIC_API_ROUTES` (`src/server/app.ts`); AC-3's test checks every route.
+- Credentials are checked in one place, `authenticate()` in `src/server/app.ts`, for `/api` and `/mcp`.
+- MCP: `src/server/mcp.ts`, official SDK v2 (`@modelcontextprotocol/server`), one stateless server per request for both protocol revisions. Tools only read.
 - Data: SQLite through better-sqlite3, plain SQL, no ORM. Schema changes are new files `migrations/NNNN_name.sql`, run in order at startup (DS-2).
 - Auth: Better Auth. After adding a Better Auth plugin, run `node scripts/generate-auth-migration.ts` and save its output as the next migration.
 - Pages and rows must survive the deletion of the user who made them: never add `ON DELETE CASCADE` from content tables to `user`.

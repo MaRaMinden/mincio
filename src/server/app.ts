@@ -5,11 +5,14 @@ import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
+import { createMcpEndpoint } from "./mcp.ts";
 import { applyMutation, listTree, MutationError } from "./pages.ts";
+
+type User = { id: string; email: string; name: string };
 
 type Env = {
   Variables: {
-    user: { id: string; email: string; name: string };
+    user: User;
   };
 };
 
@@ -27,6 +30,13 @@ const SECURITY_HEADERS = {
 export function createApp(db: DB, auth: Auth, config: Config) {
   const app = new Hono<Env>();
   const events = createEvents();
+  const mcp = createMcpEndpoint();
+
+  /** AC-3: the one place credentials are checked, for /api and /mcp. AI-2 adds API keys and OAuth tokens here. */
+  async function authenticate(headers: Headers): Promise<User | null> {
+    const session = await auth.api.getSession({ headers });
+    return session && { id: session.user.id, email: session.user.email, name: session.user.name };
+  }
 
   app.use("*", async (c, next) => {
     await next();
@@ -43,10 +53,16 @@ export function createApp(db: DB, auth: Auth, config: Config) {
 
   // AC-3: everything else under /api needs a valid session.
   app.use("/api/*", async (c, next) => {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session) return c.json({ error: "Not signed in" }, 401);
-    c.set("user", { id: session.user.id, email: session.user.email, name: session.user.name });
+    const user = await authenticate(c.req.raw.headers);
+    if (!user) return c.json({ error: "Not signed in" }, 401);
+    c.set("user", user);
     await next();
+  });
+
+  // AI-1: MCP over Streamable HTTP, read-only tools (AI-3).
+  app.all("/mcp", async (c) => {
+    if (!(await authenticate(c.req.raw.headers))) return c.json({ error: "Not signed in" }, 401);
+    return mcp.fetch(c.req.raw);
   });
 
   app.get("/api/me", (c) => c.json(c.get("user")));
