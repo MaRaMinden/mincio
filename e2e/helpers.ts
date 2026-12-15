@@ -7,13 +7,13 @@ export function account(file = "e2e-account.json"): { email: string; password: s
   return JSON.parse(readFileSync(join(import.meta.dirname, "..", "test-results", file), "utf8"));
 }
 
-export async function signIn(page: Page) {
-  const { email, password } = account();
+export async function signIn(page: Page, file = "e2e-account.json") {
+  const { email, password } = account(file);
   await page.goto("/");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("heading", { name: "Welcome, E2E Tester" }).waitFor();
+  await page.getByRole("heading", { name: /^Welcome, / }).waitFor();
 }
 
 /** PG-1: creates a page with "+ New page" (or "New sub-page" on the open page) and gives it a title. */
