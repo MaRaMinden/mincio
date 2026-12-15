@@ -1,6 +1,4 @@
 import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
@@ -23,14 +21,8 @@ try {
 }
 
 const auth = createAuth(db, config);
-const app = createApp(db, auth, config);
-
 // In production the built client is served from dist/client; in development Vite serves it.
-const clientDir = join(root, "dist", "client");
-if (existsSync(clientDir)) {
-  app.use("/*", serveStatic({ root: clientDir }));
-  app.get("*", serveStatic({ path: join(clientDir, "index.html") }));
-}
+const app = createApp(db, auth, config, join(root, "dist", "client"));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`suction listening on http://localhost:${info.port}`);
