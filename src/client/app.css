@@ -73,6 +73,15 @@ button { font: inherit; }
 .settings-form .hint { font-size: var(--size-small); margin: 0; }
 .success { color: var(--text); font-size: var(--size-small); margin: 0; }
 
+/* PG-4: the @-link list, the link look and the trash notice. */
+.page-link-popup { position: fixed; z-index: 30; width: 320px; max-width: calc(100vw - 2 * var(--space-2)); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box); box-shadow: var(--shadow-menu); }
+.page-link-caption { font-size: var(--size-small); padding: var(--space-2) var(--space-3) 0; }
+.page-link-popup .picker { max-height: 280px; }
+.picker button.selected { background: var(--accent-tint); }
+.editor a { color: var(--accent); text-decoration: underline; cursor: pointer; }
+.editor a:hover { color: var(--accent-hover); }
+.notice { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-box); background: var(--table-header-bg); }
+
 /* Phone width: a top bar with a Pages button; the sidebar opens over the whole screen (UI-1). */
 .topbar, .sidebar-close { display: none; }
 /* Page body (CO-1): the collaborative editor and collaborators' named cursors. */

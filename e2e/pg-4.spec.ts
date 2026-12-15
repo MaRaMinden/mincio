@@ -54,17 +54,17 @@ test("PG-4: after the target is renamed, the existing link still opens it", asyn
 
 test("PG-4: a link to a trashed page opens the notice, and Restore brings the page back", async ({ page }) => {
   await signIn(page);
-  await linkedPair(page, "Trash target", "Trash source");
-  await tree(page).getByRole("link", { name: "Trash target", exact: true }).click();
-  await expect(page.getByLabel("Page title")).toHaveValue("Trash target");
+  await linkedPair(page, "Binned target", "Binned source");
+  await tree(page).getByRole("link", { name: "Binned target", exact: true }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Binned target");
   await deleteOpenPage(page);
-  await expect(tree(page).getByRole("link", { name: "Trash target", exact: true })).toHaveCount(0);
-  await tree(page).getByRole("link", { name: "Trash source", exact: true }).click();
-  await body(page).getByRole("link", { name: "Trash target" }).click();
+  await expect(tree(page).getByRole("link", { name: "Binned target", exact: true })).toHaveCount(0);
+  await tree(page).getByRole("link", { name: "Binned source", exact: true }).click();
+  await body(page).getByRole("link", { name: "Binned target" }).click();
   await expect(page.getByText("This page is in the trash.")).toBeVisible();
   await page.getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByLabel("Page title")).toHaveValue("Trash target");
-  await expect(tree(page).getByRole("link", { name: "Trash target", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Page title")).toHaveValue("Binned target");
+  await expect(tree(page).getByRole("link", { name: "Binned target", exact: true })).toBeVisible();
 });
 
 test("PG-4: a link to a permanently deleted page opens Page not found", async ({ page }) => {
@@ -73,7 +73,7 @@ test("PG-4: a link to a permanently deleted page opens Page not found", async ({
   await tree(page).getByRole("link", { name: "Purged target", exact: true }).click();
   await expect(page.getByLabel("Page title")).toHaveValue("Purged target");
   await deleteOpenPage(page);
-  await tree(page).getByRole("link", { name: "Trash" }).click();
+  await tree(page).getByRole("link", { name: "Trash", exact: true }).click();
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete Purged target permanently" }).click();
   await expect(page.getByRole("list", { name: "Trashed pages" }).getByRole("listitem").filter({ hasText: "Purged target" })).toHaveCount(0);
