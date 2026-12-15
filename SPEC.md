@@ -32,7 +32,7 @@ v1 is done when the team runs its CRM and its working docs in suction without fa
 
 ## Functional requirements
 
-Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person on staging). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`. Behaviour marked was decided while writing the spec and awaits the owner's review.
+Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance until staging exists; see “Local first” under Milestones). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`. Behaviour marked was decided while writing the spec and awaits the owner's review.
 
 ### Pages
 
@@ -138,7 +138,7 @@ Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, 
 
 ### Accounts and access
 
-**AC-1 · Password sign-in** (M0). Users sign in with email and password. There is no sign-up page and no email sending. Server commands manage accounts:
+**AC-1 · Password sign-in** (M1). Users sign in with email and password. There is no sign-up page and no email sending. Server commands manage accounts:
 
 - `user add <email>` creates an account and prints a generated password.
 - `user reset-password <email>` prints a new password and ends that user's sessions.
@@ -224,7 +224,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 **Data safety in v1**
 
-**DS-1 · Backups** (M0). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into suction.
+**DS-1 · Backups** (M3). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into suction.
 
 - manual: provider backups are switched on for the VPS.
 
@@ -365,7 +365,7 @@ One package:
 
 ## Milestones, publishing and hosting
 
-The build runs in four milestones. Each ends with something the team can use on the real server, so hosting starts in M0.
+The build runs in four milestones. Each ends with something the team could use on the real server.
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
@@ -374,7 +374,9 @@ The build runs in four milestones. Each ends with something the team can use on 
 | M2 · Databases | Properties, two-sided relations, table, filter, sort, change events; saved views, column order, row pages, MCP tools for rows | CRM data entered and in use |
 | M3 · Search and release 1.0 | Search box, README, public repository; version tag, production deploy | v1.0 tagged, production live |
 
-A milestone starts only when the previous gate has passed.
+A milestone starts when the previous one's automated checks pass and its manual checks are done locally.
+
+**Local first.** Until all of v1 is built and tested locally, suction does not run on the VPS or against a live Authentik instance. Authentik sign-in is tested against a mock OIDC provider (AC-2). Everything that needs the real server is checked together at the end of M3, before v1.0 is tagged: setting up the VPS and staging, provider backups (DS-1), sign-in with the real Authentik, the manual checks that name staging, and the gates in the table above.
 
 The editor is collaborative from the first day. Adding Yjs to a finished editor would mean rewriting how pages are stored.
 
@@ -384,8 +386,8 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 2. Each milestone becomes GitHub issues, one per requirement ID tagged with that milestone.
 3. Claude Code implements one issue per pull request, with its tests, and keeps `CLAUDE.md` up to date. Every test names the ID it covers.
 4. GitHub Actions runs type checks and the unit, e2e and mcp tests. A script lists requirement IDs that have no passing test. A failing pull request is not merged.
-5. Each merge to `main` builds the image and redeploys staging over SSH. You test the running app and file what you find as issues.
-6. A milestone is done when every automated check of its IDs passes, its manual checks are signed off, and its gate is met.
+5. Each merge to `main` builds the image; once the VPS exists, it also redeploys staging over SSH. You test the running app (locally until then) and file what you find as issues.
+6. A milestone is done when every automated check of its IDs passes and its manual checks are signed off; its gate, and checks that need staging, are met at the end of M3 (Local first).
 
 ### Publishing
 
