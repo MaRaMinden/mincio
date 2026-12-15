@@ -12,6 +12,12 @@ const OFFLINE_MESSAGE = "You are offline. The change was not saved.";
 
 const queue: Mutation[] = [];
 let sending = false;
+let idle: (() => void)[] = [];
+
+/** Resolves once every queued mutation has been answered by the server (or refused). */
+export function settled(): Promise<void> {
+  return queue.length === 0 && !sending ? Promise.resolve() : new Promise((resolve) => idle.push(resolve));
+}
 
 /** Mutations not yet confirmed by the server, oldest first. */
 export function pendingMutations(): readonly Mutation[] {
@@ -61,4 +67,5 @@ async function flush() {
     }
   }
   sending = false;
+  for (const resolve of idle.splice(0)) resolve();
 }

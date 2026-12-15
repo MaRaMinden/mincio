@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { Mutation, TreePage } from "../shared/pages.ts";
 import { api } from "./api.ts";
+import { notifyDatabase } from "./databases.ts";
 import { pendingMutations } from "./mutations.ts";
 import { reloadTrash, trashListening } from "./trash.ts";
 
@@ -22,6 +23,11 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
   switch (m.type) {
     case "page.create":
       return pages.some((p) => p.id === m.id) ? pages : [...pages, { id: m.id, parentId: m.parentId, kind: "page", title: m.title }];
+    case "database.create":
+      return pages.some((p) => p.id === m.id) ? pages : [...pages, { id: m.id, parentId: m.parentId, kind: "database", title: m.title }];
+    // DB-1: rows are not in the tree; the table shows them (src/client/databases.ts).
+    case "row.create":
+      return pages;
     case "page.rename":
       return pages.map((p) => (p.id === m.id ? { ...p, title: m.title } : p));
     case "page.move":
@@ -79,9 +85,13 @@ export function connectEvents() {
   if (source) return () => {};
   source = new EventSource("/api/events");
   // "ready" also arrives after a reconnect, when events may have been missed.
-  source.addEventListener("ready", () => void reloadTree().catch(() => {}));
+  source.addEventListener("ready", () => {
+    void reloadTree().catch(() => {});
+    notifyDatabase(null);
+  });
   source.addEventListener("change", (e) => {
-    const event = JSON.parse((e as MessageEvent).data) as { type: string };
+    const event = JSON.parse((e as MessageEvent).data) as { type: string; id?: string };
+    if (event.type === "database") notifyDatabase(event.id ?? null);
     if (event.type === "tree") {
       void reloadTree().catch(() => {});
       if (trashListening()) void reloadTrash().catch(() => {});

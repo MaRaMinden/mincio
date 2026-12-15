@@ -1,0 +1,42 @@
+import { lazy, Suspense } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
+import { displayTitle, type TreePage } from "../shared/pages.ts";
+import type { Me } from "./api.ts";
+import { useRow } from "./databases.ts";
+import { ancestors } from "./Sidebar.tsx";
+import { TitleInput } from "./PageView.tsx";
+
+const Editor = lazy(() => import("./editor/Editor.tsx"));
+
+// DB-1: a row opened as a page: its properties at the top (empty until DB-2) and a normal body below.
+export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage[] }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { data: row } = useRow(id);
+  if (!row) return null;
+  const database = pages.find((p) => p.id === row.database.id);
+  const path = [...ancestors(pages, row.database.id).reverse(), { id: row.database.id, title: database?.title ?? row.database.title }];
+
+  return (
+    <>
+      <header className="page-bar">
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          {path.map((p) => (
+            <span key={p.id}>
+              <Link to={`/p/${p.id}`}>{displayTitle(p.title)}</Link> /{" "}
+            </span>
+          ))}
+          <span aria-current="page">{displayTitle(row.title)}</span>
+        </nav>
+      </header>
+      <article className="page">
+        <TitleInput page={row} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
+        <section className="properties" aria-label="Properties" />
+        <hr className="properties-divider" />
+        <Suspense fallback={null}>
+          <Editor pageId={row.id} user={me} navigate={(href) => navigate(href)} />
+        </Suspense>
+      </article>
+    </>
+  );
+}

@@ -45,7 +45,7 @@ test("DB-1: a row is refused in a page, a row, a missing database or a database 
   await send({ type: "database.create", id: d, parentId: null, title: "DB" });
   await send({ type: "row.create", id: r, databaseId: d, title: "Row" });
   for (const databaseId of [page, r, uuidv7()]) {
-    assert.equal((await send({ type: "row.create", id: uuidv7(), databaseId, title: "x" })).status, databaseId === page || databaseId === r ? 400 : 400);
+    assert.equal((await send({ type: "row.create", id: uuidv7(), databaseId, title: "x" })).status, 400);
   }
   await send({ type: "page.delete", id: d });
   assert.equal((await send({ type: "row.create", id: uuidv7(), databaseId: d, title: "x" })).status, 400);

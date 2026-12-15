@@ -13,7 +13,7 @@ import { readFile, storeFile } from "./files.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { createMcpEndpoint } from "./mcp.ts";
 import { pageMarkdown, ReadError } from "./read.ts";
-import { applyMutation, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
+import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -160,6 +160,16 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     return status ? c.json(status) : c.json({ error: "Page not found" }, 404);
   });
 
+  // DB-1: a database's rows for the table, and a row for its page.
+  app.get("/api/databases/:id/rows", (c) => {
+    const rows = listRows(db, c.req.param("id"));
+    return rows ? c.json(rows) : c.json({ error: "Database not found" }, 404);
+  });
+  app.get("/api/rows/:id", (c) => {
+    const row = getRow(db, c.req.param("id"));
+    return row ? c.json(row) : c.json({ error: "Row not found" }, 404);
+  });
+
   // PG-6: the trash view.
   app.get("/api/trash", (c) => c.json({ pages: listTrash(db) }));
 
@@ -195,7 +205,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     const parsed = Mutation.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "This change is not valid." }, 400);
     try {
-      if (applyMutation(db, parsed.data, c.get("user").id)) events.emit({ type: "tree" });
+      for (const event of applyMutation(db, parsed.data, c.get("user").id)) events.emit(event);
     } catch (error) {
       if (error instanceof MutationError) return c.json({ error: error.message }, error.status);
       throw error;

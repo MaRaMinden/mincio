@@ -2,7 +2,7 @@
  * Change events: one in-process bus. Each signed-in browser holds one SSE
  * stream (GET /api/events) and reloads what an event names.
  */
-export type ChangeEvent = { type: "tree" };
+export type ChangeEvent = { type: "tree" } | { type: "database"; id: string };
 
 type Listener = (event: ChangeEvent) => void;
 

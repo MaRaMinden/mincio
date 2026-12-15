@@ -4,7 +4,9 @@ import { displayTitle, moveTargets, type PageStatus, type TreePage } from "../sh
 import { api, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
 import { enqueue } from "./mutations.ts";
-import { ancestors, useCreatePage } from "./Sidebar.tsx";
+import { DatabaseTable } from "./DatabaseTable.tsx";
+import { RowPage } from "./RowPage.tsx";
+import { ancestors, useCreateDatabase, useCreatePage } from "./Sidebar.tsx";
 import { useTree } from "./tree.ts";
 
 // CO-1: the editor (Tiptap, Yjs, Hocuspocus) is a separate chunk, loaded when a page opens (NF-1).
@@ -16,7 +18,7 @@ export function PageView({ me }: { me: Me }) {
   const { pages, loaded } = useTree();
   const page = pages.find((p) => p.id === id);
   if (!loaded) return null;
-  if (!page && id) return <MissingPage key={id} id={id} pages={pages} />;
+  if (!page && id) return <MissingPage key={id} id={id} pages={pages} me={me} />;
   if (!page) return null;
   return <PageContent key={page.id} page={page} pages={pages} me={me} />;
 }
@@ -25,7 +27,7 @@ export function PageView({ me }: { me: Me }) {
  * PG-4: a page that is not in the tree is in the trash (a notice with Restore) or gone
  * for good ("Page not found"). Asked again whenever the tree changes, so Restore opens the page.
  */
-function MissingPage({ id, pages }: { id: string; pages: TreePage[] }) {
+function MissingPage({ id, pages, me }: { id: string; pages: TreePage[]; me: Me }) {
   const [status, setStatus] = useState<PageStatus | "gone" | null>(null);
   useEffect(() => {
     let current = true;
@@ -39,6 +41,8 @@ function MissingPage({ id, pages }: { id: string; pages: TreePage[] }) {
   }, [id, pages]);
 
   if (status === null) return null;
+  // DB-1: rows are not in the tree; an open row (not in the trash) is a page of its own.
+  if (status !== "gone" && status.kind === "row" && !status.deletedAt) return <RowPage id={id} me={me} pages={pages} />;
   if (status === "gone" || !status.deletedAt || !status.restoreId) {
     return (
       <article className="page">
@@ -65,6 +69,8 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
   const navigate = useNavigate();
   const location = useLocation();
   const createPage = useCreatePage();
+  const createDatabase = useCreateDatabase();
+  const isDatabase = page.kind === "database";
   const [menuOpen, setMenuOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const path = ancestors(pages, page.id).reverse();
@@ -93,7 +99,8 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
           </button>
           {menuOpen && (
             <Menu onClose={() => setMenuOpen(false)}>
-              <button type="button" role="menuitem" onClick={() => createPage(page.id)}>New sub-page</button>
+              {!isDatabase && <button type="button" role="menuitem" onClick={() => createPage(page.id)}>New sub-page</button>}
+              {!isDatabase && <button type="button" role="menuitem" onClick={() => createDatabase(page.id)}>New sub-database</button>}
               <button type="button" role="menuitem" onClick={() => setMoving(true)}>Move to…</button>
               <button
                 type="button"
@@ -114,11 +121,15 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
           Offline – changes will sync
         </div>
       )}
-      <article className="page">
+      <article className={isDatabase ? "page page-database" : "page"}>
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
-        <Suspense fallback={null}>
-          <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} />
-        </Suspense>
+        {isDatabase ? (
+          <DatabaseTable databaseId={page.id} />
+        ) : (
+          <Suspense fallback={null}>
+            <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} />
+          </Suspense>
+        )}
       </article>
       {moving && <MovePicker page={page} pages={pages} onClose={() => setMoving(false)} />}
     </>
@@ -126,7 +137,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
 }
 
 /** PG-1: renaming a page. Each change goes through the mutation queue; the sidebar follows as you type. */
-function TitleInput({ page, autoFocus }: { page: TreePage; autoFocus: boolean }) {
+export function TitleInput({ page, autoFocus }: { page: { id: string; title: string }; autoFocus: boolean }) {
   const [draft, setDraft] = useState(page.title);
   const [focused, setFocused] = useState(false);
   // While the title is not being edited, it follows changes from other browsers.
