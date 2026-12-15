@@ -1,13 +1,17 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { IMAGE_LIMIT_MESSAGE, imageType, MAX_IMAGE_BYTES } from "../shared/files.ts";
 import { Mutation } from "../shared/pages.ts";
 import { API_KEY_PREFIX, type Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
+import { readFile, storeFile } from "./files.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { createMcpEndpoint } from "./mcp.ts";
 import { applyMutation, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
+
+const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type User = { id: string; email: string; name: string };
 
@@ -132,6 +136,33 @@ export function createApp(db: DB, auth: Auth, config: Config) {
 
   // PG-6: the trash view.
   app.get("/api/trash", (c) => c.json({ pages: listTrash(db) }));
+
+  // PG-5: an image upload. The bytes go straight in the body, not through the mutation queue, but the
+  // client still makes the id and a repeated upload changes nothing (CO-4). The type comes from the bytes.
+  app.put("/api/files/:id", async (c) => {
+    if (!UUIDV7.test(c.req.param("id"))) return c.json({ error: "This image id is not valid." }, 400);
+    const declared = Number(c.req.header("content-length"));
+    if (declared > MAX_IMAGE_BYTES) return c.json({ error: IMAGE_LIMIT_MESSAGE }, 413);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length > MAX_IMAGE_BYTES) return c.json({ error: IMAGE_LIMIT_MESSAGE }, 413);
+    const mime = imageType(bytes);
+    if (!mime) return c.json({ error: IMAGE_LIMIT_MESSAGE }, 400);
+    storeFile(db, c.req.param("id"), bytes, mime, c.get("user").id);
+    return c.json({ ok: true });
+  });
+
+  // PG-5: serves an image to a signed-in user (AC-3).
+  app.get("/files/:id", async (c) => {
+    // Like /api: only a browser session, not an AI key or token (AI-2).
+    if ((await authenticate(c.req.raw))?.via !== "session") return c.json({ error: "Not signed in" }, 401);
+    const file = UUIDV7.test(c.req.param("id")) ? readFile(db, c.req.param("id")) : undefined;
+    if (!file) return c.json({ error: "Image not found" }, 404);
+    return c.body(new Uint8Array(file.data), 200, {
+      "Content-Type": file.mime,
+      // Ids are never reused and an image never changes.
+      "Cache-Control": "private, max-age=31536000, immutable",
+    });
+  });
 
   // CO-4: the one endpoint for database changes; the client's mutation queue sends one mutation at a time.
   app.post("/api/mutations", async (c) => {

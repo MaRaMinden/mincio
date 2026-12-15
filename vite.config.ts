@@ -20,6 +20,6 @@ export default defineConfig({
   server: {
     port: Number(process.env.SUCTION_VITE_PORT ?? 5173),
     strictPort: true,
-    proxy: { "/api": { ...forward, ws: true }, "/mcp": forward, "/.well-known": forward },
+    proxy: { "/api": { ...forward, ws: true }, "/files": forward, "/mcp": forward, "/.well-known": forward },
   },
 });
