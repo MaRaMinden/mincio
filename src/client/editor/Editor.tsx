@@ -1,6 +1,7 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
+import { setCollabOnline } from "../connection.ts";
 import { editorExtensions } from "./extensions.ts";
 
 type User = { id: string; name: string };
@@ -14,8 +15,19 @@ export default function Editor({ pageId, user, navigate }: { pageId: string; use
       url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/collab`,
       name: pageId,
     });
+    // CO-2: once connected, a dropped socket means offline; the provider reconnects by itself.
+    let wasConnected = false;
+    p.on("status", ({ status }: { status: string }) => {
+      if (status === "connected") {
+        wasConnected = true;
+        setCollabOnline(true);
+      } else if (status === "disconnected" && wasConnected) setCollabOnline(false);
+    });
     setProvider(p);
-    return () => p.destroy();
+    return () => {
+      p.destroy();
+      setCollabOnline(true);
+    };
   }, [pageId]);
 
   return provider ? <Body provider={provider} user={user} navigate={navigate} /> : null;
