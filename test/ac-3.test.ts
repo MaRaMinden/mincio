@@ -76,6 +76,22 @@ test("AC-3: the collaboration WebSocket opens for a signed-in user", async () =>
   assert.equal(await collabUpgradeStatus({ cookie }, instance), 101);
 });
 
+test("AC-3: /files/<id> returns 401 without credentials, also for an image that exists", async () => {
+  const instance = setup();
+  const password = await addUser(instance.auth, "files@example.org", "Fay");
+  const cookie = sessionCookie(await signIn(instance.app, "files@example.org", password));
+  const id = "01900000-0000-7000-8000-000000000001";
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const put = await instance.app.request(`/api/files/${id}`, { method: "PUT", headers: { cookie }, body: png });
+  assert.equal(put.status, 200);
+  assert.equal((await instance.app.request(`/files/${id}`, { headers: { cookie } })).status, 200);
+  for (const path of [`/files/${id}`, "/files/does-not-exist"]) {
+    const response = await instance.app.request(path);
+    assert.equal(response.status, 401, `GET ${path} should answer 401`);
+    assert.deepEqual(Object.keys(await response.json()), ["error"], `GET ${path} should return no data`);
+  }
+});
+
 test("AC-3: /mcp returns 401 without credentials", async () => {
   const { app } = setup();
   const initialize = JSON.stringify({

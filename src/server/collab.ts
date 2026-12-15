@@ -3,6 +3,7 @@ import crossws from "crossws/adapters/node";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import * as Y from "yjs";
+import { IMAGE_URL } from "../shared/files.ts";
 import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
@@ -30,6 +31,21 @@ export function plainText(doc: Y.Doc): string {
   };
   walk(doc.getXmlFragment(BODY_FIELD));
   return lines.join("\n");
+}
+
+/** PG-5: the ids of the images a page body shows, from the `src` of its image nodes. */
+export function imageIds(doc: Y.Doc): string[] {
+  const ids: string[] = [];
+  const walk = (node: Y.XmlElement | Y.XmlFragment) => {
+    for (const child of node.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      const match = child.nodeName === "image" ? IMAGE_URL.exec(String(child.getAttribute("src") ?? "")) : null;
+      if (match) ids.push(match[1]);
+      walk(child);
+    }
+  };
+  walk(doc.getXmlFragment(BODY_FIELD));
+  return ids;
 }
 
 function unauthorized(socket: Duplex, status: 401 | 403, message: string) {

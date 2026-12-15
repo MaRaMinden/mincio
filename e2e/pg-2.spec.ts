@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { createPage, signIn } from "./helpers.ts";
+import { createPage, pasteFile, pngFile, signIn } from "./helpers.ts";
 
 // The element shortcuts are keyboard shortcuts, so these run in the desktop project only.
 test.beforeEach(({}, info) => {
@@ -139,4 +139,19 @@ test("PG-2: pasted HTML with a script and a table shows only its text and allowe
   await expect(body(page).locator("strong")).toHaveText("bold");
   await expect(body(page).locator("table, script, td")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
+});
+
+// PG-5 adds the image element.
+test("PG-2: an image is unchanged after a reload", async ({ page }) => {
+  await signIn(page);
+  await createPage(page, `Image element ${Math.random().toString(36).slice(2, 8)}`);
+  await pasteFile(page, pngFile("small.png", 64));
+  const img = page.getByRole("textbox", { name: "Page body" }).locator("img");
+  await expect(img).toHaveCount(1);
+  const src = await img.getAttribute("src");
+  await page.waitForTimeout(2500);
+  await page.reload();
+  await expect(img).toHaveCount(1);
+  await expect(img).toHaveAttribute("src", src!);
+  await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(64);
 });

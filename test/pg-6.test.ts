@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as Y from "yjs";
 import { uuidv7 } from "../src/shared/uuid.ts";
 import { addUser } from "../src/server/users.ts";
 import { sessionCookie, setup, signIn } from "./helpers.ts";
@@ -38,7 +39,8 @@ async function signedIn() {
 }
 
 test("PG-6: permanent deletion leaves no records of the set in pages, cell_values, relations or files", async () => {
-  const { send, create, db, sleep, parentOf, exists, tree, trash } = await signedIn();
+  const instance = await signedIn();
+  const { send, create, db, sleep, parentOf, exists, tree, trash } = instance;
   const root = await create("Doomed", null);
   const sub1 = await create("Sub 1", root);
   const sub2 = await create("Sub 2", sub1);
@@ -50,10 +52,30 @@ test("PG-6: permanent deletion leaves no records of the set in pages, cell_value
       "insert into pages (id, parent_id, kind, title, created_at, updated_at) values (?, ?, 'row', 'A row', '', '')",
     ).run(row, database);
   }
+  // PG-5: the set's page bodies hold images; one image is also used by an unrelated page.
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const [ownImage, sharedImage, otherImage] = [uuidv7(), uuidv7(), uuidv7()];
+  for (const imageId of [ownImage, sharedImage, otherImage]) {
+    const response = await instance.app.request(`/api/files/${imageId}`, { method: "PUT", headers: { cookie: instance.cookie }, body: png });
+    assert.equal(response.status, 200);
+  }
+  const bodyWith = (...ids: string[]) => {
+    const doc = new Y.Doc();
+    const fragment = doc.getXmlFragment("default");
+    for (const imageId of ids) {
+      const node = new Y.XmlElement("image");
+      node.setAttribute("src", `/files/${imageId}`);
+      fragment.push([node]);
+    }
+    return Buffer.from(Y.encodeStateAsUpdate(doc));
+  };
+  const setBody = (id: string, ...ids: string[]) => db.prepare("update pages set doc = ? where id = ?").run(bodyWith(...ids), id);
+  setBody(sub2, ownImage, sharedImage);
   const earlier = await create("Trashed earlier", root);
   assert.equal((await send({ type: "page.delete", id: earlier })).status, 200);
   await sleep();
   const unrelated = await create("Unrelated", null);
+  setBody(unrelated, sharedImage, otherImage);
 
   assert.equal((await send({ type: "page.delete", id: root })).status, 200);
   assert.equal((await send({ type: "page.purge", id: root })).status, 200);
@@ -66,9 +88,15 @@ test("PG-6: permanent deletion leaves no records of the set in pages, cell_value
   assert.deepEqual((await trash()).map((e) => e.id), [earlier]);
   assert.deepEqual((await tree()).map((p) => p.id), [unrelated]);
 
-  // PG-5 and M2 add these tables. Whoever adds one must seed a record of the set
-  // above and assert here that it is gone after the purge (PG-6).
-  for (const table of ["cell_values", "relations", "files"]) {
+  // PG-5: the set's images are gone; images another page still shows stay.
+  const hasFile = (id: string) => db.prepare("select 1 from files where id = ?").get(id) !== undefined;
+  assert.equal(hasFile(ownImage), false, "an image only the set used is deleted");
+  assert.equal(hasFile(sharedImage), true, "an image an unrelated page also shows stays");
+  assert.equal(hasFile(otherImage), true);
+
+  // M2 adds these tables. Whoever adds one must seed a record of the set above
+  // and assert here that it is gone after the purge (PG-6).
+  for (const table of ["cell_values", "relations"]) {
     assert.equal(
       db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(table),
       undefined,
