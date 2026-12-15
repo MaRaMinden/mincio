@@ -1,10 +1,13 @@
 /* UI-2: the design tokens. This is the only file that may contain colour values
    (checked by test/ui-2.test.ts). Every other style uses these variables. */
 :root {
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --size-body: 15px;
   --size-small: 13px;
+  --size-heading-1: 28px;
   --size-heading: 22px;
+  --size-heading-3: 18px;
   --size-title-database: 32px;
   --size-title-page: 36px;
 
