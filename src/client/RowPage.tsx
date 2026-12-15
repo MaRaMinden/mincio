@@ -5,10 +5,11 @@ import type { Me } from "./api.ts";
 import { useRow } from "./databases.ts";
 import { ancestors } from "./Sidebar.tsx";
 import { TitleInput } from "./PageView.tsx";
+import { AddPropertyButton, Cell } from "./properties.tsx";
 
 const Editor = lazy(() => import("./editor/Editor.tsx"));
 
-// DB-1: a row opened as a page: its properties at the top (empty until DB-2) and a normal body below.
+// DB-1: a row opened as a page: its properties at the top (DB-2) and a normal body below.
 export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage[] }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,7 +32,15 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
       </header>
       <article className="page">
         <TitleInput page={row} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
-        <section className="properties" aria-label="Properties" />
+        <section className="properties" aria-label="Properties">
+          {row.properties.map((p) => (
+            <div className="property-row" key={p.id}>
+              <span className="property-label muted">{p.name}</span>
+              <Cell property={p} row={row} variant="row" />
+            </div>
+          ))}
+          <AddPropertyButton databaseId={row.database.id} properties={row.properties} />
+        </section>
         <hr className="properties-divider" />
         <Suspense fallback={null}>
           <Editor pageId={row.id} user={me} navigate={(href) => navigate(href)} />

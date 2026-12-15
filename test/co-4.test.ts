@@ -35,13 +35,16 @@ function state(db: DB) {
     // together (PG-6). Sorted by id: the trash's order comes from deletion times, which a replay renews.
     trash: listTrash(db).map((p) => p.id).sort(),
     files: db.prepare("select id from files order by id").all(),
+    // DB-2: properties (without their column position, which a replay may renumber) and cells.
+    properties: db.prepare("select id, database_id, name, type, options from properties order by id").all(),
+    cells: db.prepare("select * from cell_values order by row_id, property_id").all(),
     // AI-3: the search index, kept in step with pages by triggers.
     search: db.prepare("select id, title, plain_text from pages_fts order by id, title").all(),
   };
 }
 
 function wipe(db: DB) {
-  db.exec("update pages set parent_id = null; delete from pages; delete from files; delete from purged_pages;");
+  db.exec("delete from cell_values; delete from relations; delete from properties; delete from views; update pages set parent_id = null; delete from pages; delete from files; delete from purged_pages;");
 }
 
 // --- Check 1: client-made IDs, and a second create with the same ID changes nothing ---
@@ -123,6 +126,18 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
   "page.purge": (pick, ids) => ({ type: "page.purge", id: pick(ids) }),
   "database.create": (pick, ids) => ({ type: "database.create", id: pick(ids), parentId: pick([null, ...ids]), title: pick(["A", "b", ""]) }),
   "row.create": (pick, ids) => ({ type: "row.create", id: pick(ids), databaseId: pick(ids), title: pick(["A", "b", ""]) }),
+  "property.create": (pick, ids) => ({
+    type: "property.create",
+    id: pick(ids),
+    databaseId: pick(ids),
+    name: pick(["Status", "status", "Score", "Notes"]),
+    propertyType: pick(["text", "number", "select"] as const),
+  }),
+  "property.rename": (pick, ids) => ({ type: "property.rename", id: pick(ids), name: pick(["Status", "Score", "Other"]) }),
+  "property.delete": (pick, ids) => ({ type: "property.delete", id: pick(ids) }),
+  "cell.set": (pick, ids) => ({ type: "cell.set", rowId: pick(ids), propertyId: pick(ids), value: pick(["Lead", "lead", "Customer", "4", "-3.5", "abc", "", null]) }),
+  "select.renameOption": (pick, ids) => ({ type: "select.renameOption", propertyId: pick(ids), from: pick(["Lead", "Customer"]), to: pick(["Prospect", "Lead", "Customer"]) }),
+  "select.deleteOption": (pick, ids) => ({ type: "select.deleteOption", propertyId: pick(ids), name: pick(["Lead", "Customer", "Prospect"]) }),
 };
 
 /** Applies a mutation as the server does; a refusal is skipped, as the queue skips it (it shows an error). */
@@ -148,7 +163,7 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
   const { db, userId } = await signedIn();
   mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
   t.after(() => mock.timers.reset());
-  const [a, b, c, d, row] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+  const [a, b, c, d, row, prop, other] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
   const sequence: Mutation[] = [
     { type: "page.create", id: a, parentId: null, title: "Team" },
     { type: "page.create", id: b, parentId: a, title: "Notes" },
@@ -168,6 +183,15 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
     { type: "page.rename", id: row, title: "Jana W" },
     { type: "page.delete", id: row },
     { type: "page.restore", id: row },
+    { type: "property.create", id: prop, databaseId: d, name: "Status", propertyType: "select" },
+    { type: "property.create", id: other, databaseId: d, name: "Score", propertyType: "number" },
+    { type: "property.rename", id: other, name: "Points" },
+    { type: "cell.set", rowId: row, propertyId: prop, value: "Lead" },
+    { type: "cell.set", rowId: row, propertyId: other, value: "4" },
+    { type: "select.renameOption", propertyId: prop, from: "Lead", to: "Prospect" },
+    { type: "cell.set", rowId: row, propertyId: prop, value: "Customer" },
+    { type: "select.deleteOption", propertyId: prop, name: "Customer" },
+    { type: "property.delete", id: other },
   ];
   for (const m of sequence) assert.ok(apply(db, m, userId), `${m.type} is accepted the first time`);
   assert.deepEqual(new Set(sequence.map((m) => m.type)), new Set(VARIANTS), "the sequence covers every mutation variant");
@@ -181,14 +205,23 @@ test("CO-4: replaying any recorded sequence of mutations twice gives the same st
   t.after(() => mock.timers.reset());
   assert.deepEqual(Object.keys(generators).sort(), [...VARIANTS].sort(), "every mutation variant has a generator");
   const seen = new Set<MutationType>();
-  for (let seed = 1; seed <= 300; seed++) {
+  for (let seed = 1; seed <= 600; seed++) {
     wipe(db);
     const rnd = random(seed);
     const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
     const ids = Array.from({ length: 4 }, () => uuidv7());
     // Record what the server accepts, as the client's queue would have sent it.
     const recorded: Mutation[] = [];
-    for (let i = 0; i < 25; i++) {
+    if (seed % 2 === 0) {
+      // Random ids rarely line up a database, a row and a select property; half the seeds start with them (DB-2).
+      const prelude: Mutation[] = [
+        { type: "database.create", id: ids[0]!, parentId: null, title: "D" },
+        { type: "row.create", id: ids[1]!, databaseId: ids[0]!, title: "R" },
+        { type: "property.create", id: ids[2]!, databaseId: ids[0]!, name: "Status", propertyType: "select" },
+      ];
+      for (const m of prelude) if (apply(db, m, userId)) recorded.push(m);
+    }
+    for (let i = 0; i < 40; i++) {
       const m = generators[pick(VARIANTS)](pick, ids);
       if (apply(db, m, userId)) recorded.push(m);
     }

@@ -1,24 +1,34 @@
 import { Link, useNavigate } from "react-router";
 import { displayTitle } from "../shared/pages.ts";
-import type { RowSummary } from "../shared/databases.ts";
+import type { Property, RowSummary } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
 import { useRows } from "./databases.ts";
 import { enqueue } from "./mutations.ts";
+import { AddPropertyButton, Cell, PropertyHeader } from "./properties.tsx";
 
-/** One column of the table. DB-2 adds a column per property and DB-5 reorders them. */
-type Column = { id: string; header: string; cell: (row: RowSummary) => React.ReactNode };
+/** One column of the table: the title, then a column per property (DB-2). DB-5 reorders them. */
+type Column = { id: string; header: (properties: Property[]) => React.ReactNode; cell: (row: RowSummary) => React.ReactNode };
 
 const TITLE_COLUMN: Column = {
   id: "title",
-  header: "Name",
+  header: () => "Name",
   cell: (row) => <Link to={`/p/${row.id}`}>{displayTitle(row.title)}</Link>,
 };
+
+function propertyColumn(property: Property): Column {
+  return {
+    id: property.id,
+    header: (properties) => <PropertyHeader property={property} properties={properties} />,
+    cell: (row) => <Cell property={property} row={row} variant="table" />,
+  };
+}
 
 // DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one.
 export function DatabaseTable({ databaseId }: { databaseId: string }) {
   const navigate = useNavigate();
   const { data } = useRows(databaseId);
-  const columns = [TITLE_COLUMN];
+  const properties = data?.properties ?? [];
+  const columns = [TITLE_COLUMN, ...properties.map(propertyColumn)];
 
   function addRow() {
     const id = uuidv7();
@@ -35,8 +45,13 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.id} scope="col">{c.header}</th>
+                <th key={c.id} scope="col">{c.header(properties)}</th>
               ))}
+              {data && (
+                <th scope="col" className="th-add">
+                  <AddPropertyButton databaseId={databaseId} properties={properties} className="th-button" />
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -45,6 +60,7 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
                 {columns.map((c) => (
                   <td key={c.id}>{c.cell(row)}</td>
                 ))}
+                <td />
               </tr>
             ))}
           </tbody>

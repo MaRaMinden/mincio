@@ -21,7 +21,7 @@ async function signedIn() {
   return { ...instance, cookie, send, get, userId };
 }
 
-type Rows = { database: { id: string; title: string }; properties: unknown[]; rows: { id: string; title: string }[]; total: number };
+type Rows = { database: { id: string; title: string }; properties: unknown[]; rows: { id: string; title: string; cells: Record<string, unknown> }[]; total: number };
 
 test("DB-1: database.create and row.create make a database with a row under it, and sending them again changes nothing", async () => {
   const { send, get, db } = await signedIn();
@@ -65,9 +65,9 @@ test("DB-1: the rows endpoint lists a database's rows in creation order with the
   await send({ type: "page.rename", id: ids[1]!, title: "Amy B" });
   let rows = (await (await get(`/api/databases/${d}/rows`)).json()) as Rows;
   assert.deepEqual(rows.rows, [
-    { id: ids[0], title: "Zed" },
-    { id: ids[1], title: "Amy B" },
-    { id: ids[2], title: "Max" },
+    { id: ids[0], title: "Zed", cells: {} },
+    { id: ids[1], title: "Amy B", cells: {} },
+    { id: ids[2], title: "Max", cells: {} },
   ]);
   assert.equal(rows.total, 3);
   await send({ type: "page.delete", id: ids[0]! });
