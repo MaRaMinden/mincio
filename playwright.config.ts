@@ -1,6 +1,10 @@
+import { createHash } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 3100;
+// Each checkout gets its own port, so e2e runs in parallel worktrees don't collide.
+// The port comes from the checkout's path (stable across Playwright's workers);
+// the mock OIDC provider uses the next one up. E2E_PORT overrides it.
+const port = Number(process.env.E2E_PORT) || 3100 + 2 * (createHash("sha256").update(import.meta.dirname).digest().readUInt16BE(0) % 900);
 
 export default defineConfig({
   testDir: "e2e",
