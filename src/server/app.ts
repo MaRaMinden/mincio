@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -42,7 +45,12 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "same-origin",
 };
 
-export function createApp(db: DB, auth: Auth, config: Config) {
+/**
+ * `clientDir` is the built client (dist/client): when it exists it is served at the end of the route
+ * list, with index.html for every unknown GET so the React router can handle the path. The headers
+ * middleware above wraps these responses too, so every HTML response carries the policy (SEC-2).
+ */
+export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string) {
   const app = new Hono<Env>();
   const events = createEvents();
   const mcp = createMcpEndpoint(db);
@@ -229,6 +237,11 @@ export function createApp(db: DB, auth: Auth, config: Config) {
       unsubscribe();
     }),
   );
+
+  if (clientDir && existsSync(clientDir)) {
+    app.use("/*", serveStatic({ root: clientDir }));
+    app.get("*", serveStatic({ path: join(clientDir, "index.html") }));
+  }
 
   return app;
 }

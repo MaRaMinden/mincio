@@ -15,13 +15,13 @@ import { addUser } from "../src/server/users.ts";
 export const ROOT = join(import.meta.dirname, "..");
 
 /** A fresh, migrated suction instance in a temporary folder. */
-export function setup() {
+export function setup(options: { clientDir?: string } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "suction-test-"));
   const config = loadConfig({ DATA_DIR: dataDir, PUBLIC_URL: "http://localhost:3000" });
   const db = openDatabase(dataDir);
   migrate(db, join(ROOT, "migrations"));
   const auth = createAuth(db, config);
-  const app = createApp(db, auth, config);
+  const app = createApp(db, auth, config, options.clientDir);
   return { dataDir, config, db, auth, app };
 }
 
