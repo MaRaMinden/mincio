@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { Extensions } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
+import { elementExtensions } from "../../shared/elements.ts";
 
 /** How many cursor colours tokens.css defines (--cursor-1 … --cursor-6). */
 const CURSOR_SLOTS = 6;
@@ -25,9 +25,8 @@ function slotOf(user: Record<string, unknown>): string {
  */
 export function editorExtensions({ provider, user }: { provider: HocuspocusProvider; user: { id: string; name: string } }): Extensions {
   return [
-    // Collaboration brings its own undo history. Quotes are out of scope; links and the
-    // remaining PG-2 elements come with PG-2.
-    StarterKit.configure({ undoRedo: false, blockquote: false, strike: false, underline: false, code: false, link: false }),
+    // PG-2: the elements a page can hold.
+    ...elementExtensions,
     // CO-1: the page body is a Yjs document synced through Hocuspocus.
     Collaboration.configure({ document: provider.document }),
     // CO-1: named cursors. Colours come from tokens (UI-2), so the caret carries a slot, not a colour.

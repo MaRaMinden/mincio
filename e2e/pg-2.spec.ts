@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createPage, signIn } from "./helpers.ts";
 
+// The element shortcuts are keyboard shortcuts, so these run in the desktop project only.
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name !== "desktop", "keyboard shortcuts, desktop only");
+});
+
 const body = (page: Page) => page.getByRole("textbox", { name: "Page body" });
 
 async function newPage(page: Page, name: string) {
