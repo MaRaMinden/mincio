@@ -1,0 +1,294 @@
+// DB-2: properties in the browser: a cell (in the table and on the row page), the column header with its
+// menu, and the dialogs to add, rename and delete properties and to edit select options.
+// DB-3 adds the relation cell and its dialogs here; DB-5 adds Move left and Move right to the header menu;
+// DB-7 refines how and when a cell saves (see `Cell`).
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { displayTitle } from "../shared/pages.ts";
+import {
+  CREATABLE_TYPES,
+  MAX_PROPERTIES,
+  parseCell,
+  propertyNameError,
+  type CellValue,
+  type Property,
+  type PropertyType,
+} from "../shared/databases.ts";
+import { uuidv7 } from "../shared/uuid.ts";
+import { Menu } from "./Menu.tsx";
+import { enqueue } from "./mutations.ts";
+
+const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation" };
+
+/** What a row looks like to a cell: the row page and the table both have these three things. */
+export type CellRow = { id: string; title: string; cells: Record<string, CellValue> };
+
+const show = (value: CellValue | undefined) => (value === undefined ? "" : String(value));
+
+/**
+ * One cell, the same in the table and on the row page. Text and number cells are inputs; a select cell is
+ * a chip that turns into an input (with the options as suggestions) when clicked, or an input at once on
+ * the row page. Enter or leaving the cell saves, Escape gives the change up (DB-7 refines this).
+ * An entry that is not valid, such as "abc" in a number cell, stays in the cell with a message.
+ */
+export function Cell({ property, row, variant }: { property: Property; row: CellRow; variant: "table" | "row" }) {
+  const server = row.cells[property.id];
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(variant === "row");
+  const label = `${property.name} of ${displayTitle(row.title)}`;
+
+  // Once the server's value changes, it is what the cell shows.
+  useEffect(() => setDraft(null), [server]);
+
+  if (property.type === "relation") return <span className="muted cell-readonly" aria-label={label} />; // DB-3
+
+  function commit() {
+    if (draft === null) return;
+    const parsed = parseCell(property.type, draft);
+    if (!parsed.ok) return setError(parsed.error);
+    setError(null);
+    if (parsed.value === (server ?? null)) {
+      setDraft(null);
+    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft })) {
+      return;
+    } else {
+      setDraft(null); // refused while offline: the old value stays
+    }
+  }
+
+  function finish() {
+    commit();
+    if (variant === "table") setEditing(false);
+  }
+
+  if (property.type === "select" && variant === "table" && !editing) {
+    return (
+      <button type="button" className="cell-select" aria-label={label} onClick={() => setEditing(true)}>
+        {server !== undefined && <span className="chip">{show(server)}</span>}
+      </button>
+    );
+  }
+
+  const listId = `options-${property.id}-${row.id}`;
+  return (
+    <span className="cell">
+      <input
+        className="cell-input"
+        aria-label={label}
+        aria-invalid={error ? true : undefined}
+        inputMode={property.type === "number" ? "decimal" : undefined}
+        list={property.type === "select" ? listId : undefined}
+        autoFocus={property.type === "select" && variant === "table"}
+        value={draft ?? show(server)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={finish}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            finish();
+          } else if (e.key === "Escape") {
+            setDraft(null);
+            setError(null);
+            if (variant === "table") setEditing(false);
+          }
+        }}
+      />
+      {property.type === "select" && (
+        <datalist id={listId}>
+          {(property.options ?? []).map((o) => (
+            <option key={o.name} value={o.name} />
+          ))}
+        </datalist>
+      )}
+      {error && <span className="cell-error error" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+/** A dialog with a title, closed by Escape, a click outside and the buttons inside it. */
+function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog dialog-form" role="dialog" aria-modal="true" aria-label={label}>
+        <h2 className="dialog-title">{label}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** "+ Add property": a name and a type, which cannot be changed afterwards. */
+export function AddPropertyButton({ databaseId, properties, className }: { databaseId: string; properties: Property[]; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className ?? "btn-link"} onClick={() => setOpen(true)}>+ Add property</button>
+      {open && <AddPropertyDialog databaseId={databaseId} properties={properties} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function AddPropertyDialog({ databaseId, properties, onClose }: { databaseId: string; properties: Property[]; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [type, setType] = useState<(typeof CREATABLE_TYPES)[number]>("text");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const problem = properties.length >= MAX_PROPERTIES ? `A database can have at most ${MAX_PROPERTIES} properties besides the title.` : propertyNameError(properties, name);
+    if (problem) return setError(problem);
+    if (enqueue({ type: "property.create", id: uuidv7(), databaseId, name: name.trim(), propertyType: type })) onClose();
+  }
+
+  return (
+    <Dialog label="Add property" onClose={onClose}>
+      <form onSubmit={submit} className="dialog-body">
+        <label className="field">
+          Property name
+          <input value={name} autoFocus onChange={(e) => { setName(e.target.value); setError(null); }} />
+        </label>
+        <label className="field">
+          Type
+          <select value={type} onChange={(e) => setType(e.target.value as typeof type)}>
+            {CREATABLE_TYPES.map((t) => (
+              <option key={t} value={t}>{TYPE_NAMES[t]}</option>
+            ))}
+          </select>
+        </label>
+        <p className="muted dialog-hint">The type cannot be changed later.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary">Add</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function RenamePropertyDialog({ property, properties, onClose }: { property: Property; properties: Property[]; onClose: () => void }) {
+  const [name, setName] = useState(property.name);
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const problem = propertyNameError(properties.filter((p) => p.id !== property.id), name);
+    if (problem) return setError(problem);
+    if (name.trim() !== property.name) enqueue({ type: "property.rename", id: property.id, name: name.trim() });
+    onClose();
+  }
+
+  return (
+    <Dialog label="Rename property" onClose={onClose}>
+      <form onSubmit={submit} className="dialog-body">
+        <label className="field">
+          Property name
+          <input value={name} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => { setName(e.target.value); setError(null); }} />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The options of a select property: rename on Enter or blur, delete after a confirmation that says how many rows use it. */
+function OptionsDialog({ property, onClose }: { property: Property; onClose: () => void }) {
+  const options = property.options ?? [];
+  return (
+    <Dialog label={`Options of ${property.name}`} onClose={onClose}>
+      <div className="dialog-body">
+        {options.length === 0 && <p className="muted">No options yet. Type a value into a cell of this column to create one.</p>}
+        <ul className="option-list">
+          {options.map((o) => (
+            <OptionRow key={o.name} property={property} option={o} />
+          ))}
+        </ul>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function OptionRow({ property, option }: { property: Property; option: { name: string; rows: number } }) {
+  const [name, setName] = useState(option.name);
+  const [error, setError] = useState<string | null>(null);
+  const sent = useRef(option.name);
+
+  function rename() {
+    const to = name.trim();
+    if (to === sent.current) return setName(sent.current);
+    if (to === "") {
+      setName(sent.current);
+      return setError("Enter a name for the option");
+    }
+    if ((property.options ?? []).some((o) => o.name !== option.name && o.name.toLowerCase() === to.toLowerCase())) {
+      setName(sent.current);
+      return setError(`An option named “${to}” already exists`);
+    }
+    setError(null);
+    if (enqueue({ type: "select.renameOption", propertyId: property.id, from: option.name, to })) sent.current = to;
+    else setName(sent.current);
+  }
+
+  function remove() {
+    const n = option.rows;
+    const used = n === 0 ? "No row uses it." : `${n} ${n === 1 ? "row uses" : "rows use"} it and ${n === 1 ? "its cell" : "their cells"} will be emptied.`;
+    if (window.confirm(`Delete the option “${option.name}”? ${used}`)) enqueue({ type: "select.deleteOption", propertyId: property.id, name: option.name });
+  }
+
+  return (
+    <li className="option-row">
+      <input
+        aria-label={`Option ${option.name}`}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={rename}
+        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), rename())}
+      />
+      <span className="muted option-count">{option.rows} {option.rows === 1 ? "row" : "rows"}</span>
+      <button type="button" className="btn" aria-label={`Delete option ${option.name}`} onClick={remove}>Delete</button>
+      {error && <span className="error" role="alert">{error}</span>}
+    </li>
+  );
+}
+
+/** A column header: the property's name, which opens its menu (rename, options, delete). */
+export function PropertyHeader({ property, properties }: { property: Property; properties: Property[] }) {
+  const [menu, setMenu] = useState(false);
+  const [dialog, setDialog] = useState<"rename" | "options" | null>(null);
+
+  function remove() {
+    if (window.confirm(`Delete the property “${property.name}” and its values in all rows? This cannot be undone.`)) {
+      enqueue({ type: "property.delete", id: property.id });
+    }
+  }
+
+  return (
+    <div className="menu-anchor">
+      <button type="button" className="th-button" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu(!menu)}>
+        {property.name}
+      </button>
+      {menu && (
+        <Menu onClose={() => setMenu(false)}>
+          <div className="menu-label muted">{property.name} · {TYPE_NAMES[property.type].toLowerCase()}</div>
+          <button type="button" role="menuitem" onClick={() => setDialog("rename")}>Rename</button>
+          {property.type === "select" && <button type="button" role="menuitem" onClick={() => setDialog("options")}>Edit options</button>}
+          <button type="button" role="menuitem" className="danger" onClick={remove}>Delete property</button>
+        </Menu>
+      )}
+      {dialog === "rename" && <RenamePropertyDialog property={property} properties={properties} onClose={() => setDialog(null)} />}
+      {dialog === "options" && <OptionsDialog property={property} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}

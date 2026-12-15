@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, moveTargets, type PageStatus, type TreePage } from "../shared/pages.ts";
 import { api, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
 import { enqueue } from "./mutations.ts";
 import { DatabaseTable } from "./DatabaseTable.tsx";
+import { Menu } from "./Menu.tsx";
 import { RowPage } from "./RowPage.tsx";
 import { ancestors, useCreateDatabase, useCreatePage } from "./Sidebar.tsx";
 import { useTree } from "./tree.ts";
@@ -161,26 +162,6 @@ export function TitleInput({ page, autoFocus }: { page: { id: string; title: str
         if (enqueue({ type: "page.rename", id: page.id, title: e.target.value })) setDraft(e.target.value);
       }}
     />
-  );
-}
-
-/** A small popup menu that closes on Escape, on a click outside and after a choice. */
-function Menu({ children, onClose }: { children: ReactNode; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    const onClick = (e: MouseEvent) => !ref.current?.parentElement?.contains(e.target as Node) && onClose();
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("mousedown", onClick);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("mousedown", onClick);
-    };
-  }, [onClose]);
-  return (
-    <div ref={ref} className="menu" role="menu" onClick={onClose}>
-      {children}
-    </div>
   );
 }
 

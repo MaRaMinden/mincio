@@ -35,7 +35,7 @@ async function signedIn() {
   }
   async function property(databaseId: string, name: string, type: "text" | "number" | "select") {
     const id = uuidv7();
-    const res = await send({ type: "property.create", id, databaseId, name, type });
+    const res = await send({ type: "property.create", id, databaseId, name, propertyType: type });
     assert.equal(res.status, 200, `create ${name}`);
     return id;
   }
@@ -61,7 +61,7 @@ test("DB-2: a second property named \"status\" next to \"Status\" is rejected", 
   const { database, property, send } = await signedIn();
   const { d } = await database(0);
   const first = await property(d, "Status", "select");
-  assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: d, name: "status", type: "text" })).status, 400);
+  assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: d, name: "status", propertyType: "text" })).status, 400);
   const other = await property(d, "Email", "text");
   assert.equal((await send({ type: "property.rename", id: other, name: "STATUS" })).status, 400);
   assert.equal((await send({ type: "property.rename", id: first, name: "status" })).status, 200, "a property may change its own case");
@@ -71,7 +71,7 @@ test("DB-2: a database has at most 50 properties besides the title", async () =>
   const { database, property, send } = await signedIn();
   const { d } = await database(0);
   for (let i = 0; i < 50; i++) await property(d, `P${i}`, "text");
-  assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: d, name: "One too many", type: "text" })).status, 400);
+  assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: d, name: "One too many", propertyType: "text" })).status, 400);
 });
 
 test("DB-2: a text cell keeps up to 10,000 characters and rejects more", async () => {
@@ -108,7 +108,11 @@ test("DB-2: renaming an option changes every cell that uses it, and sending it a
   const before = db.prepare("select * from cell_values order by row_id").all();
   assert.equal((await send(rename)).status, 200);
   assert.deepEqual(db.prepare("select * from cell_values order by row_id").all(), before);
-  assert.equal((await send({ type: "select.renameOption", propertyId: p, from: "Prospect", to: "customer" })).status, 400, "clashes with another option");
+  // Renaming onto another option merges the two, which also keeps a replayed rename working (CO-4).
+  assert.equal((await send({ type: "select.renameOption", propertyId: p, from: "Prospect", to: "customer" })).status, 200);
+  assert.deepEqual((await rows(d)).rows.map((r) => r.cells[p]), ["Customer", "Customer", "Customer"]);
+  assert.deepEqual((await rows(d)).properties[0]!.options, [{ name: "Customer", rows: 3 }]);
+  assert.equal((await send({ type: "select.renameOption", propertyId: p, from: "Nothing", to: "Other" })).status, 400, "an unknown option");
 });
 
 test("DB-2: deleting an option empties its cells, and the rows endpoint counts the rows that use each option", async () => {
@@ -136,7 +140,7 @@ test("DB-2: deleting a property deletes its values; sending property mutations a
   const keep = await property(d, "Notes", "text");
   await set(ids[0]!, p, "a@b.c");
   await set(ids[0]!, keep, "hello");
-  const create: Mutation = { type: "property.create", id: p, databaseId: d, name: "Different", type: "number" };
+  const create: Mutation = { type: "property.create", id: p, databaseId: d, name: "Different", propertyType: "number" };
   assert.equal((await send(create)).status, 200);
   assert.deepEqual(db.prepare("select name, type from properties where id = ?").get(p), { name: "Email", type: "text" }, "a repeat changes nothing and the type stays");
   assert.equal((await send({ type: "property.delete", id: p })).status, 200);
@@ -157,7 +161,7 @@ test("DB-2: the rows and row endpoints return each row's cells, and property and
   assert.deepEqual(row.properties.map((x) => x.name), ["Email"]);
   const event = [{ type: "database", id: d }];
   const q = uuidv7();
-  assert.deepEqual(applyMutation(db, { type: "property.create", id: q, databaseId: d, name: "N", type: "number" }, userId), event);
+  assert.deepEqual(applyMutation(db, { type: "property.create", id: q, databaseId: d, name: "N", propertyType: "number" }, userId), event);
   assert.deepEqual(applyMutation(db, { type: "cell.set", rowId: ids[0]!, propertyId: q, value: "4" }, userId), event);
   assert.deepEqual(applyMutation(db, { type: "cell.set", rowId: ids[0]!, propertyId: q, value: "4" }, userId), [], "same value: no event");
   assert.deepEqual(applyMutation(db, { type: "property.rename", id: q, name: "M" }, userId), event);
@@ -171,5 +175,5 @@ test("DB-2: cells and properties belong to one database; relation properties can
   const pa = await property(a.d, "Email", "text");
   assert.equal((await set(b.ids[0]!, pa, "x")).status, 400, "a row cannot take another database's property");
   assert.equal((await set(uuidv7(), pa, "x")).status, 404 , "missing row");
-  assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: a.d, name: "Link", type: "relation" } as unknown as Mutation)).status, 400);
+  assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: a.d, name: "Link", propertyType: "relation" } as unknown as Mutation)).status, 400);
 });

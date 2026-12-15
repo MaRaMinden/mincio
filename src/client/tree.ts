@@ -27,6 +27,13 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
       return pages.some((p) => p.id === m.id) ? pages : [...pages, { id: m.id, parentId: m.parentId, kind: "database", title: m.title }];
     // DB-1: rows are not in the tree; the table shows them (src/client/databases.ts).
     case "row.create":
+    // DB-2: properties and cells belong to a database's table, not to the tree.
+    case "property.create":
+    case "property.rename":
+    case "property.delete":
+    case "cell.set":
+    case "select.renameOption":
+    case "select.deleteOption":
       return pages;
     case "page.rename":
       return pages.map((p) => (p.id === m.id ? { ...p, title: m.title } : p));

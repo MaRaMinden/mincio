@@ -21,7 +21,7 @@ async function seed(page: Page, rows: [string, string][]) {
   const database = id();
   const status = id();
   await mutate(page, { type: "database.create", id: database, parentId: null, title: `Leads ${Math.random().toString(36).slice(2, 8)}` });
-  await mutate(page, { type: "property.create", id: status, databaseId: database, name: "Status", type: "select" });
+  await mutate(page, { type: "property.create", id: status, databaseId: database, name: "Status", propertyType: "select" });
   for (const [title, value] of rows) {
     const row = id();
     await mutate(page, { type: "row.create", id: row, databaseId: database, title });
@@ -40,7 +40,7 @@ test("DB-2: renaming option \"Lead\" to \"Prospect\" changes every cell that sho
   await page.getByRole("button", { name: "Status", exact: true }).click();
   await page.getByRole("menuitem", { name: "Edit options" }).click();
   const dialog = page.getByRole("dialog", { name: "Options of Status" });
-  const option = dialog.getByLabel("Option Lead");
+  const option = dialog.getByLabel("Option Lead", { exact: true });
   await option.fill("Prospect");
   await option.press("Enter");
   await dialog.getByRole("button", { name: "Close" }).click();

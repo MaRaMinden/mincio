@@ -4,6 +4,7 @@ import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
 import type { ChangeEvent } from "./events.ts";
 import type { RowResponse, RowsResponse } from "../shared/databases.ts";
+import { applyDatabaseMutation, listProperties, loadCells } from "./databases.ts";
 
 /** A mutation the server refuses, with a sentence that says why. */
 export class MutationError extends Error {
@@ -118,16 +119,10 @@ function purgeDatabaseData(db: DB, set: string) {
   db.prepare(
     `delete from cell_values where row_id in (select value from json_each(?)) or property_id in (${props})`,
   ).run(set, set);
+  // CO-4: the ids of the deleted properties stay known, so a resent property.create cannot bring one back.
+  db.prepare(`insert into purged_pages (id) ${props} on conflict (id) do nothing`).run(set);
   db.prepare("delete from properties where database_id in (select value from json_each(?))").run(set);
   db.prepare("delete from views where database_id in (select value from json_each(?))").run(set);
-}
-
-type PropertyRow = { id: string; name: string; type: "text" | "number" | "select" | "relation"; position: number; options: string };
-
-function listProperties(db: DB, databaseId: string) {
-  return (db.prepare("select id, name, type, position, options from properties where database_id = ? order by position, id").all(databaseId) as PropertyRow[]).map(
-    (p) => ({ ...p, options: JSON.parse(p.options) as unknown }),
-  );
 }
 
 /** DB-1: a database's rows in creation order. Filter, sort, `limit` and `offset` come with DB-4, DB-5 and DB-7. */
@@ -136,9 +131,11 @@ export function listRows(db: DB, databaseId: string): RowsResponse | null {
     | { id: string; title: string }
     | undefined;
   if (!database) return null;
-  const rows = db
+  const found = db
     .prepare("select id, title from pages where parent_id = ? and kind = 'row' and deleted_at is null order by created_at, id")
-    .all(databaseId) as RowsResponse["rows"];
+    .all(databaseId) as { id: string; title: string }[];
+  const cells = loadCells(db, databaseId);
+  const rows = found.map((r) => ({ ...r, cells: cells.get(r.id) ?? {} }));
   return { database, properties: listProperties(db, databaseId), rows, total: rows.length };
 }
 
@@ -157,7 +154,7 @@ export function getRow(db: DB, id: string): RowResponse | null {
     title: row.title,
     database: { id: row.databaseId, title: row.databaseTitle, parentId: row.databaseParentId },
     properties: listProperties(db, row.databaseId),
-    cells: {},
+    cells: loadCells(db, row.databaseId, [row.id]).get(row.id) ?? {},
   };
 }
 
@@ -264,6 +261,13 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
         ).run(m.id, m.databaseId, m.title, userId, now, now);
         return [{ type: "database", id: m.databaseId }];
       }
+      case "property.create":
+      case "property.rename":
+      case "property.delete":
+      case "cell.set":
+      case "select.renameOption":
+      case "select.deleteOption":
+        return applyDatabaseMutation(db, m);
       case "page.rename": {
         requirePage(db, m.id);
         const changed = db.prepare("update pages set title = ?, updated_at = ? where id = ? and title != ?").run(m.title, now, m.id, m.title).changes > 0;

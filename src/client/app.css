@@ -167,3 +167,33 @@ button { font: inherit; }
 .table-count { margin: var(--space-3) 0 0; font-size: var(--size-small); }
 .properties { min-height: var(--space-3); }
 .properties-divider { border: none; border-top: 1px solid var(--border-light); margin: var(--space-4) 0 var(--space-5); }
+
+/* DB-2: properties: column headers and menus, cells, dialogs. */
+.th-button { font: inherit; font-weight: 500; color: inherit; background: none; border: none; padding: 0; cursor: pointer; text-align: left; }
+.th-add .th-button { color: var(--text-muted); font-weight: 400; white-space: nowrap; }
+.th-button:hover { color: var(--accent); }
+.th-add, .table td:last-child:empty { width: 1%; }
+.menu-label { padding: var(--space-1) var(--space-3); font-size: var(--size-small); }
+.menu button.danger { color: var(--danger); }
+.btn-link { font: inherit; background: none; border: none; padding: var(--space-1) 0; color: var(--text-muted); cursor: pointer; text-align: left; }
+.btn-link:hover { color: var(--accent); }
+.cell { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.cell-input { font: inherit; width: 100%; min-width: 80px; padding: var(--space-1) var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)); border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--text); }
+.cell-input:hover { border-color: var(--border); }
+.cell-input:focus { outline: 2px solid var(--accent); outline-offset: 0; background: var(--surface); }
+.cell-input[aria-invalid="true"] { border-color: var(--danger); }
+.cell-error { font-size: var(--size-small); }
+.cell-select { font: inherit; display: block; width: 100%; min-height: 1.4em; padding: 0; background: none; border: none; cursor: pointer; text-align: left; }
+.chip { display: inline-block; background: var(--accent-tint); color: var(--chip-text); border-radius: var(--radius-control); padding: 0 var(--space-2); font-size: var(--size-small); }
+.property-row { display: grid; grid-template-columns: 160px 1fr; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; min-height: 36px; }
+.property-row .cell-input { margin: 0; }
+.dialog-form { padding: var(--space-4); max-height: none; }
+.dialog-title { font-size: var(--size-heading-3); margin: 0 0 var(--space-3); }
+.dialog-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.dialog-hint { margin: 0; font-size: var(--size-small); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.field select { padding: 10px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); font: inherit; background: var(--surface); }
+.option-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.option-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.option-row input { flex: 1; font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); min-width: 0; }
+.option-count { font-size: var(--size-small); }
