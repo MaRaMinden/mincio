@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { mock, test } from "node:test";
+import { Mutation, type TreePage } from "../src/shared/pages.ts";
+import { uuidv7 } from "../src/shared/uuid.ts";
+import type { DB } from "../src/server/db.ts";
+import { applyMutation, listTrash, MutationError } from "../src/server/pages.ts";
+import { addUser } from "../src/server/users.ts";
+import { ROOT, sessionCookie, setup, signIn } from "./helpers.ts";
+
+async function signedIn() {
+  const instance = setup();
+  const password = await addUser(instance.auth, "co@example.org", "Cleo");
+  const cookie = sessionCookie(await signIn(instance.app, "co@example.org", password));
+  const send = (m: Mutation) =>
+    instance.app.request("/api/mutations", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify(m),
+    });
+  const tree = async () =>
+    ((await (await instance.app.request("/api/pages", { headers: { cookie } })).json()) as { pages: TreePage[] }).pages;
+  const userId = (instance.db.prepare(`select id from "user" where email = ?`).get("co@example.org") as { id: string }).id;
+  return { ...instance, cookie, send, tree, userId };
+}
+
+/** Everything a mutation can change, without timestamps (a replay happens later, so they differ). */
+function state(db: DB) {
+  return {
+    pages: db
+      .prepare("select id, parent_id, kind, title, created_by, deleted_at is not null as trashed from pages order by id")
+      .all(),
+    // The trash lists the root of each deleted set, so this also compares which pages were deleted together (PG-6).
+    trash: listTrash(db).map((p) => p.id),
+    files: db.prepare("select id from files order by id").all(),
+  };
+}
+
+function wipe(db: DB) {
+  db.exec("update pages set parent_id = null; delete from pages; delete from files;");
+}
+
+// --- Check 1: client-made IDs, and a second create with the same ID changes nothing ---
+
+test("CO-4: the server accepts a client-generated ID, and a second create with the same ID changes nothing", async () => {
+  const { send, tree, db } = await signedIn();
+  const parent = uuidv7();
+  const id = uuidv7();
+  assert.equal((await send({ type: "page.create", id: parent, parentId: null, title: "Parent" })).status, 200);
+  assert.equal((await send({ type: "page.create", id, parentId: null, title: "Notes" })).status, 200);
+  assert.deepEqual((await tree()).find((p) => p.id === id), { id, parentId: null, kind: "page", title: "Notes" });
+
+  const before = state(db);
+  const updatedAt = db.prepare("select updated_at from pages where id = ?").pluck().get(id);
+  for (const again of [
+    { type: "page.create", id, parentId: null, title: "Notes" },
+    { type: "page.create", id, parentId: parent, title: "Something else" },
+  ] as const) {
+    assert.equal((await send(again)).status, 200, "a repeated create is accepted, not an error");
+  }
+  assert.deepEqual(state(db), before);
+  assert.equal(db.prepare("select updated_at from pages where id = ?").pluck().get(id), updatedAt);
+});
+
+test("CO-4: a second create with the same ID does not bring back a page from the trash", async () => {
+  const { send, tree } = await signedIn();
+  const id = uuidv7();
+  await send({ type: "page.create", id, parentId: null, title: "Old" });
+  await send({ type: "page.delete", id });
+  assert.equal((await send({ type: "page.create", id, parentId: null, title: "Old" })).status, 200);
+  assert.deepEqual(await tree(), []);
+});
+
+test("CO-4: a second create with the same ID does not bring back a page deleted permanently", async () => {
+  const { send, tree, db } = await signedIn();
+  const id = uuidv7();
+  await send({ type: "page.create", id, parentId: null, title: "Old" });
+  await send({ type: "page.delete", id });
+  await send({ type: "page.purge", id });
+  assert.equal((await send({ type: "page.create", id, parentId: null, title: "Old" })).status, 200);
+  assert.deepEqual(await tree(), []);
+  assert.equal(db.prepare("select count(*) from pages").pluck().get(), 0);
+});
+
+test("CO-4: the server refuses a create whose ID was not made as a UUIDv7", async () => {
+  const { send } = await signedIn();
+  for (const id of ["1", "page-1", "0b1c8a52-6c3e-4f6b-9a39-2b8f2d6a1e11" /* v4 */]) {
+    const response = await send({ type: "page.create", id, parentId: null, title: "x" } as Mutation);
+    assert.equal(response.status, 400, id);
+  }
+});
+
+// --- Check 2: replaying a recorded sequence twice gives the same state as once ---
+
+const VARIANTS = Mutation.options.map((o) => o.shape.type.value);
+type MutationType = Mutation["type"];
+
+/** A small seeded random generator, so a failing sequence can be reproduced. */
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * One generator per mutation variant. Typed as a Record over every variant, so a new
+ * variant does not typecheck until it is added here, and the test below also checks it.
+ */
+const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: string[]) => Mutation> = {
+  "page.create": (pick, ids) => ({ type: "page.create", id: pick(ids), parentId: pick([null, ...ids]), title: pick(["A", "b", ""]) }),
+  "page.rename": (pick, ids) => ({ type: "page.rename", id: pick(ids), title: pick(["A", "b", "c", ""]) }),
+  "page.move": (pick, ids) => ({ type: "page.move", id: pick(ids), parentId: pick([null, ...ids]) }),
+  "page.delete": (pick, ids) => ({ type: "page.delete", id: pick(ids) }),
+  "page.restore": (pick, ids) => ({ type: "page.restore", id: pick(ids) }),
+  "page.purge": (pick, ids) => ({ type: "page.purge", id: pick(ids) }),
+};
+
+/** Applies a mutation as the server does; a refusal is skipped, as the queue skips it (it shows an error). */
+function apply(db: DB, m: Mutation, userId: string): boolean {
+  mock.timers.tick(1); // each mutation at its own moment, as when sent one by one
+  try {
+    applyMutation(db, m, userId);
+    return true;
+  } catch (error) {
+    if (error instanceof MutationError) return false;
+    throw error;
+  }
+}
+
+function replayTwice(db: DB, recorded: Mutation[], userId: string) {
+  // The recording ran against this database, so its state is the state after replaying once.
+  const once = state(db);
+  for (const m of recorded) apply(db, m, userId);
+  return { once, twice: state(db) };
+}
+
+test("CO-4: replaying a recorded sequence of every kind of mutation twice gives the same state as once", async (t) => {
+  const { db, userId } = await signedIn();
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+  t.after(() => mock.timers.reset());
+  const [a, b, c] = [uuidv7(), uuidv7(), uuidv7()];
+  const sequence: Mutation[] = [
+    { type: "page.create", id: a, parentId: null, title: "Team" },
+    { type: "page.create", id: b, parentId: a, title: "Notes" },
+    { type: "page.create", id: c, parentId: null, title: "Archive" },
+    { type: "page.rename", id: b, title: "Weekly sync" },
+    { type: "page.rename", id: b, title: "Weekly" },
+    { type: "page.move", id: b, parentId: c },
+    { type: "page.move", id: b, parentId: null },
+    { type: "page.move", id: c, parentId: b },
+    { type: "page.delete", id: c },
+    { type: "page.delete", id: b },
+    { type: "page.restore", id: b },
+    { type: "page.delete", id: a },
+    { type: "page.purge", id: a },
+  ];
+  for (const m of sequence) assert.ok(apply(db, m, userId), `${m.type} is accepted the first time`);
+  assert.deepEqual(new Set(sequence.map((m) => m.type)), new Set(VARIANTS), "the sequence covers every mutation variant");
+  const { once, twice } = replayTwice(db, sequence, userId);
+  assert.deepEqual(twice, once);
+});
+
+test("CO-4: replaying any recorded sequence of mutations twice gives the same state as once (generated)", async (t) => {
+  const { db, userId } = await signedIn();
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+  t.after(() => mock.timers.reset());
+  assert.deepEqual(Object.keys(generators).sort(), [...VARIANTS].sort(), "every mutation variant has a generator");
+  const seen = new Set<MutationType>();
+  for (let seed = 1; seed <= 300; seed++) {
+    wipe(db);
+    const rnd = random(seed);
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
+    const ids = Array.from({ length: 4 }, () => uuidv7());
+    // Record what the server accepts, as the client's queue would have sent it.
+    const recorded: Mutation[] = [];
+    for (let i = 0; i < 25; i++) {
+      const m = generators[pick(VARIANTS)](pick, ids);
+      if (apply(db, m, userId)) recorded.push(m);
+    }
+    for (const m of recorded) seen.add(m.type);
+    const { once, twice } = replayTwice(db, recorded, userId);
+    assert.deepEqual(twice, once, `seed ${seed}: ${JSON.stringify(recorded)}`);
+  }
+  assert.deepEqual([...seen].sort(), [...VARIANTS].sort(), "the generated sequences use every mutation variant");
+});
+
+// --- Check 3: the client makes no database change outside the mutation queue ---
+
+const CLIENT = join(ROOT, "src/client");
+/** The one place that sends mutations, and the PG-5 exception (image bytes go to PUT /api/files/<id>). */
+const QUEUE = "mutations.ts";
+const UPLOAD = "files.ts";
+/** Low-level request helpers: only these may call fetch() themselves. */
+const FETCHERS = new Set(["api.ts", UPLOAD]);
+
+function clientFiles(dir = CLIENT): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? clientFiles(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [],
+  );
+}
+
+/**
+ * The ways a client file could change data on the server without the mutation queue.
+ * `/api/auth/*` is Better Auth (sign-in, password, API keys, OAuth consents): auth data,
+ * not workspace data, so it is allowed (see CLAUDE.md). Page bodies sync over the
+ * Hocuspocus provider (`/api/collab`), which is not a database change through HTTP.
+ */
+function bypasses(file: string, source: string): string[] {
+  const problems: string[] = [];
+  const at = (index: number) => `${file}:${source.slice(0, index).split("\n").length}`;
+  for (const m of source.matchAll(/\bfetch\s*\(/g)) {
+    if (!FETCHERS.has(file)) problems.push(`${at(m.index)}: calls fetch() directly; use api() for reads or enqueue() for changes`);
+  }
+  for (const m of source.matchAll(/\b(XMLHttpRequest|sendBeacon|new\s+WebSocket)\b/g)) {
+    problems.push(`${at(m.index)}: uses ${m[1]}`);
+  }
+  for (const m of source.matchAll(/\bfrom\s+["'][^"']*\/server\/[^"']*["']/g)) {
+    problems.push(`${at(m.index)}: imports server code`);
+  }
+  for (const m of source.matchAll(/["'`]\/api\/mutations\b/g)) {
+    if (file !== QUEUE) problems.push(`${at(m.index)}: sends to /api/mutations outside the queue; call enqueue()`);
+  }
+  for (const m of source.matchAll(/["'`]\/api\/files\b/g)) {
+    if (file !== UPLOAD) problems.push(`${at(m.index)}: uploads to /api/files outside uploadImage()`);
+  }
+  // Every request that is not a read must go to the queue's endpoint, the upload or Better Auth.
+  for (const m of source.matchAll(/\bmethod\s*:\s*["'`]?([A-Za-z]+)/g)) {
+    if (m[1]!.toUpperCase() === "GET" || m[1]!.toUpperCase() === "HEAD") continue;
+    const before = source.slice(Math.max(0, m.index - 400), m.index);
+    const paths = [...before.matchAll(/["'`](\/api\/[^"'`$?]*)/g)].map((p) => p[1]!);
+    const path = paths.at(-1);
+    const allowed =
+      path !== undefined &&
+      ((path === "/api/mutations" && file === QUEUE) || (path.startsWith("/api/files/") && file === UPLOAD) || path.startsWith("/api/auth/"));
+    if (!allowed) problems.push(`${at(m.index)}: sends a ${m[1]} request to ${path ?? "an unknown path"} outside the mutation queue`);
+  }
+  return problems;
+}
+
+test("CO-4: the client code makes no database change outside the mutation queue", () => {
+  const files = clientFiles();
+  assert.ok(files.some((f) => f.endsWith(`/${QUEUE}`)), "the mutation queue is where this check expects it");
+  const problems = files.flatMap((f) => bypasses(relative(CLIENT, f), readFileSync(f, "utf8")));
+  assert.deepEqual(problems, []);
+});
+
+test("CO-4: the queue check catches a component that changes data without the queue", () => {
+  const cases = {
+    'await api("/api/mutations", { method: "POST", body })': /outside the queue/,
+    'await api(`/api/pages/${id}`, { method: "DELETE" })': /DELETE request to \/api\/pages\//,
+    'await fetch("/api/pages", { method: "POST" })': /calls fetch\(\) directly/,
+    'navigator.sendBeacon("/api/x", body)': /sendBeacon/,
+    'import { applyMutation } from "../server/pages.ts";': /imports server code/,
+    'await fetch(`/api/files/${id}`, { method: "PUT" })': /outside uploadImage/,
+  };
+  for (const [source, expected] of Object.entries(cases)) {
+    assert.match(bypasses("Sidebar.tsx", source).join("\n"), expected, source);
+  }
+  assert.deepEqual(bypasses("Settings.tsx", 'await api("/api/auth/change-password", { method: "POST", body })'), []);
+  assert.deepEqual(bypasses("Sidebar.tsx", 'await api<{ pages: TreePage[] }>("/api/pages")'), []);
+});
+
+// --- The queue sends mutations in order, one at a time, and shows an error if one fails ---
+
+test("CO-4: the queue sends mutations one at a time, in order, and shows an error if one fails", async (t) => {
+  // Node has a navigator without onLine; the browser's says it is online.
+  Object.defineProperty(globalThis.navigator, "onLine", { value: true, configurable: true });
+  t.after(() => delete (globalThis.navigator as { onLine?: boolean }).onLine);
+  const sent: string[] = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inFlight--;
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (path === "/api/pages") {
+      sent.push("GET /api/pages");
+      return json(200, { pages: [] });
+    }
+    const m = JSON.parse(String(init?.body)) as Mutation;
+    sent.push(`${m.type} ${"title" in m ? m.title : ""}`.trim());
+    return "title" in m && m.title === "refused" ? json(400, { error: "That did not work." }) : json(200, { ok: true });
+  });
+  const { enqueue, pendingMutations } = await import("../src/client/mutations.ts");
+  const { treeSnapshot } = await import("../src/client/tree.ts");
+  const [a, b, c] = [uuidv7(), uuidv7(), uuidv7()];
+  for (const m of [
+    { type: "page.create", id: a, parentId: null, title: "first" },
+    { type: "page.create", id: b, parentId: null, title: "refused" },
+    { type: "page.create", id: c, parentId: null, title: "third" },
+    { type: "page.rename", id: a, title: "fourth" },
+  ] as const) {
+    assert.equal(enqueue(m), true);
+  }
+  while (pendingMutations().length) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(sent, ["page.create first", "page.create refused", "GET /api/pages", "page.create third", "page.rename fourth"]);
+  assert.equal(maxInFlight, 1, "one request at a time");
+  assert.equal(treeSnapshot().error, "That did not work.");
+});
