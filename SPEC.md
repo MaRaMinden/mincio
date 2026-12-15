@@ -138,7 +138,7 @@ Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, 
 
 ### Accounts and access
 
-**AC-1 · Password sign-in** (M0). Users sign in with email and password. There is no sign-up page and no email sending. Server commands manage accounts:
+**AC-1 · Password sign-in** (M1). Users sign in with email and password. There is no sign-up page and no email sending. Server commands manage accounts:
 
 - `user add <email>` creates an account and prints a generated password.
 - `user reset-password <email>` prints a new password and ends that user's sessions.
