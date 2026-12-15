@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -18,13 +18,18 @@ export async function signIn(page: Page) {
 
 /** PG-1: creates a page with "+ New page" (or "New sub-page" on the open page) and gives it a title. */
 export async function createPage(page: Page, title: string, { sub = false } = {}) {
+  const before = page.url();
   if (sub) {
     await page.getByRole("button", { name: "Page actions" }).click();
     await page.getByRole("menuitem", { name: "New sub-page" }).click();
   } else {
     await page.getByRole("button", { name: "+ New page" }).click();
   }
+  // The new page opens in a React transition, so the previous page's title field can
+  // still be on screen for a moment; typing into it would rename the previous page.
+  await page.waitForURL((url) => url.href !== before);
   const input = page.getByLabel("Page title");
+  await expect(input).toHaveValue("");
   await input.fill(title);
   await input.press("Enter");
   await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: title, exact: true }).waitFor();
