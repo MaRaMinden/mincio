@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createPage, dropFile, jpegFile, pasteFile, pngFile, signIn, svgFile } from "./helpers.ts";
 
+// Pasting and dropping files are desktop actions, so these run in the desktop project only.
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name !== "desktop", "paste and drop, desktop only");
+});
+
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 8)}`;
 const LIMIT_MESSAGE = "Only PNG and JPEG images up to 5 MB can be added.";
 

@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { createPage, pasteFile, pngFile, signIn } from "./helpers.ts";
 
+// Pasting and dropping files are desktop actions, so these run in the desktop project only.
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name !== "desktop", "paste and drop, desktop only");
+});
+
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 8)}`;
 
 // PG-2 · Editor elements. This file starts with the image element (PG-5); the
