@@ -35,6 +35,9 @@ const settingsPassword = await addUser(auth, settingsEmail, "Settings Tester");
 // A third account for co-editing (CO-1), so each browser's cursor shows a different name.
 const coeditorEmail = "coeditor@example.org";
 const coeditorPassword = await addUser(auth, coeditorEmail, "Cursor Tester");
+// A fourth account for AI sign-in (AI-2): keys and app authorizations belong to one user.
+const aiEmail = "ai@example.org";
+const aiPassword = await addUser(auth, aiEmail, "AI Tester");
 db.close();
 
 mkdirSync(join(root, "test-results"), { recursive: true });
@@ -47,5 +50,6 @@ writeFileSync(
   join(root, "test-results", "e2e-coeditor-account.json"),
   JSON.stringify({ email: coeditorEmail, password: coeditorPassword }),
 );
+writeFileSync(join(root, "test-results", "e2e-ai-account.json"), JSON.stringify({ email: aiEmail, password: aiPassword }));
 
 await import("../src/server/main.ts");

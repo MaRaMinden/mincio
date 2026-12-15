@@ -62,5 +62,8 @@ export async function removeUser(auth: Auth, email: string): Promise<void> {
   const { ctx, user } = await requireUser(auth, email);
   await ctx.internalAdapter.deleteUserSessions(user.id);
   await ctx.internalAdapter.deleteAccounts(user.id);
+  // AI-2: the apikey table has no foreign key to the user, so its rows go here. OAuth consents
+  // and tokens are deleted with the user (on delete cascade).
+  await ctx.adapter.deleteMany({ model: "apikey", where: [{ field: "referenceId", value: user.id }] });
   await ctx.internalAdapter.deleteUser(user.id);
 }

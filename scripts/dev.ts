@@ -14,7 +14,8 @@ const vitePort = serverPort + 1;
 const env = {
   ...process.env,
   PORT: String(serverPort),
-  PUBLIC_URL: `http://localhost:${serverPort}`,
+  // AI apps open the sign-in and consent pages at PUBLIC_URL (AI-2), and Vite serves those, so it is the Vite URL.
+  PUBLIC_URL: `http://localhost:${vitePort}`,
   SUCTION_SERVER_PORT: String(serverPort),
   SUCTION_VITE_PORT: String(vitePort),
 };

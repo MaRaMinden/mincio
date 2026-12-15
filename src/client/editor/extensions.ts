@@ -4,7 +4,7 @@ import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import Image from "@tiptap/extension-image";
 import { Extension, type Extensions } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
-import StarterKit from "@tiptap/starter-kit";
+import { elementExtensions } from "../../shared/elements.ts";
 import { IMAGE_URL } from "../../shared/files.ts";
 import { uploadImage } from "../files.ts";
 
@@ -89,9 +89,8 @@ const ImageFiles = Extension.create({
  */
 export function editorExtensions({ provider, user }: { provider: HocuspocusProvider; user: { id: string; name: string } }): Extensions {
   return [
-    // Collaboration brings its own undo history. Quotes are out of scope; links and the
-    // remaining PG-2 elements come with PG-2.
-    StarterKit.configure({ undoRedo: false, blockquote: false, strike: false, underline: false, code: false, link: false }),
+    // PG-2: the elements a page can hold.
+    ...elementExtensions,
     // PG-5: images.
     PageImage,
     ImageFiles,

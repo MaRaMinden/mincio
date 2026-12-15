@@ -1,9 +1,18 @@
 import { betterAuth } from "better-auth";
+import { apiKey } from "@better-auth/api-key";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
+import { jwt } from "better-auth/plugins/jwt";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 
 export const OIDC_PROVIDER_ID = "authentik";
+/** AI-2: every personal API key starts with this, so keys are easy to tell from OAuth tokens. */
+export const API_KEY_PREFIX = "suction_";
+/** AI-2, SEC-3: OAuth access tokens for AI apps live 15 minutes; apps refresh them. */
+export const ACCESS_TOKEN_SECONDS = 15 * 60;
 
 /**
  * AC-1, AC-2, SEC-1: email and password sign-in without a sign-up page,
@@ -25,21 +34,39 @@ export function createAuth(db: DB, config: Config) {
       useSecureCookies: secure,
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
     },
-    plugins: config.oidc
-      ? [
-          genericOAuth({
-            config: [
-              {
-                providerId: OIDC_PROVIDER_ID,
-                discoveryUrl: `${config.oidc.issuer}/.well-known/openid-configuration`,
-                clientId: config.oidc.clientId,
-                clientSecret: config.oidc.clientSecret,
-                scopes: ["openid", "email", "profile"],
-              },
-            ],
-          }),
-        ]
-      : [],
+    // The OAuth provider issues the tokens itself; /token is the session-token route of the JWT plugin.
+    disabledPaths: ["/token"],
+    plugins: [
+      ...(config.oidc
+        ? [
+            genericOAuth({
+              config: [
+                {
+                  providerId: OIDC_PROVIDER_ID,
+                  discoveryUrl: `${config.oidc.issuer}/.well-known/openid-configuration`,
+                  clientId: config.oidc.clientId,
+                  clientSecret: config.oidc.clientSecret,
+                  scopes: ["openid", "email", "profile"],
+                },
+              ],
+            }),
+          ]
+        : []),
+      // AI-2: personal API keys. Hashed in the database (the default); the per-key rate limit is off
+      // (it would cut off a script after a few calls); keys never become browser sessions.
+      apiKey({ defaultPrefix: API_KEY_PREFIX, rateLimit: { enabled: false }, enableSessionForAPIKeys: false }),
+      // AI-2: OAuth for chat apps. The consent page approves read access; tools only read anyway.
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        loginPage: "/sign-in",
+        consentPage: "/oauth/consent",
+        resource: `${config.publicUrl}/mcp`,
+        accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+      }),
+      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    ],
   });
 }
 

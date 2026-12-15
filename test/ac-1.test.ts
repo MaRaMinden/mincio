@@ -63,3 +63,21 @@ test("AC-1: user remove of an unknown email fails with a clear message", async (
   const { auth } = setup();
   await assert.rejects(removeUser(auth, "nobody@example.org"), /No account for nobody@example.org/);
 });
+
+test("AC-1: user remove deletes the user's API keys", async () => {
+  const { auth, app, db } = setup();
+  const password = await addUser(auth, "dina@example.org");
+  const cookie = sessionCookie(await signIn(app, "dina@example.org", password));
+  const created = await app.request("/api/auth/api-key/create", {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json", origin: "http://localhost:3000" },
+    body: JSON.stringify({ name: "laptop" }),
+  });
+  assert.equal(created.status, 200);
+  const { key } = (await created.json()) as { key: string };
+  assert.equal((db.prepare("select count(*) as n from apikey").get() as { n: number }).n, 1);
+  await removeUser(auth, "dina@example.org");
+  assert.equal((db.prepare("select count(*) as n from apikey").get() as { n: number }).n, 0);
+  const mcp = await app.request("/mcp", { method: "POST", headers: { authorization: `Bearer ${key}` } });
+  assert.equal(mcp.status, 401);
+});
