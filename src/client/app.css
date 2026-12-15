@@ -66,6 +66,7 @@ button { font: inherit; }
 .picker { list-style: none; margin: 0; padding: var(--space-1); overflow-y: auto; }
 .picker-empty { padding: var(--space-2) var(--space-3); }
 .banner { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5); border-bottom: 1px solid var(--border); color: var(--danger); }
+.banner.offline { justify-content: flex-start; color: var(--text-muted); }
 
 /* Settings (AC-1): change password. */
 .settings-form { max-width: 360px; display: flex; flex-direction: column; gap: var(--space-4); }

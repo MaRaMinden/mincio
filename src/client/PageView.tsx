@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "rea
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, moveTargets, type TreePage } from "../shared/pages.ts";
 import type { Me } from "./api.ts";
+import { useOffline } from "./connection.ts";
 import { enqueue } from "./mutations.ts";
 import { ancestors, useCreatePage } from "./Sidebar.tsx";
 import { useTree } from "./tree.ts";
@@ -33,6 +34,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
   const [menuOpen, setMenuOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const path = ancestors(pages, page.id).reverse();
+  const offline = useOffline();
 
   return (
     <>
@@ -73,6 +75,11 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
           )}
         </div>
       </header>
+      {offline && (
+        <div className="banner offline" role="status">
+          Offline – changes will sync
+        </div>
+      )}
       <article className="page">
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
         <Suspense fallback={null}>
@@ -105,8 +112,8 @@ function TitleInput({ page, autoFocus }: { page: TreePage; autoFocus: boolean })
       onBlur={() => setFocused(false)}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       onChange={(e) => {
-        setDraft(e.target.value);
-        enqueue({ type: "page.rename", id: page.id, title: e.target.value });
+        // CO-2: a rename refused while offline leaves the old title.
+        if (enqueue({ type: "page.rename", id: page.id, title: e.target.value })) setDraft(e.target.value);
       }}
     />
   );

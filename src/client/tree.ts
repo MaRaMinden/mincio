@@ -52,6 +52,11 @@ export function showMutation(m: Mutation) {
   publish({ pages: applyLocal(snapshot.pages, m), error: null });
 }
 
+/** Drops optimistic changes: back to the server state. */
+export function revert() {
+  recompute();
+}
+
 export function showError(message: string) {
   publish({ error: message });
 }

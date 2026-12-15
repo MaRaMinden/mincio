@@ -120,7 +120,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 **CO-2 · Short disconnects** (M1). If the connection drops, the page stays editable and a banner says "Offline – changes will sync". Edits sync once the connection is back. Database edits need a connection: while offline they fail with a message and are not queued.
 
 - e2e: with the network cut for 10 s, text typed in browser A reaches browser B after the network returns.
-- e2e: editing a cell while offline shows an error and keeps the old value.
+- e2e: editing a cell while offline shows an error and keeps the old value. Until databases exist (M2), the test renames a page instead; the cell version is added with the cell editing requirement.
 
 **CO-3 · Live database updates** (M2). When anyone changes a database's rows, cells or properties, every open table and row page of that database reloads within 1 s. If two people save the same cell, the later save wins, without a warning.
 

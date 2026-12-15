@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -37,4 +37,16 @@ export async function createPage(page: Page, title: string, { sub = false } = {}
 /** The titles of the top-level pages in the sidebar, in order. */
 export function topLevelTitles(page: Page) {
   return page.locator('ul[aria-label="Page tree"] > li > .tree-row a').allTextContents();
+}
+
+/** Browser A (E2E Tester) creates a page; browser B (Cursor Tester) opens it from the sidebar. */
+export async function twoBrowsersOnOnePage(browser: Browser, title: string) {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await signIn(a);
+  await signIn(b, "e2e-coeditor-account.json");
+  await createPage(a, title);
+  await b.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: title, exact: true }).click();
+  await expect(b.getByLabel("Page title")).toHaveValue(title);
+  return { a, b };
 }

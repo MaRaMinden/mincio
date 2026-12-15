@@ -4,7 +4,10 @@
 // later version can resend them after a lost connection.
 import type { Mutation } from "../shared/pages.ts";
 import { api, ApiError } from "./api.ts";
-import { reloadTree, showError, showMutation } from "./tree.ts";
+import { isOffline } from "./connection.ts";
+import { reloadTree, revert, showError, showMutation } from "./tree.ts";
+
+const OFFLINE_MESSAGE = "You are offline. The change was not saved.";
 
 const queue: Mutation[] = [];
 let sending = false;
@@ -14,7 +17,12 @@ export function pendingMutations(): readonly Mutation[] {
   return queue;
 }
 
-export function enqueue(m: Mutation) {
+/** CO-2: while offline, changes are refused, not queued. Returns whether the mutation was accepted. */
+export function enqueue(m: Mutation): boolean {
+  if (isOffline()) {
+    showError(OFFLINE_MESSAGE);
+    return false;
+  }
   showMutation(m);
   // While typing a title, an unsent rename of the same page is replaced, so a
   // burst of keystrokes becomes one request per round trip.
@@ -26,6 +34,7 @@ export function enqueue(m: Mutation) {
     queue.push(m);
   }
   void flush();
+  return true;
 }
 
 async function flush() {
@@ -38,10 +47,13 @@ async function flush() {
     } catch (error) {
       queue.shift();
       showError(
-        error instanceof ApiError && error.status < 500
-          ? error.message
-          : "The change could not be saved. Check your connection and try again.",
+        error instanceof ApiError
+          ? error.status < 500
+            ? error.message
+            : "The change could not be saved. Check your connection and try again."
+          : OFFLINE_MESSAGE,
       );
+      revert();
       await reloadTree().catch(() => {});
     }
   }
