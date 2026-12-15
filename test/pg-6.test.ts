@@ -77,6 +77,14 @@ test("PG-6: permanent deletion leaves no records of the set in pages, cell_value
   const unrelated = await create("Unrelated", null);
   setBody(unrelated, sharedImage, otherImage);
 
+  // M2: the set's rows have a cell value and a link, and the database has a property and a view.
+  const [text, relation, view] = [uuidv7(), uuidv7(), uuidv7()];
+  db.prepare("insert into properties (id, database_id, name, type, position) values (?, ?, 'Notes', 'text', 1)").run(text, database);
+  db.prepare("insert into properties (id, database_id, name, type, position) values (?, ?, 'Peer', 'relation', 2)").run(relation, database);
+  db.prepare("insert into cell_values (row_id, property_id, text_value) values (?, ?, 'x')").run(rows[0], text);
+  db.prepare("insert into relations (row_id, property_id, target_row_id) values (?, ?, ?)").run(rows[0], relation, rows[1]);
+  db.prepare("insert into views (id, database_id, name) values (?, ?, 'All')").run(view, database);
+
   assert.equal((await send({ type: "page.delete", id: root })).status, 200);
   assert.equal((await send({ type: "page.purge", id: root })).status, 200);
 
@@ -94,14 +102,8 @@ test("PG-6: permanent deletion leaves no records of the set in pages, cell_value
   assert.equal(hasFile(sharedImage), true, "an image an unrelated page also shows stays");
   assert.equal(hasFile(otherImage), true);
 
-  // M2 adds these tables. Whoever adds one must seed a record of the set above
-  // and assert here that it is gone after the purge (PG-6).
-  for (const table of ["cell_values", "relations"]) {
-    assert.equal(
-      db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(table),
-      undefined,
-      `table ${table} now exists: whoever adds this table must seed a record of the set here and assert it is gone after purge (PG-6)`,
-    );
+  for (const table of ["properties", "cell_values", "relations", "views"]) {
+    assert.equal(db.prepare(`select count(*) from ${table}`).pluck().get(), 0, `${table} of the set are gone`);
   }
 });
 

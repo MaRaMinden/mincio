@@ -121,6 +121,8 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
   "page.delete": (pick, ids) => ({ type: "page.delete", id: pick(ids) }),
   "page.restore": (pick, ids) => ({ type: "page.restore", id: pick(ids) }),
   "page.purge": (pick, ids) => ({ type: "page.purge", id: pick(ids) }),
+  "database.create": (pick, ids) => ({ type: "database.create", id: pick(ids), parentId: pick([null, ...ids]), title: pick(["A", "b", ""]) }),
+  "row.create": (pick, ids) => ({ type: "row.create", id: pick(ids), databaseId: pick(ids), title: pick(["A", "b", ""]) }),
 };
 
 /** Applies a mutation as the server does; a refusal is skipped, as the queue skips it (it shows an error). */
@@ -146,7 +148,7 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
   const { db, userId } = await signedIn();
   mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
   t.after(() => mock.timers.reset());
-  const [a, b, c] = [uuidv7(), uuidv7(), uuidv7()];
+  const [a, b, c, d, row] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
   const sequence: Mutation[] = [
     { type: "page.create", id: a, parentId: null, title: "Team" },
     { type: "page.create", id: b, parentId: a, title: "Notes" },
@@ -161,6 +163,11 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
     { type: "page.restore", id: b },
     { type: "page.delete", id: a },
     { type: "page.purge", id: a },
+    { type: "database.create", id: d, parentId: null, title: "Contacts" },
+    { type: "row.create", id: row, databaseId: d, title: "Jana" },
+    { type: "page.rename", id: row, title: "Jana W" },
+    { type: "page.delete", id: row },
+    { type: "page.restore", id: row },
   ];
   for (const m of sequence) assert.ok(apply(db, m, userId), `${m.type} is accepted the first time`);
   assert.deepEqual(new Set(sequence.map((m) => m.type)), new Set(VARIANTS), "the sequence covers every mutation variant");

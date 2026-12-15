@@ -99,5 +99,8 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("page.delete"), id }),
   z.object({ type: z.literal("page.restore"), id }),
   z.object({ type: z.literal("page.purge"), id }),
+  // DB-1: a database is a page that holds rows; a row is a page in a database.
+  z.object({ type: z.literal("database.create"), id, parentId: id.nullable(), title }),
+  z.object({ type: z.literal("row.create"), id, databaseId: id, title }),
 ]);
 export type Mutation = z.infer<typeof Mutation>;

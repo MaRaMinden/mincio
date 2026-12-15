@@ -27,12 +27,23 @@ export function useCreatePage() {
   };
 }
 
+/** DB-1: creates an empty database under `parentId` (or at the top level) and opens it. */
+export function useCreateDatabase() {
+  const navigate = useNavigate();
+  return (parentId: string | null) => {
+    const id = uuidv7();
+    if (!enqueue({ type: "database.create", id, parentId, title: "" })) return;
+    navigate(`/p/${id}`, { state: { focusTitle: true } });
+  };
+}
+
 type Props = { open: boolean; currentId: string | undefined; onClose: () => void; onSignOut: () => void };
 
 // PG-1: the sidebar shows all pages as a tree, sorted alphabetically.
 export function Sidebar({ open, currentId, onClose, onSignOut }: Props) {
   const { pages, loaded } = useTree();
   const createPage = useCreatePage();
+  const createDatabase = useCreateDatabase();
   const [toggled, setToggled] = useState<Map<string, boolean>>(new Map());
 
   const children = new Map<string | null, TreePage[]>();
@@ -111,6 +122,7 @@ export function Sidebar({ open, currentId, onClose, onSignOut }: Props) {
         {loaded && pages.length === 0 ? <span className="sidebar-item muted">No pages yet</span> : renderList(null, 0)}
       </div>
       <button className="sidebar-item muted" type="button" onClick={() => createPage(null)}>+ New page</button>
+      <button className="sidebar-item muted" type="button" onClick={() => createDatabase(null)}>+ New database</button>
       <NavLink to="/trash" className="sidebar-item">Trash</NavLink>
       <NavLink to="/settings" className="sidebar-item">Settings</NavLink>
       <button className="sidebar-item muted" type="button" onClick={onSignOut}>Sign out</button>
