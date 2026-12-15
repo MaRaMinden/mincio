@@ -1,0 +1,26 @@
+import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers.ts";
+
+test("UI-1: at phone width the sidebar is hidden until Pages opens it, and Close or Escape hides it", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "phone layout");
+  await signIn(page);
+  const sidebar = page.getByRole("navigation", { name: "Pages" });
+  const pages = page.getByRole("button", { name: "Pages" });
+  await expect(sidebar).toBeHidden();
+  await pages.click();
+  await expect(sidebar).toBeVisible();
+  await expect(pages).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(sidebar).toBeHidden();
+  await pages.click();
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
+});
+
+test("UI-1: at desktop width the sidebar always shows and there is no Pages button", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "desktop layout");
+  await signIn(page);
+  await expect(page.getByRole("navigation", { name: "Pages" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pages" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Close" })).toBeHidden();
+});

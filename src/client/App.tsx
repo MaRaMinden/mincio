@@ -6,6 +6,15 @@ type State = { status: "loading" } | { status: "signed-out" } | { status: "signe
 
 export function App() {
   const [state, setState] = useState<State>({ status: "loading" });
+  // Phone width only: whether the sidebar is open over the page (UI-1).
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
 
   const load = useCallback(() => {
     api<Me>("/api/me").then(
@@ -27,9 +36,16 @@ export function App() {
   // M0 shell: the page tree and editor arrive in M1 (see docs/design/page.png).
   return (
     <div className="shell">
-      <nav className="sidebar" aria-label="Pages">
+      <header className="topbar">
+        <span className="brand">suction</span>
+        <button className="btn" type="button" aria-expanded={menuOpen} aria-controls="sidebar" onClick={() => setMenuOpen(true)}>
+          Pages
+        </button>
+      </header>
+      <nav id="sidebar" className={menuOpen ? "sidebar open" : "sidebar"} aria-label="Pages">
         <div className="sidebar-head">
           <span className="brand">suction</span>
+          <button className="btn sidebar-close" type="button" onClick={() => setMenuOpen(false)}>Close</button>
         </div>
         <span className="sidebar-item muted">No pages yet</span>
         <div className="sidebar-spacer" />

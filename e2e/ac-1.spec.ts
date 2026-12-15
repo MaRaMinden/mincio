@@ -1,12 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const account = () =>
-  JSON.parse(readFileSync(join(import.meta.dirname, "..", "test-results", "e2e-account.json"), "utf8")) as {
-    email: string;
-    password: string;
-  };
+import { account } from "./helpers.ts";
 
 test("AC-1: a user signs in with email and password and signs out again", async ({ page }) => {
   const { email, password } = account();
@@ -17,6 +10,9 @@ test("AC-1: a user signs in with email and password and signs out again", async 
   await expect(page.getByRole("heading", { name: "Welcome, E2E Tester" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Welcome, E2E Tester" })).toBeVisible();
+  // At phone width, Sign out sits in the sidebar behind the Pages button (UI-1).
+  const pages = page.getByRole("button", { name: "Pages" });
+  if (await pages.isVisible()) await pages.click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
