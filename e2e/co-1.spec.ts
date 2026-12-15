@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createPage, signIn } from "./helpers.ts";
+import { expect, test, type Page } from "@playwright/test";
+import { createPage, signIn, twoBrowsersOnOnePage } from "./helpers.ts";
 
 // Co-editing needs two browsers on one shared server, so these run in the desktop project only.
 test.beforeEach(({}, info) => {
@@ -10,18 +10,6 @@ test.beforeEach(({}, info) => {
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 8)}`;
 
 const body = (page: Page) => page.getByRole("textbox", { name: "Page body" });
-
-/** Browser A (E2E Tester) creates a page; browser B (Cursor Tester) opens it from the sidebar. */
-async function twoBrowsersOnOnePage(browser: Browser, title: string) {
-  const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
-  await signIn(a);
-  await signIn(b, "e2e-coeditor-account.json");
-  await createPage(a, title);
-  await b.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: title, exact: true }).click();
-  await expect(b.getByLabel("Page title")).toHaveValue(title);
-  return { a, b };
-}
 
 test("CO-1: two browsers type into the same paragraph at the same time; within 1 s both browsers show both texts", async ({ browser }) => {
   const { a, b } = await twoBrowsersOnOnePage(browser, unique("Co-edit"));
