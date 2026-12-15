@@ -20,7 +20,7 @@ async function signedIn(email = "pg5@example.org") {
   const password = await addUser(instance.auth, email, "Pia");
   const cookie = sessionCookie(await signIn(instance.app, email, password));
   const upload = (id: string, body: Buffer, type = "application/octet-stream") =>
-    instance.app.request(`/api/files/${id}`, { method: "PUT", headers: { cookie, "content-type": type }, body: new Blob([body]) });
+    instance.app.request(`/api/files/${id}`, { method: "PUT", headers: { cookie, "content-type": type }, body: new Uint8Array(body) });
   const get = (id: string) => instance.app.request(`/files/${id}`, { headers: { cookie } });
   return { ...instance, cookie, upload, get, email };
 }
