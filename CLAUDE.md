@@ -6,6 +6,7 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 ## The contract
 
 - `SPEC.md` is the only source of truth. Every requirement has an ID (`PG-3`, `DB-5`, …), a milestone and checks.
+- Each requirement ID outside the NF table has one GitHub issue, titled `ID · Name` (e.g. `PG-1 · Page tree`), in its GitHub milestone (`M1 · Collaborative pages`, …), with the requirement's text and checks from SPEC.md as the body. A new ID in SPEC.md gets its issue with `gh issue create --milestone`.
 - Work on one issue (one requirement ID) per pull request. If the spec is unclear or wrong, change SPEC.md in the same PR and say so in the PR description; never quietly do something else.
 - Every automated check in SPEC.md becomes a test whose title starts with the ID: `test("DB-3: deleting a row hides its links", …)`.
 - `manual` checks are done by a person on staging; note them in the PR description.
@@ -55,7 +56,7 @@ src/client/           React app, tokens.css, app.css
 src/shared/           types and Zod schemas used by both sides
 test/                 unit tests, named by requirement ID
 e2e/                  Playwright tests, named by requirement ID
-scripts/              requirement report, issue creation, e2e server, auth migration helper
+scripts/              requirement report, dev runner, e2e server, auth migration helper
 deploy/               docker-compose.yml and Caddyfile for the VPS
 ```
 
