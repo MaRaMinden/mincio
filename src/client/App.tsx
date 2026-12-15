@@ -77,7 +77,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           </div>
         )}
         <Routes>
-          <Route path="/p/:id" element={<PageView />} />
+          <Route path="/p/:id" element={<PageView me={me} />} />
           <Route path="/settings" element={<Settings />} />
           <Route
             path="*"

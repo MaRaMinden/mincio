@@ -6,6 +6,9 @@ test.beforeEach(({}, info) => {
   test.skip(info.project.name !== "desktop", "co-editing, desktop only");
 });
 
+/** A title no earlier run on the same server used, so repeated runs find their own page. */
+const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 8)}`;
+
 const body = (page: Page) => page.getByRole("textbox", { name: "Page body" });
 
 /** Browser A (E2E Tester) creates a page; browser B (Cursor Tester) opens it from the sidebar. */
@@ -21,7 +24,7 @@ async function twoBrowsersOnOnePage(browser: Browser, title: string) {
 }
 
 test("CO-1: two browsers type into the same paragraph at the same time; within 1 s both browsers show both texts", async ({ browser }) => {
-  const { a, b } = await twoBrowsersOnOnePage(browser, "Co-edit");
+  const { a, b } = await twoBrowsersOnOnePage(browser, unique("Co-edit"));
   await body(a).click();
   await a.keyboard.type("Shared: ");
   await expect(body(b)).toContainText("Shared:");
@@ -44,7 +47,7 @@ test("CO-1: two browsers type into the same paragraph at the same time; within 1
 });
 
 test("CO-1: each browser shows the other's cursor labelled with their name", async ({ browser }) => {
-  const { a, b } = await twoBrowsersOnOnePage(browser, "Co-edit cursors");
+  const { a, b } = await twoBrowsersOnOnePage(browser, unique("Co-edit cursors"));
   await body(a).click();
   await a.keyboard.type("Hello");
   await body(b).click();
@@ -56,7 +59,7 @@ test("CO-1: each browser shows the other's cursor labelled with their name", asy
 
 test("CO-1: page text is still there after a reload", async ({ page }) => {
   await signIn(page);
-  await createPage(page, "Co-edit saved");
+  await createPage(page, unique("Co-edit saved"));
   await body(page).click();
   await page.keyboard.type("Saved through Hocuspocus");
   await expect(body(page)).toContainText("Saved through Hocuspocus");

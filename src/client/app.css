@@ -75,6 +75,24 @@ button { font: inherit; }
 
 /* Phone width: a top bar with a Pages button; the sidebar opens over the whole screen (UI-1). */
 .topbar, .sidebar-close { display: none; }
+/* Page body (CO-1): the collaborative editor and collaborators' named cursors. */
+.editor { outline: none; min-height: 200px; }
+.editor > :first-child { margin-top: 0; }
+.editor p { margin: 0 0 var(--space-2); }
+.editor h1, .editor h2, .editor h3 { font-size: var(--size-heading); line-height: 1.3; margin: var(--space-5) 0 var(--space-2); }
+.editor ul, .editor ol { padding-left: var(--space-5); margin: 0 0 var(--space-2); }
+.editor li p { margin: 0; }
+.editor pre { background: var(--table-header-bg); border-radius: var(--radius-control); padding: var(--space-3) var(--space-4); overflow-x: auto; }
+.editor hr { border: none; border-top: 1px solid var(--border); margin: var(--space-5) 0; }
+.collaboration-carets__caret { --caret: var(--cursor-1); position: relative; margin: 0 -1px; border-left: 1px solid var(--caret); border-right: 1px solid var(--caret); word-break: normal; pointer-events: none; }
+.collaboration-carets__label { position: absolute; left: -1px; bottom: 100%; padding: 1px var(--space-1); border-radius: var(--radius-control) var(--radius-control) var(--radius-control) 0; background: var(--caret); color: var(--text); font-size: var(--size-small); font-weight: 600; line-height: 1.3; white-space: nowrap; user-select: none; }
+.collaboration-carets__selection { background: var(--accent-tint); }
+[data-slot="2"] { --caret: var(--cursor-2); }
+[data-slot="3"] { --caret: var(--cursor-3); }
+[data-slot="4"] { --caret: var(--cursor-4); }
+[data-slot="5"] { --caret: var(--cursor-5); }
+[data-slot="6"] { --caret: var(--cursor-6); }
+
 @media (max-width: 640px) {
   .shell { display: block; }
   .topbar { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; padding: var(--space-2) var(--space-4); background: var(--sidebar-bg); border-bottom: 1px solid var(--sidebar-border); }
