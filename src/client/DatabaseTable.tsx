@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { displayTitle } from "../shared/pages.ts";
-import type { Property, RowSummary } from "../shared/databases.ts";
+import type { Filter, Property, RowSummary } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
 import { useRows } from "./databases.ts";
+import { FilterBar } from "./filters.tsx";
 import { enqueue } from "./mutations.ts";
 import { AddPropertyButton, Cell, PropertyHeader } from "./properties.tsx";
 
@@ -26,8 +28,15 @@ function propertyColumn(property: Property): Column {
 // DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one.
 export function DatabaseTable({ databaseId }: { databaseId: string }) {
   const navigate = useNavigate();
-  const { data } = useRows(databaseId);
+  // DB-4: only complete filters live here, in the shape DB-6 will put in the URL.
+  const [filters, setFilters] = useState<Filter[]>([]);
+  const { data } = useRows(databaseId, filters);
   const properties = data?.properties ?? [];
+  const shown = data ? filters.filter((f) => properties.some((p) => p.id === f.property)) : filters;
+  // A filter on a deleted property is dropped (DB-6).
+  useEffect(() => {
+    if (shown.length !== filters.length) setFilters(shown);
+  }, [shown.length, filters.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const columns = [TITLE_COLUMN, ...properties.map(propertyColumn)];
 
   function addRow() {
@@ -38,6 +47,7 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
   return (
     <section aria-label="Table">
       <div className="table-bar">
+        <FilterBar properties={properties} filters={shown} onChange={setFilters} />
         <button type="button" className="btn btn-primary" onClick={addRow}>+ New row</button>
       </div>
       <div className="table-wrap">
