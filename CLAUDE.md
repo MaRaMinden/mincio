@@ -23,7 +23,7 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 | Command | What it does |
 | --- | --- |
 | `npm install` | install dependencies (Node 24) |
-| `npm run dev:server` / `npm run dev:client` | server on :3000, Vite on :5173 (proxies `/api`) |
+| `npm run dev` | server on :3000 (restarts on change) and Vite on :5173 (reloads on change, proxies `/api`); open :5173. Also separately: `dev:server`, `dev:client` |
 | `npm run user -- add <email> [name]` | create an account and print its password (also `reset-password`, `remove`) |
 | `npm run typecheck` | `tsc` in strict mode, no output files |
 | `npm run build` | build the client into `dist/client` |
