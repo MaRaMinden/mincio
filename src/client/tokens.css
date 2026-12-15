@@ -33,6 +33,14 @@
   --table-header-border: #dde4ef;
 
   --danger: #b91c1c;
+
+  /* CO-1: collaborators' cursors; each user gets one of these by a hash of their id. */
+  --cursor-1: #f2a33a;
+  --cursor-2: #2fb37a;
+  --cursor-3: #6b9cf0;
+  --cursor-4: #e0739b;
+  --cursor-5: #a58bf0;
+  --cursor-6: #3dbfc9;
   --shadow-menu: 0 6px 20px rgb(0 0 0 / 8%);
   --backdrop: rgb(31 35 40 / 20%);
 

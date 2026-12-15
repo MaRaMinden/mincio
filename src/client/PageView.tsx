@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, moveTargets, type TreePage } from "../shared/pages.ts";
+import type { Me } from "./api.ts";
 import { enqueue } from "./mutations.ts";
 import { ancestors, useCreatePage } from "./Sidebar.tsx";
 import { useTree } from "./tree.ts";
 
-// PG-1: a page with its breadcrumb, an editable title and the page menu.
-// The body (editor) arrives with PG-2 and CO-1.
-export function PageView() {
+// CO-1: the editor (Tiptap, Yjs, Hocuspocus) is a separate chunk, loaded when a page opens (NF-1).
+const Editor = lazy(() => import("./editor/Editor.tsx"));
+
+// PG-1: a page with its breadcrumb, an editable title and the page menu; CO-1: its body.
+export function PageView({ me }: { me: Me }) {
   const { id } = useParams();
   const { pages, loaded } = useTree();
   const page = pages.find((p) => p.id === id);
@@ -20,10 +23,10 @@ export function PageView() {
       </article>
     );
   }
-  return <PageContent key={page.id} page={page} pages={pages} />;
+  return <PageContent key={page.id} page={page} pages={pages} me={me} />;
 }
 
-function PageContent({ page, pages }: { page: TreePage; pages: TreePage[] }) {
+function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; me: Me }) {
   const navigate = useNavigate();
   const location = useLocation();
   const createPage = useCreatePage();
@@ -72,6 +75,9 @@ function PageContent({ page, pages }: { page: TreePage; pages: TreePage[] }) {
       </header>
       <article className="page">
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
+        <Suspense fallback={null}>
+          <Editor pageId={page.id} user={me} />
+        </Suspense>
       </article>
       {moving && <MovePicker page={page} pages={pages} onClose={() => setMoving(false)} />}
     </>
