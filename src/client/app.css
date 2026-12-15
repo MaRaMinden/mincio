@@ -165,6 +165,7 @@ button { font: inherit; }
 .filter-chip button:hover { color: var(--accent); }
 .filter-add { padding: var(--space-1) var(--space-3); border: 1px dashed var(--chip-border); border-radius: var(--radius-box); color: var(--text-muted); }
 .filter-add:hover { color: var(--accent); border-color: var(--accent); }
+.filter-bar .menu { left: 0; right: auto; }
 .filter-editor { left: 0; right: auto; top: calc(100% + var(--space-1)); min-width: 240px; padding: var(--space-3); gap: var(--space-3); }
 .filter-editor .field input, .filter-editor .field select { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); font: inherit; background: var(--surface); }
 .filter-options { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
