@@ -41,13 +41,16 @@ The full server setup is in [docs/deploy.md](docs/deploy.md).
 
 ## Develop
 
+You need Node.js 24 (22.18 or newer works too).
+
 ```sh
 npm install
-npm run user -- add you@example.org     # prints a password
-npm run dev:server                      # http://localhost:3000
-npm run dev:client                      # http://localhost:5173
+npm run user -- add you@example.org     # prints a password; data goes to ./data
+npm run dev                             # open http://localhost:5173
 npm run check                           # typecheck, build, all tests
 ```
+
+`npm run dev` reloads the browser when you change client code and restarts the server when you change server code. Stop it with Ctrl+C. It uses port 3000, so stop a running Docker copy first (`docker stop suction`).
 
 The code is written and maintained with AI. [CLAUDE.md](CLAUDE.md) holds the working rules, and every test names the requirement in SPEC.md that it checks.
 
