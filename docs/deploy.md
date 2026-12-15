@@ -105,10 +105,10 @@ The command prints the password; pass it on safely. Also `user reset-password <e
 In Authentik, create an OAuth2/OpenID provider and application:
 
 - Client type: confidential.
-- Redirect URI: `https://staging.suction.example.org/api/auth/oauth2/callback/authentik`
+- Redirect URI: `https://staging.suction.example.org/api/auth/callback/authentik`
 - Scopes: `openid`, `email`, `profile`.
 
-Put the issuer URL (for example `https://auth.example.org/application/o/suction`), client ID and secret into `staging.env` as `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, then `docker compose up -d`. The sign-in page now shows "Sign in with Authentik". People still need an account made with `user add` first; Authentik sign-in links to the account with the same email.
+Put the issuer URL (for example `https://auth.example.org/application/o/suction`), client ID and secret into `staging.env` as `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, then `docker compose up -d`. The sign-in page now shows "Sign in with Authentik". A first sign-in through Authentik creates the account; if an account with the same email already exists (made with `user add`), the two are linked (AC-2). So everyone who can sign in to this Authentik application can get in: limit who may use it in Authentik.
 
 ## 11. Uptime monitor
 

@@ -28,9 +28,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   }
 
   async function signInWithAuthentik() {
-    const { url } = await api<{ url: string }>("/api/auth/sign-in/oauth2", {
+    // Better Auth registers OIDC providers as social providers (generic-oauth plugin).
+    const { url } = await api<{ url: string }>("/api/auth/sign-in/social", {
       method: "POST",
-      body: JSON.stringify({ providerId: "authentik", callbackURL: "/" }),
+      body: JSON.stringify({ provider: "authentik", callbackURL: "/" }),
     });
     window.location.href = url;
   }
