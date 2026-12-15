@@ -188,8 +188,8 @@ button { font: inherit; }
 .property-row { display: grid; grid-template-columns: 160px 1fr; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; min-height: 36px; }
 .property-row .cell-input { margin: 0; }
 .cell-relation { flex-direction: row; flex-wrap: wrap; align-items: baseline; }
-.relation-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1); }
-.relation-edit { padding: 0 var(--space-1); font-size: var(--size-small); }
+.relation-links { display: flex; flex-wrap: wrap; align-items: baseline; }
+.relation-edit { padding: 0 var(--space-2); font-size: var(--size-small); }
 .dialog-filter-input { font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); }
 .link-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
 .link-option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; cursor: pointer; }
