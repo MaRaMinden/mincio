@@ -16,7 +16,7 @@ export function PageView() {
     return (
       <article className="page">
         <h1>Page not found</h1>
-        <p className="muted">This page does not exist or has been deleted.</p>
+        <p className="muted">This page does not exist or is in the trash.</p>
       </article>
     );
   }

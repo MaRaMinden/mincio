@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { Mutation, TreePage } from "../shared/pages.ts";
 import { api } from "./api.ts";
 import { pendingMutations } from "./mutations.ts";
+import { reloadTrash, trashListening } from "./trash.ts";
 
 type Snapshot = { loaded: boolean; pages: TreePage[]; error: string | null };
 
@@ -34,6 +35,10 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
       }
       return pages.filter((p) => !gone.has(p.id));
     }
+    // PG-6: the tree only changes once the server has reloaded it.
+    case "page.restore":
+    case "page.purge":
+      return pages;
   }
 }
 
@@ -72,7 +77,10 @@ export function connectEvents() {
   source.addEventListener("ready", () => void reloadTree().catch(() => {}));
   source.addEventListener("change", (e) => {
     const event = JSON.parse((e as MessageEvent).data) as { type: string };
-    if (event.type === "tree") void reloadTree().catch(() => {});
+    if (event.type === "tree") {
+      void reloadTree().catch(() => {});
+      if (trashListening()) void reloadTrash().catch(() => {});
+    }
   });
   return () => {
     source?.close();
