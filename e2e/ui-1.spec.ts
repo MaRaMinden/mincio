@@ -37,3 +37,16 @@ test("UI-1: at tablet width the sidebar shows beside the content, not above it",
   expect(heading!.y).toBeLessThan(sidebar!.y + sidebar!.height);
   await expect(page.getByRole("button", { name: "Pages" })).toBeHidden();
 });
+
+test("UI-1: the sidebar has a search button below the app name", async ({ page }, info) => {
+  await signIn(page);
+  if (info.project.name === "phone") await page.getByRole("button", { name: "Pages" }).click();
+  const sidebar = page.getByRole("navigation", { name: "Pages" });
+  const search = sidebar.getByRole("button", { name: "Search" });
+  await expect(search).toBeVisible();
+  const brand = await sidebar.getByRole("link", { name: "suction" }).boundingBox();
+  const tree = await sidebar.getByRole("list", { name: "Page tree" }).or(sidebar.getByText("No pages yet")).boundingBox();
+  const box = await search.boundingBox();
+  expect(box!.y).toBeGreaterThan(brand!.y);
+  expect(box!.y).toBeLessThan(tree!.y);
+});

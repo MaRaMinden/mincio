@@ -102,6 +102,11 @@ export function Sidebar({ open, currentId, onClose, onSignOut }: Props) {
         <NavLink to="/" className="brand brand-link">suction</NavLink>
         <button className="btn sidebar-close" type="button" onClick={onClose}>Close</button>
       </div>
+      {/* UI-1: the search button. The search box itself comes with SE-1 (M3); until then the button only shows where it will be. */}
+      <button type="button" className="sidebar-search" aria-label="Search" title="Search is not available yet" disabled>
+        <span>Search</span>
+        <kbd>Ctrl K</kbd>
+      </button>
       <div className="sidebar-tree">
         {loaded && pages.length === 0 ? <span className="sidebar-item muted">No pages yet</span> : renderList(null, 0)}
       </div>
