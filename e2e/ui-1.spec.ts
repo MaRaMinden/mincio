@@ -24,3 +24,16 @@ test("UI-1: at desktop width the sidebar always shows and there is no Pages butt
   await expect(page.getByRole("button", { name: "Pages" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Close" })).toBeHidden();
 });
+
+test("UI-1: at tablet width the sidebar shows beside the content, not above it", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "wider than phone");
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await signIn(page);
+  const sidebar = await page.getByRole("navigation", { name: "Pages" }).boundingBox();
+  const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
+  expect(sidebar).not.toBeNull();
+  expect(heading).not.toBeNull();
+  expect(heading!.x).toBeGreaterThanOrEqual(sidebar!.x + sidebar!.width);
+  expect(heading!.y).toBeLessThan(sidebar!.y + sidebar!.height);
+  await expect(page.getByRole("button", { name: "Pages" })).toBeHidden();
+});
