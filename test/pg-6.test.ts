@@ -146,16 +146,21 @@ test("PG-6: restoring brings back the whole set at its old place, but not a sub-
   assert.deepEqual(await trash(), []);
 });
 
-test("PG-6: restoring puts the set at the top level when its old parent is in the trash or permanently deleted", async () => {
+test("PG-6: restoring puts the set at the top level when its old parent is permanently deleted, and waits for a parent in the trash", async () => {
   const { send, create, tree, sleep, db, parentOf } = await signedIn();
-  // Old parent in the trash: a sub-page deleted first, then its parent on its own.
+  // Old parent in the trash: a sub-page deleted first, then its parent on its own. The parent
+  // must come back first, so a restore never moves a page (CO-4: a replay changes nothing).
   const parent = await create("Parent", null);
   const child = await create("Child", parent);
   await send({ type: "page.delete", id: child });
   await sleep();
   await send({ type: "page.delete", id: parent });
+  const refused = await send({ type: "page.restore", id: child });
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /Restore its parent page first/);
+  assert.equal((await send({ type: "page.restore", id: parent })).status, 200);
   assert.equal((await send({ type: "page.restore", id: child })).status, 200);
-  assert.deepEqual((await tree()).map((p) => [p.id, p.parentId]), [[child, null]]);
+  assert.deepEqual((await tree()).map((p) => [p.id, p.parentId]).sort(), [[child, parent], [parent, null]].sort());
 
   // Old parent permanently deleted: the child was in the parent's own set, so
   // simulate a parent that no longer exists by purging the parent while the child is trashed earlier.

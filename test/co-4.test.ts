@@ -31,14 +31,15 @@ function state(db: DB) {
     pages: db
       .prepare("select id, parent_id, kind, title, created_by, deleted_at is not null as trashed from pages order by id")
       .all(),
-    // The trash lists the root of each deleted set, so this also compares which pages were deleted together (PG-6).
-    trash: listTrash(db).map((p) => p.id),
+    // The trash lists the root of each deleted set, so this also compares which pages were deleted
+    // together (PG-6). Sorted by id: the trash's order comes from deletion times, which a replay renews.
+    trash: listTrash(db).map((p) => p.id).sort(),
     files: db.prepare("select id from files order by id").all(),
   };
 }
 
 function wipe(db: DB) {
-  db.exec("update pages set parent_id = null; delete from pages; delete from files;");
+  db.exec("update pages set parent_id = null; delete from pages; delete from files; delete from purged_pages;");
 }
 
 // --- Check 1: client-made IDs, and a second create with the same ID changes nothing ---
