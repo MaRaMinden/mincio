@@ -253,7 +253,7 @@ The screens follow a rough design: plain, light and calm, with one blue accent. 
 At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name and a **Pages** button that opens the sidebar over the whole screen; Close, Escape or opening a page hides it again.
 
 - manual: at each milestone, every screen that milestone delivers roughly matches its screenshot on staging, at desktop width and at phone width.
-- e2e: at phone width the sidebar is hidden until Pages opens it, and Close hides it again; at desktop width the sidebar always shows and there is no Pages button.
+- e2e: at phone width the sidebar is hidden until Pages opens it, and Close hides it again; at desktop width the sidebar always shows and there is no Pages button; at tablet width (768 px) the sidebar shows beside the content, not above it.
 
 **UI-2 · Design tokens** (M0). These values live in one CSS file of variables, and every style uses the variables. Select values show as chips in the accent tint; per-option colours are not part of v1.
 
