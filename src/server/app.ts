@@ -38,7 +38,7 @@ const SECURITY_HEADERS = {
 export function createApp(db: DB, auth: Auth, config: Config) {
   const app = new Hono<Env>();
   const events = createEvents();
-  const mcp = createMcpEndpoint();
+  const mcp = createMcpEndpoint(db);
 
   const mcpResource = `${config.publicUrl}/mcp`;
   const findUser = db.prepare('select id, email, name from "user" where id = ?');
