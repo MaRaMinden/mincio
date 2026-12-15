@@ -128,7 +128,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 **CO-4 · Offline-ready design** (M1 for pages, M2 for databases). v1 does not work offline beyond CO-2, but it is built so that working through a spotty connection can be added right after v1 without a rewrite:
 
-Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, rows, properties, options and views, so nothing needs the server to exist. Second, every database change in the browser goes through one mutation queue, also when online; the queue sends mutations in order and shows an error if one fails. Third, every mutation is idempotent: creates carry their client-generated ID, updates set absolute values, and moves set absolute positions, so sending the same mutation twice changes nothing.
+Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, rows, properties, options and views, so nothing needs the server to exist. Second, every database change in the browser goes through one mutation queue, also when online; the queue sends mutations in order and shows an error if one fails. Third, every mutation is idempotent: creates carry their client-generated ID, updates set absolute values, and moves set absolute positions, so sending the same mutation twice changes nothing. The one exception to the queue is the upload of an image (PG-5): its bytes are too large for a JSON mutation, so they go to `PUT /api/files/<id>` with a client-made ID, and a second upload of the same ID changes nothing.
 
 - unit: the server accepts a client-generated ID, and a second create with the same ID changes nothing.
 - unit: replaying any recorded sequence of mutations twice gives the same state as replaying it once.

@@ -16,6 +16,9 @@ export default defineConfig({
   server: {
     port: Number(process.env.SUCTION_VITE_PORT ?? 5173),
     strictPort: true,
-    proxy: { "/api": { target: server, headers: { origin: server }, ws: true } },
+    proxy: {
+      "/api": { target: server, headers: { origin: server }, ws: true },
+      "/files": { target: server, headers: { origin: server } },
+    },
   },
 });

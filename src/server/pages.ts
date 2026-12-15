@@ -1,4 +1,6 @@
 import type { Mutation, TrashedPage, TreePage } from "../shared/pages.ts";
+import * as Y from "yjs";
+import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
 
 /** A mutation the server refuses, with a sentence that says why. */
@@ -70,6 +72,28 @@ function trashSet(db: DB, id: string): string[] {
       )
       .all(id, id) as { id: string }[]
   ).map((r) => r.id);
+}
+
+/**
+ * PG-6: deletes the images that the page bodies of a set show, except images a page outside
+ * the set still shows (an image can be copied to another page). Run before the set's pages go.
+ */
+function deleteImagesOf(db: DB, set: string) {
+  const docs = db
+    .prepare("select doc from pages where id in (select value from json_each(?)) and doc is not null")
+    .all(set) as { doc: Buffer }[];
+  const ids = new Set<string>();
+  for (const { doc } of docs) {
+    const ydoc = new Y.Doc();
+    Y.applyUpdate(ydoc, doc);
+    for (const id of imageIds(ydoc)) ids.add(id);
+  }
+  // The id is in the doc as text (Yjs stores strings as UTF-8), so instr() finds it; a false positive only keeps a file.
+  const usedElsewhere = db.prepare(
+    "select 1 from pages where doc is not null and id not in (select value from json_each(?)) and instr(doc, cast(? as blob)) > 0 limit 1",
+  );
+  const remove = db.prepare("delete from files where id = ?");
+  for (const id of ids) if (!usedElsewhere.get(set, id)) remove.run(id);
 }
 
 /** PG-6: the trash lists the root of each deleted set, newest first. */
@@ -151,7 +175,8 @@ export function applyMutation(db: DB, m: Mutation, userId: string): boolean {
           `update pages set parent_id = null
            where parent_id in (select value from json_each(?)) and id not in (select value from json_each(?))`,
         ).run(set, set);
-        // PG-5 and M2 delete the set's files, cell values and relations here too.
+        deleteImagesOf(db, set);
+        // M2 deletes the set's cell values and relations here too.
         db.prepare("delete from pages where id in (select value from json_each(?))").run(set);
         return true;
       }
