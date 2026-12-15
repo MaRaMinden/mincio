@@ -69,7 +69,7 @@ test("DB-3: linking contact A to company X on A's row shows A in X's Contacts ce
   await page.goto(`/p/${companies.id}`);
   const table = page.getByRole("table", { name: "Rows" });
   await expect(page.getByRole("button", { name: contacts.title, exact: true })).toBeVisible();
-  await expect(table.getByRole("group", { name: "Contacts of X" }).getByRole("link", { name: "A" })).toBeVisible();
+  await expect(table.getByRole("group", { name: `${contacts.title} of X` }).getByRole("link", { name: "A" })).toBeVisible();
 
   // Removing the link on X's row empties A's Company cell.
   await toggleLink(page, `${contacts.title} of X`, "A");
