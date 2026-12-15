@@ -233,7 +233,7 @@ test("DB-3: relation.create is refused for a missing database, a database in the
   const { database, send, db } = await signedIn();
   const contacts = await database("Contacts");
   const companies = await database("Companies");
-  const make = (target: string, pairId = uuidv7()): Mutation => ({ type: "relation.create", id: uuidv7(), pairId, databaseId: contacts.d, targetDatabaseId: target, name: "Company" });
+  const make = (target: string, pairId = uuidv7()): Extract<Mutation, { type: "relation.create" }> => ({ type: "relation.create", id: uuidv7(), pairId, databaseId: contacts.d, targetDatabaseId: target, name: "Company" });
   assert.equal((await send(make(uuidv7()))).status, 400);
   const first = make(companies.d);
   assert.equal((await send(first)).status, 200);

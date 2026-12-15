@@ -4,6 +4,11 @@
  */
 export type ChangeEvent = { type: "tree" } | { type: "database"; id: string };
 
+/** Change events naming each of these databases once (the same database may be named by several rows). */
+export function databaseChanged(...ids: string[]): ChangeEvent[] {
+  return [...new Set(ids)].map((id) => ({ type: "database", id }));
+}
+
 type Listener = (event: ChangeEvent) => void;
 
 export function createEvents() {

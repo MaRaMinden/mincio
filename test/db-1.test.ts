@@ -65,9 +65,9 @@ test("DB-1: the rows endpoint lists a database's rows in creation order with the
   await send({ type: "page.rename", id: ids[1]!, title: "Amy B" });
   let rows = (await (await get(`/api/databases/${d}/rows`)).json()) as Rows;
   assert.deepEqual(rows.rows, [
-    { id: ids[0], title: "Zed", cells: {} },
-    { id: ids[1], title: "Amy B", cells: {} },
-    { id: ids[2], title: "Max", cells: {} },
+    { id: ids[0], title: "Zed", cells: {}, links: {} },
+    { id: ids[1], title: "Amy B", cells: {}, links: {} },
+    { id: ids[2], title: "Max", cells: {}, links: {} },
   ]);
   assert.equal(rows.total, 3);
   await send({ type: "page.delete", id: ids[0]! });
@@ -83,7 +83,7 @@ test("DB-1: the row endpoint returns the row's title, its database and its empty
   await send({ type: "database.create", id: d, parentId: null, title: "Contacts" });
   await send({ type: "row.create", id: r, databaseId: d, title: "Jana" });
   const row = await (await get(`/api/rows/${r}`)).json();
-  assert.deepEqual(row, { id: r, title: "Jana", database: { id: d, title: "Contacts", parentId: null }, properties: [], cells: {} });
+  assert.deepEqual(row, { id: r, title: "Jana", database: { id: d, title: "Contacts", parentId: null }, properties: [], cells: {}, links: {} });
   assert.equal((await get(`/api/rows/${d}`)).status, 404, "a database is not a row");
   await send({ type: "page.delete", id: r });
   assert.equal((await get(`/api/rows/${r}`)).status, 404);
