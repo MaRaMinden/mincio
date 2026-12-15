@@ -4,6 +4,11 @@
  */
 export type ChangeEvent = { type: "tree" } | { type: "database"; id: string };
 
+/** "These databases changed": one event each, none twice. DB-3 names both sides of a relation: `databaseChanged(source, counterpart)`. */
+export function databaseChanged(...ids: string[]): ChangeEvent[] {
+  return [...new Set(ids)].map((id) => ({ type: "database", id }));
+}
+
 type Listener = (event: ChangeEvent) => void;
 
 export function createEvents() {

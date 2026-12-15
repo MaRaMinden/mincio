@@ -11,7 +11,7 @@ import {
 } from "../shared/databases.ts";
 import type { Mutation } from "../shared/pages.ts";
 import type { DB } from "./db.ts";
-import type { ChangeEvent } from "./events.ts";
+import { databaseChanged, type ChangeEvent } from "./events.ts";
 import { MutationError } from "./pages.ts";
 
 type PropertyRow = { id: string; database_id: string; name: string; type: PropertyType; position: number; options: string };
@@ -91,7 +91,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Applies a property, cell or option mutation. Every one is idempotent (CO-4). */
 export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[] {
   const none: ChangeEvent[] = [];
-  const changed = (databaseId: string): ChangeEvent[] => [{ type: "database", id: databaseId }];
+  const changed = (databaseId: string): ChangeEvent[] => databaseChanged(databaseId);
   switch (m.type) {
     case "property.create": {
       // A deleted property's id is remembered (purged_pages, like a purged page's), so a create that arrives again cannot bring it back (CO-4).

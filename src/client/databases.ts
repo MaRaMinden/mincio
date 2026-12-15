@@ -1,7 +1,7 @@
 // DB-1: a database's rows and a row in the browser. Both load from the server and reload when a
 // change event names their database (CO-3 builds on this). Changes never go through here:
 // they go through the mutation queue (CO-4).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RowResponse, RowsResponse } from "../shared/databases.ts";
 import { api } from "./api.ts";
 import { settled } from "./mutations.ts";
@@ -18,19 +18,22 @@ function useLoaded<T>(path: string | null, databaseId?: string) {
   const [data, setData] = useState<T | null>(null);
   const [missing, setMissing] = useState(false);
 
-  const load = useCallback(
-    () =>
-      path === null
-        ? Promise.resolve()
-        : api<T>(path).then(
-            (value) => {
-              setData(value);
-              setMissing(false);
-            },
-            () => setMissing(true),
-          ),
-    [path],
-  );
+  // CO-3: only the newest request may set the data, so a slow older answer never replaces a newer one.
+  const latest = useRef(0);
+  const load = useCallback(() => {
+    if (path === null) return Promise.resolve();
+    const mine = ++latest.current;
+    return api<T>(path).then(
+      (value) => {
+        if (mine !== latest.current) return;
+        setData(value);
+        setMissing(false);
+      },
+      () => {
+        if (mine === latest.current) setMissing(true);
+      },
+    );
+  }, [path]);
 
   useEffect(() => {
     let current = true;

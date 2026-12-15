@@ -205,7 +205,9 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     const parsed = Mutation.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "This change is not valid." }, 400);
     try {
-      for (const event of applyMutation(db, parsed.data, c.get("user").id)) events.emit(event);
+      const emitted = new Map<string, ChangeEvent>();
+      for (const event of applyMutation(db, parsed.data, c.get("user").id)) emitted.set(JSON.stringify(event), event);
+      for (const event of emitted.values()) events.emit(event);
     } catch (error) {
       if (error instanceof MutationError) return c.json({ error: error.message }, error.status);
       throw error;

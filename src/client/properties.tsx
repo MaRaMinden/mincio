@@ -37,13 +37,18 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   const [editing, setEditing] = useState(variant === "row");
   const label = `${property.name} of ${displayTitle(row.title)}`;
 
-  // Once the server's value changes, it is what the cell shows.
-  useEffect(() => setDraft(null), [server]);
+  // Once the server's value changes, it is what the cell shows (CO-3), unless the user has typed
+  // something that is not saved yet: that stays, and saving it later wins over the other change.
+  const unsaved = useRef(false);
+  useEffect(() => {
+    if (!unsaved.current) setDraft(null);
+  }, [server]);
 
   if (property.type === "relation") return <span className="muted cell-readonly" aria-label={label} />; // DB-3
 
   function commit() {
     if (draft === null) return;
+    unsaved.current = false;
     const parsed = parseCell(property.type, draft);
     if (!parsed.ok) return setError(parsed.error);
     setError(null);
@@ -80,13 +85,17 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         list={property.type === "select" ? listId : undefined}
         autoFocus={property.type === "select" && variant === "table"}
         value={draft ?? show(server)}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          unsaved.current = true;
+          setDraft(e.target.value);
+        }}
         onBlur={finish}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
             finish();
           } else if (e.key === "Escape") {
+            unsaved.current = false;
             setDraft(null);
             setError(null);
             if (variant === "table") setEditing(false);

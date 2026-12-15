@@ -2,7 +2,7 @@ import { compareTitles, type Mutation, type PageStatus, type TitleHit, type Tras
 import * as Y from "yjs";
 import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
-import type { ChangeEvent } from "./events.ts";
+import { databaseChanged, type ChangeEvent } from "./events.ts";
 import type { RowResponse, RowsResponse } from "../shared/databases.ts";
 import { applyDatabaseMutation, listProperties, loadCells } from "./databases.ts";
 
@@ -211,14 +211,24 @@ export function pageStatus(db: DB, id: string): PageStatus | null {
 }
 
 /**
- * What changed for a page that a mutation changed: the tree (databases and pages) and/or the rows of
- * a database (CO-3 builds on these). A row is not in the tree; it belongs to the database it sits in.
+ * What changed for the pages a mutation changed (CO-3): the tree if any of them is a page or database,
+ * and the rows of every database among them or holding one of them. A row is not in the tree; it belongs
+ * to the database it sits in. A set may hold a database deep inside a page, so open tables of it reload too.
  */
-function changeEvents(db: DB, id: string): ChangeEvent[] {
-  const page = find(db, id);
-  if (page?.kind === "row" && page.parent_id) return [{ type: "database", id: page.parent_id }];
-  if (page?.kind === "database") return [TREE, { type: "database", id }];
-  return [TREE];
+function changeEvents(db: DB, ids: string[]): ChangeEvent[] {
+  let tree = false;
+  const databases: string[] = [];
+  for (const id of ids) {
+    const page = find(db, id);
+    if (!page) continue;
+    if (page.kind === "row") {
+      if (page.parent_id) databases.push(page.parent_id);
+    } else {
+      tree = true;
+      if (page.kind === "database") databases.push(id);
+    }
+  }
+  return [...(tree ? [TREE] : []), ...databaseChanged(...databases)];
 }
 
 /**
@@ -259,7 +269,7 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
           `insert into pages (id, parent_id, kind, title, created_by, created_at, updated_at)
            values (?, ?, 'row', ?, ?, ?, ?) on conflict (id) do nothing`,
         ).run(m.id, m.databaseId, m.title, userId, now, now);
-        return [{ type: "database", id: m.databaseId }];
+        return databaseChanged(m.databaseId);
       }
       case "property.create":
       case "property.rename":
@@ -271,7 +281,7 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
       case "page.rename": {
         requirePage(db, m.id);
         const changed = db.prepare("update pages set title = ?, updated_at = ? where id = ? and title != ?").run(m.title, now, m.id, m.title).changes > 0;
-        return changed ? changeEvents(db, m.id) : none;
+        return changed ? changeEvents(db, [m.id]) : none;
       }
       case "page.move": {
         const page = requirePage(db, m.id);
@@ -293,7 +303,7 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
         const update = db.prepare("update pages set deleted_at = ? where id = ? and deleted_at is null");
         let changed = 0;
         for (const id of ids) changed += update.run(now, id).changes;
-        return changed > 0 ? changeEvents(db, m.id) : none;
+        return changed > 0 ? changeEvents(db, ids) : none;
       }
       case "page.restore": {
         const page = requirePage(db, m.id);
@@ -305,10 +315,9 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
         if (parent?.deleted_at) {
           throw new MutationError(400, page.kind === "row" ? "Restore its database first." : "Restore its parent page first.");
         }
-        db.prepare("update pages set deleted_at = null where id in (select value from json_each(?))").run(
-          JSON.stringify(trashSet(db, m.id)),
-        );
-        return changeEvents(db, m.id);
+        const set = trashSet(db, m.id);
+        db.prepare("update pages set deleted_at = null where id in (select value from json_each(?))").run(JSON.stringify(set));
+        return changeEvents(db, set);
       }
       case "page.purge": {
         const page = find(db, m.id);
@@ -319,8 +328,9 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
           return none;
         }
         if (!page.deleted_at) throw new MutationError(400, "Only pages in the trash can be deleted permanently.");
-        const set = JSON.stringify(trashSet(db, m.id));
-        const events = changeEvents(db, m.id);
+        const members = trashSet(db, m.id);
+        const set = JSON.stringify(members);
+        const events = changeEvents(db, members);
         // Sub-pages trashed on their own earlier stay in the trash, now at the top level.
         db.prepare(
           `update pages set parent_id = null
