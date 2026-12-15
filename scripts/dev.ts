@@ -20,7 +20,8 @@ const env = {
 };
 const children = [
   spawn("node", ["--watch", "src/server/main.ts"], { stdio: "inherit", env }),
-  spawn("npx", ["vite"], { stdio: "inherit", env }),
+  // Vite runs directly, not through npx, so stopping dev stops Vite too.
+  spawn("node", [join(root, "node_modules", "vite", "bin", "vite.js")], { stdio: "inherit", env }),
 ];
 console.log(`\nsuction dev: open http://localhost:${vitePort} (server on ${serverPort})\n`);
 const stop = () => {
