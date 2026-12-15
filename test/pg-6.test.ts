@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { uuidv7 } from "../src/shared/uuid.ts";
+import { addUser } from "../src/server/users.ts";
+import { sessionCookie, setup, signIn } from "./helpers.ts";
+
+type Sent = { type: string; [key: string]: unknown };
+type TrashEntry = { id: string; kind: string; title: string; deletedAt: string };
+
+async function signedIn() {
+  const instance = setup();
+  const password = await addUser(instance.auth, "pg6@example.org", "Pat");
+  const cookie = sessionCookie(await signIn(instance.app, "pg6@example.org", password));
+  const send = (m: Sent) =>
+    instance.app.request("/api/mutations", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify(m),
+    });
+  const trash = async () =>
+    ((await (await instance.app.request("/api/trash", { headers: { cookie } })).json()) as { pages: TrashEntry[] }).pages;
+  const tree = async () =>
+    (
+      (await (await instance.app.request("/api/pages", { headers: { cookie } })).json()) as {
+        pages: { id: string; parentId: string | null; title: string }[];
+      }
+    ).pages;
+  const create = async (title: string, parentId: string | null) => {
+    const id = uuidv7();
+    assert.equal((await send({ type: "page.create", id, parentId, title })).status, 200);
+    return id;
+  };
+  const sleep = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const parentOf = (id: string) =>
+    (instance.db.prepare("select parent_id from pages where id = ?").get(id) as { parent_id: string | null } | undefined)?.parent_id;
+  const exists = (id: string) => instance.db.prepare("select 1 from pages where id = ?").get(id) !== undefined;
+  return { ...instance, cookie, send, trash, tree, create, sleep, parentOf, exists };
+}
+
+test("PG-6: permanent deletion leaves no records of the set in pages, cell_values, relations or files", async () => {
+  const { send, create, db, sleep, parentOf, exists, tree, trash } = await signedIn();
+  const root = await create("Doomed", null);
+  const sub1 = await create("Sub 1", root);
+  const sub2 = await create("Sub 2", sub1);
+  const database = await create("Doomed database", root);
+  db.prepare("update pages set kind = 'database' where id = ?").run(database);
+  const rows = [uuidv7(), uuidv7()];
+  for (const row of rows) {
+    db.prepare(
+      "insert into pages (id, parent_id, kind, title, created_at, updated_at) values (?, ?, 'row', 'A row', '', '')",
+    ).run(row, database);
+  }
+  const earlier = await create("Trashed earlier", root);
+  assert.equal((await send({ type: "page.delete", id: earlier })).status, 200);
+  await sleep();
+  const unrelated = await create("Unrelated", null);
+
+  assert.equal((await send({ type: "page.delete", id: root })).status, 200);
+  assert.equal((await send({ type: "page.purge", id: root })).status, 200);
+
+  for (const id of [root, sub1, sub2, database, ...rows]) assert.equal(exists(id), false, `page ${id} is gone`);
+  assert.equal(exists(unrelated), true);
+  // The sub-page that was trashed on its own survives, at the top level, in the trash.
+  assert.equal(exists(earlier), true);
+  assert.equal(parentOf(earlier), null);
+  assert.deepEqual((await trash()).map((e) => e.id), [earlier]);
+  assert.deepEqual((await tree()).map((p) => p.id), [unrelated]);
+
+  // PG-5 and M2 add these tables. Whoever adds one must seed a record of the set
+  // above and assert here that it is gone after the purge (PG-6).
+  for (const table of ["cell_values", "relations", "files"]) {
+    assert.equal(
+      db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(table),
+      undefined,
+      `table ${table} now exists: whoever adds this table must seed a record of the set here and assert it is gone after purge (PG-6)`,
+    );
+  }
+});
+
+test("PG-6: the trash lists each deleted set once, with its title and date", async () => {
+  const { send, create, trash, sleep } = await signedIn();
+  assert.deepEqual(await trash(), []);
+  const a = await create("Alpha", null);
+  const a1 = await create("Alpha child", a);
+  const b = await create("Beta", null);
+  await send({ type: "page.delete", id: a });
+  await sleep();
+  await send({ type: "page.delete", id: b });
+  const listed = await trash();
+  assert.deepEqual(listed.map((e) => [e.id, e.title, e.kind]), [[b, "Beta", "page"], [a, "Alpha", "page"]]);
+  assert.ok(!listed.some((e) => e.id === a1), "sub-pages are not listed on their own");
+  for (const e of listed) assert.ok(!Number.isNaN(Date.parse(e.deletedAt)));
+  assert.ok(listed[0].deletedAt > listed[1].deletedAt, "newest first");
+});
+
+test("PG-6: restoring brings back the whole set at its old place, but not a sub-page deleted on its own before", async () => {
+  const { send, create, tree, trash, sleep } = await signedIn();
+  const top = await create("Top", null);
+  const root = await create("Set root", top);
+  const child = await create("Set child", root);
+  const earlier = await create("Earlier", root);
+  await send({ type: "page.delete", id: earlier });
+  await sleep();
+  await send({ type: "page.delete", id: root });
+  assert.deepEqual((await trash()).map((e) => e.id).sort(), [root, earlier].sort());
+
+  assert.equal((await send({ type: "page.restore", id: root })).status, 200);
+  const restored = await tree();
+  assert.deepEqual(
+    restored.map((p) => [p.id, p.parentId]).sort(),
+    [[top, null], [root, top], [child, root]].sort(),
+  );
+  assert.deepEqual((await trash()).map((e) => e.id), [earlier]);
+
+  // The earlier sub-page can be restored on its own, and then sits under its old parent.
+  assert.equal((await send({ type: "page.restore", id: earlier })).status, 200);
+  assert.ok((await tree()).some((p) => p.id === earlier && p.parentId === root));
+  assert.deepEqual(await trash(), []);
+});
+
+test("PG-6: restoring puts the set at the top level when its old parent is in the trash or permanently deleted", async () => {
+  const { send, create, tree, sleep, db, parentOf } = await signedIn();
+  // Old parent in the trash: a sub-page deleted first, then its parent on its own.
+  const parent = await create("Parent", null);
+  const child = await create("Child", parent);
+  await send({ type: "page.delete", id: child });
+  await sleep();
+  await send({ type: "page.delete", id: parent });
+  assert.equal((await send({ type: "page.restore", id: child })).status, 200);
+  assert.deepEqual((await tree()).map((p) => [p.id, p.parentId]), [[child, null]]);
+
+  // Old parent permanently deleted: the child was in the parent's own set, so
+  // simulate a parent that no longer exists by purging the parent while the child is trashed earlier.
+  const parent2 = await create("Parent 2", null);
+  const child2 = await create("Child 2", parent2);
+  await send({ type: "page.delete", id: child2 });
+  await sleep();
+  await send({ type: "page.delete", id: parent2 });
+  assert.equal((await send({ type: "page.purge", id: parent2 })).status, 200);
+  assert.equal(parentOf(child2), null);
+  assert.equal((await send({ type: "page.restore", id: child2 })).status, 200);
+  assert.ok((await tree()).some((p) => p.id === child2 && p.parentId === null));
+  assert.equal((db.prepare("select deleted_at from pages where id = ?").get(child2) as { deleted_at: string | null }).deleted_at, null);
+});
+
+test("PG-6: restore and permanent deletion are idempotent and refuse pages that are not in the trash", async () => {
+  const { send, create, tree, trash, exists } = await signedIn();
+  const page = await create("Page", null);
+  const missing = uuidv7();
+
+  // Not in the trash: restore does nothing, purge is refused.
+  assert.equal((await send({ type: "page.restore", id: page })).status, 200);
+  const refused = await send({ type: "page.purge", id: page });
+  assert.equal(refused.status, 400);
+  assert.equal(exists(page), true);
+  // Unknown page: restore is a 404, purge is a harmless replay.
+  assert.equal((await send({ type: "page.restore", id: missing })).status, 404);
+  assert.equal((await send({ type: "page.purge", id: missing })).status, 200);
+
+  await send({ type: "page.delete", id: page });
+  assert.equal((await send({ type: "page.restore", id: page })).status, 200);
+  assert.equal((await send({ type: "page.restore", id: page })).status, 200);
+  assert.deepEqual((await tree()).map((p) => p.id), [page]);
+
+  await send({ type: "page.delete", id: page });
+  assert.equal((await send({ type: "page.purge", id: page })).status, 200);
+  assert.equal((await send({ type: "page.purge", id: page })).status, 200);
+  assert.equal(exists(page), false);
+  assert.deepEqual(await trash(), []);
+});

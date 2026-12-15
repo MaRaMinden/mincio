@@ -5,6 +5,7 @@ import { PageView } from "./PageView.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { SignIn } from "./SignIn.tsx";
+import { Trash } from "./Trash.tsx";
 import { connectEvents, dismissError, reloadTree, useTree } from "./tree.ts";
 
 type State = { status: "loading" } | { status: "signed-out" } | { status: "signed-in"; me: Me };
@@ -78,6 +79,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         )}
         <Routes>
           <Route path="/p/:id" element={<PageView />} />
+          <Route path="/trash" element={<Trash />} />
           <Route path="/settings" element={<Settings />} />
           <Route
             path="*"
