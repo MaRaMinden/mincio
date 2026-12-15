@@ -1,7 +1,7 @@
 /* UI-2: the design tokens. This is the only file that may contain colour values
    (checked by test/ui-2.test.ts). Every other style uses these variables. */
 :root {
-  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --size-body: 15px;
   --size-small: 13px;
   --size-heading: 22px;
