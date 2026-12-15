@@ -22,7 +22,7 @@ try {
 }
 
 const auth = createAuth(db, config);
-const app = createApp(auth, config);
+const app = createApp(db, auth, config);
 
 // In production the built client is served from dist/client; in development Vite serves it.
 const clientDir = join(root, "dist", "client");

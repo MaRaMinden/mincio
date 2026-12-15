@@ -1,0 +1,91 @@
+// PG-1: the page tree in the browser. It loads from the server, shows queued
+// changes at once, and reloads when a change event says the tree changed.
+import { useSyncExternalStore } from "react";
+import type { Mutation, TreePage } from "../shared/pages.ts";
+import { api } from "./api.ts";
+import { pendingMutations } from "./mutations.ts";
+
+type Snapshot = { loaded: boolean; pages: TreePage[]; error: string | null };
+
+let serverPages: TreePage[] = [];
+let snapshot: Snapshot = { loaded: false, pages: [], error: null };
+const listeners = new Set<() => void>();
+
+function publish(next: Partial<Snapshot>) {
+  snapshot = { ...snapshot, ...next };
+  for (const listener of listeners) listener();
+}
+
+/** A mutation applied to a list of tree pages, as the server will apply it. */
+function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
+  switch (m.type) {
+    case "page.create":
+      return pages.some((p) => p.id === m.id) ? pages : [...pages, { id: m.id, parentId: m.parentId, kind: "page", title: m.title }];
+    case "page.rename":
+      return pages.map((p) => (p.id === m.id ? { ...p, title: m.title } : p));
+    case "page.move":
+      return pages.map((p) => (p.id === m.id ? { ...p, parentId: m.parentId } : p));
+    case "page.delete": {
+      const gone = new Set([m.id]);
+      // Children are listed after parents only by chance, so repeat until nothing changes.
+      for (let size = 0; size !== gone.size; ) {
+        size = gone.size;
+        for (const p of pages) if (p.parentId && gone.has(p.parentId)) gone.add(p.id);
+      }
+      return pages.filter((p) => !gone.has(p.id));
+    }
+  }
+}
+
+/** Server state plus the mutations that are still queued. */
+function recompute() {
+  publish({ pages: pendingMutations().reduce(applyLocal, serverPages) });
+}
+
+/** Called by the mutation queue when it accepts a mutation. */
+export function showMutation(m: Mutation) {
+  publish({ pages: applyLocal(snapshot.pages, m), error: null });
+}
+
+export function showError(message: string) {
+  publish({ error: message });
+}
+
+export function dismissError() {
+  publish({ error: null });
+}
+
+export async function reloadTree() {
+  const { pages } = await api<{ pages: TreePage[] }>("/api/pages");
+  serverPages = pages;
+  publish({ loaded: true });
+  recompute();
+}
+
+let source: EventSource | null = null;
+
+/** Change events: reload the tree whenever another browser (or this one) changes it. */
+export function connectEvents() {
+  if (source) return () => {};
+  source = new EventSource("/api/events");
+  // "ready" also arrives after a reconnect, when events may have been missed.
+  source.addEventListener("ready", () => void reloadTree().catch(() => {}));
+  source.addEventListener("change", (e) => {
+    const event = JSON.parse((e as MessageEvent).data) as { type: string };
+    if (event.type === "tree") void reloadTree().catch(() => {});
+  });
+  return () => {
+    source?.close();
+    source = null;
+  };
+}
+
+export function useTree(): Snapshot {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => snapshot,
+  );
+}

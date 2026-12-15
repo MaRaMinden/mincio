@@ -1,6 +1,11 @@
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { Mutation } from "../shared/pages.ts";
 import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
+import type { DB } from "./db.ts";
+import { createEvents, type ChangeEvent } from "./events.ts";
+import { applyMutation, listTree, MutationError } from "./pages.ts";
 
 type Env = {
   Variables: {
@@ -19,8 +24,9 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "same-origin",
 };
 
-export function createApp(auth: Auth, config: Config) {
+export function createApp(db: DB, auth: Auth, config: Config) {
   const app = new Hono<Env>();
+  const events = createEvents();
 
   app.use("*", async (c, next) => {
     await next();
@@ -44,6 +50,57 @@ export function createApp(auth: Auth, config: Config) {
   });
 
   app.get("/api/me", (c) => c.json(c.get("user")));
+
+  // PG-1: the page tree for the sidebar.
+  app.get("/api/pages", (c) => c.json({ pages: listTree(db) }));
+
+  // CO-4: the one endpoint for database changes; the client's mutation queue sends one mutation at a time.
+  app.post("/api/mutations", async (c) => {
+    const parsed = Mutation.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "This change is not valid." }, 400);
+    try {
+      if (applyMutation(db, parsed.data, c.get("user").id)) events.emit({ type: "tree" });
+    } catch (error) {
+      if (error instanceof MutationError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+    return c.json({ ok: true });
+  });
+
+  // Change events: one stream per open browser; each event names what to reload.
+  app.get("/api/events", (c) =>
+    streamSSE(c, async (stream) => {
+      const queue: ChangeEvent[] = [];
+      let wake: (() => void) | null = null;
+      const unsubscribe = events.subscribe((event) => {
+        queue.push(event);
+        wake?.();
+      });
+      stream.onAbort(() => {
+        unsubscribe();
+        wake?.();
+      });
+      await stream.writeSSE({ event: "ready", data: "{}" });
+      while (!stream.aborted) {
+        const event = queue.shift();
+        if (event) {
+          await stream.writeSSE({ event: "change", data: JSON.stringify(event) });
+          continue;
+        }
+        // Wait for the next event, or send a comment every 25 s so proxies keep the stream open.
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 25_000);
+          wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+        wake = null;
+        if (!queue.length && !stream.aborted) await stream.write(": ping\n\n");
+      }
+      unsubscribe();
+    }),
+  );
 
   return app;
 }
