@@ -6,7 +6,7 @@ test("AC-1: a user signs in with email and password and signs out again", async 
   await page.goto("/");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Welcome, E2E Tester" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Welcome, E2E Tester" })).toBeVisible();
@@ -22,7 +22,7 @@ test("AC-1: a wrong password shows an error and no workspace", async ({ page }) 
   await page.goto("/");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("definitely-not-the-password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("Email or password is wrong.");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });

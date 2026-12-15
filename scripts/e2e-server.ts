@@ -1,5 +1,6 @@
 // Starts a throwaway suction instance for the Playwright tests: a fresh data
-// folder, one test account, and the built client (run `npm run build` first).
+// folder, one test account, the built client (run `npm run build` first), and a
+// mock OIDC provider (scripts/oidc-mock.ts) so "Sign in with Authentik" works.
 // The account's credentials go to test-results/e2e-account.json for the tests.
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +10,12 @@ const root = join(import.meta.dirname, "..");
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "suction-e2e-"));
 process.env.PORT ??= "3100";
 process.env.PUBLIC_URL ??= `http://localhost:${process.env.PORT}`;
+
+// AC-2: a mock OIDC provider on the next port stands in for Authentik.
+const { startOidcMock, MOCK_CLIENT_ID, MOCK_CLIENT_SECRET } = await import("./oidc-mock.ts");
+process.env.OIDC_ISSUER = await startOidcMock(Number(process.env.PORT) + 1);
+process.env.OIDC_CLIENT_ID = MOCK_CLIENT_ID;
+process.env.OIDC_CLIENT_SECRET = MOCK_CLIENT_SECRET;
 
 const { loadConfig } = await import("../src/server/config.ts");
 const { openDatabase } = await import("../src/server/db.ts");
