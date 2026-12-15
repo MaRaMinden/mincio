@@ -11,7 +11,7 @@ async function openSettings(page: import("@playwright/test").Page) {
   await page.getByRole("link", { name: "Settings" }).click();
 }
 
-test("AI-2: a key is created in settings with a name, shown once, and revoked", async ({ page, baseURL }) => {
+test("AI-2: a key is created in settings with a name, shown once, and revoked", async ({ page, request, baseURL }) => {
   await signIn(page, "e2e-ai-account.json");
   await openSettings(page);
   await page.getByRole("textbox", { name: "Key name" }).fill("Claude Code on my laptop");
@@ -22,9 +22,9 @@ test("AI-2: a key is created in settings with a name, shown once, and revoked", 
   expect(key.length).toBeGreaterThan(20);
   await expect(shown.getByRole("button", { name: "Copy" })).toBeVisible();
 
-  // The key works against /mcp until it is revoked.
+  // The key works against /mcp until it is revoked. `request` has no cookies, so only the key counts.
   const call = () =>
-    page.request.post(`${baseURL}/mcp`, {
+    request.post(`${baseURL}/mcp`, {
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
       data: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
     });
@@ -32,7 +32,7 @@ test("AI-2: a key is created in settings with a name, shown once, and revoked", 
 
   // Reloading hides the key for good; the list shows the name only.
   await page.reload();
-  await openSettings(page);
+  await expect(page.getByRole("heading", { name: "API keys" })).toBeVisible();
   await expect(page.getByRole("region", { name: "New key" })).toHaveCount(0);
   const keys = page.getByRole("list", { name: "API keys" });
   await expect(keys.getByText("Claude Code on my laptop")).toBeVisible();
@@ -46,7 +46,7 @@ test("AI-2: a key is created in settings with a name, shown once, and revoked", 
 test("AI-2: signing in from an app's authorization request shows the consent page, and Allow returns to the app with a code", async ({ page, baseURL }) => {
   await page.route(`${REDIRECT}*`, (route) => route.fulfill({ body: "back in the app" }));
   const registration = await page.request.post(`${baseURL}/api/auth/oauth2/register`, {
-    data: { client_name: "Le Test Chat", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+    data: { client_name: "Le Test Chat", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", application_type: "native", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
   });
   const { client_id } = await registration.json();
   const verifier = randomBytes(32).toString("base64url");

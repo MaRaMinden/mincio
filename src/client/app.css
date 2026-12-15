@@ -73,6 +73,17 @@ button { font: inherit; }
 .settings-form .hint { font-size: var(--size-small); margin: 0; }
 .success { color: var(--text); font-size: var(--size-small); margin: 0; }
 
+/* AI-2: API keys, connected apps and the consent page. */
+.settings-form + .settings-form, .settings-form .settings-form { margin-top: var(--space-5); }
+.settings-form section.settings-form, section.settings-form { max-width: 480px; }
+.key-list { list-style: none; margin: 0; padding: 0; }
+.key-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.key-info { display: flex; flex-direction: column; min-width: 0; }
+.new-key { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--chip-border); border-radius: var(--radius-box); background: var(--accent-tint); }
+.new-key p { margin: 0; }
+.new-key input { font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
+.consent .row { display: flex; gap: var(--space-3); }
+
 /* Phone width: a top bar with a Pages button; the sidebar opens over the whole screen (UI-1). */
 .topbar, .sidebar-close { display: none; }
 /* Page body (CO-1): the collaborative editor and collaborators' named cursors. */

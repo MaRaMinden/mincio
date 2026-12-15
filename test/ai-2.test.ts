@@ -36,9 +36,9 @@ async function createKey(s: Running, name = "test key") {
 async function oauthToken(s: Running) {
   const registration = await authApi(s, "/oauth2/register", {
     cookie: null,
-    json: { client_name: "Test chat app", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+    json: { client_name: "Test chat app", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", application_type: "native", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
   });
-  assert.equal(registration.status, 200, await registration.clone().text());
+  assert.equal(registration.status, 201, await registration.clone().text());
   const { client_id } = (await registration.json()) as { client_id: string };
 
   const verifier = randomBytes(32).toString("base64url");
@@ -54,8 +54,9 @@ async function oauthToken(s: Running) {
     state: "xyz",
   });
   const toConsent = await authApi(s, `/oauth2/authorize?${authorize}`);
-  assert.equal(toConsent.status, 302, "authorize redirects");
-  const consentUrl = new URL(toConsent.headers.get("location")!, PUBLIC);
+  assert.equal(toConsent.status, 200, await toConsent.clone().text());
+  // A request that accepts JSON gets the redirect as {redirect: true, url}.
+  const consentUrl = new URL(((await toConsent.json()) as { url: string }).url, PUBLIC);
   assert.equal(consentUrl.pathname, "/oauth/consent", "a signed-in user is sent to the consent page");
 
   const consent = await authApi(s, "/oauth2/consent", { json: { accept: true, oauth_query: consentUrl.search.slice(1) } });

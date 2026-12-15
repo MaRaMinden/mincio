@@ -1,7 +1,8 @@
+import { requireMcpAuth } from "@better-auth/mcp";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { Mutation } from "../shared/pages.ts";
-import type { Auth } from "./auth.ts";
+import { API_KEY_PREFIX, type Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
@@ -9,6 +10,9 @@ import { createMcpEndpoint } from "./mcp.ts";
 import { applyMutation, listTrash, listTree, MutationError } from "./pages.ts";
 
 type User = { id: string; email: string; name: string };
+
+/** How a request proved who it is. Only a session may change data (AI-2); keys and tokens are read-only. */
+type Principal = { user: User; via: "session" | "api-key" | "oauth" };
 
 type Env = {
   Variables: {
@@ -32,10 +36,48 @@ export function createApp(db: DB, auth: Auth, config: Config) {
   const events = createEvents();
   const mcp = createMcpEndpoint();
 
-  /** AC-3: the one place credentials are checked, for /api and /mcp. AI-2 adds API keys and OAuth tokens here. */
-  async function authenticate(headers: Headers): Promise<User | null> {
+  const mcpResource = `${config.publicUrl}/mcp`;
+  const findUser = db.prepare('select id, email, name from "user" where id = ?');
+  const hasConsent = db.prepare('select 1 from "oauthConsent" where "userId" = ? and "clientId" = ?');
+
+  /**
+   * Verifies an OAuth access token for /mcp. Its response is a 401 or 403 with the RFC 9728
+   * WWW-Authenticate header, so AI apps can find the sign-in; the handler runs only for a valid token.
+   * A token stays valid until it expires, so the user's consent (settings, "Connected apps") is checked too.
+   */
+  const oauthGate = requireMcpAuth(
+    auth,
+    (_request, claims) => {
+      const known = typeof claims.sub === "string" && typeof claims.azp === "string" && hasConsent.get(claims.sub, claims.azp);
+      if (!known) return Response.json({ error: "This app's access was revoked" }, { status: 401 });
+      return Response.json({ sub: claims.sub });
+    },
+    { resource: mcpResource },
+  );
+
+  /** AC-3: the one place credentials are checked, for /api and /mcp. */
+  async function authenticate(request: Request): Promise<Principal | null> {
+    const { headers } = request;
     const session = await auth.api.getSession({ headers });
-    return session && { id: session.user.id, email: session.user.email, name: session.user.name };
+    if (session) return { user: { id: session.user.id, email: session.user.email, name: session.user.name }, via: "session" };
+
+    const bearer = headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+    if (!bearer) return null;
+    let userId: string | null = null;
+    let via: Principal["via"];
+    if (bearer.startsWith(API_KEY_PREFIX)) {
+      // AI-2: a personal API key. A revoked key no longer exists, so it fails on the next request.
+      via = "api-key";
+      const result = await auth.api.verifyApiKey({ body: { key: bearer } }).catch(() => null);
+      userId = result?.valid && result.key ? result.key.referenceId : null;
+    } else {
+      // AI-2: an OAuth access token issued to an AI app the user approved.
+      via = "oauth";
+      const response = await oauthGate(request);
+      userId = response.ok ? (((await response.json()) as { sub: string }).sub) : null;
+    }
+    const user = userId ? (findUser.get(userId) as User | undefined) : undefined;
+    return user ? { user, via } : null;
   }
 
   app.use("*", async (c, next) => {
@@ -48,21 +90,30 @@ export function createApp(db: DB, auth: Auth, config: Config) {
   // Sign-in, sign-out and OIDC callbacks are handled by Better Auth.
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
+  // AI-2: OAuth discovery for AI apps (RFC 8414 and RFC 9728), answered by Better Auth.
+  app.on(["GET", "HEAD"], "/.well-known/*", (c) => auth.handler(c.req.raw));
+
   // Tells the sign-in page whether to show the Authentik button.
   app.get("/api/config", (c) => c.json({ oidc: config.oidc !== null }));
 
-  // AC-3: everything else under /api needs a valid session.
+  // AC-3: everything else under /api needs a valid session. API keys and OAuth tokens
+  // are for /mcp only (AI-2), so no AI credential can reach a route that changes data.
   app.use("/api/*", async (c, next) => {
-    const user = await authenticate(c.req.raw.headers);
-    if (!user) return c.json({ error: "Not signed in" }, 401);
-    c.set("user", user);
+    const principal = await authenticate(c.req.raw);
+    if (principal?.via !== "session") return c.json({ error: "Not signed in" }, 401);
+    c.set("user", principal.user);
     await next();
   });
 
   // AI-1: MCP over Streamable HTTP, read-only tools (AI-3).
   app.all("/mcp", async (c) => {
-    if (!(await authenticate(c.req.raw.headers))) return c.json({ error: "Not signed in" }, 401);
-    return mcp.fetch(c.req.raw);
+    if (await authenticate(c.req.raw)) return mcp.fetch(c.req.raw);
+    // Not signed in: the answer names where to sign in (WWW-Authenticate), or says the token is bad.
+    const challenge = await oauthGate(c.req.raw);
+    // Same body as everywhere else (AC-3: no data), with the challenge's status and headers.
+    const headers = new Headers(challenge.ok ? undefined : challenge.headers);
+    headers.set("content-type", "application/json");
+    return new Response(JSON.stringify({ error: "Not signed in" }), { status: challenge.ok ? 401 : challenge.status, headers });
   });
 
   app.get("/api/me", (c) => c.json(c.get("user")));

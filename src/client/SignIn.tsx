@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api.ts";
+import { oauthQuery } from "./oauth.ts";
 
 // AC-1 and AC-2: email and password, plus "Sign in with Authentik" when the server has OIDC set up.
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -18,8 +19,13 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api("/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email, password }) });
-      onSignedIn();
+      // AI-2: when an AI app sent the user here, Better Auth answers with the page to continue on (consent).
+      const result = await api<{ redirect?: boolean; url?: string }>("/api/auth/sign-in/email", {
+        method: "POST",
+        body: JSON.stringify({ email, password, oauth_query: oauthQuery() }),
+      });
+      if (result?.redirect && result.url) window.location.href = result.url;
+      else onSignedIn();
     } catch {
       setError("Email or password is wrong.");
     } finally {
