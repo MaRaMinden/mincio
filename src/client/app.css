@@ -85,6 +85,8 @@ button { font: inherit; }
 .page-title { width: 100%; font: inherit; font-size: var(--size-title-page); font-weight: 700; line-height: 1.2; border: none; padding: 0; margin: 0 0 var(--space-5); color: var(--text); background: none; }
 .page-title:focus { outline: none; }
 .page-title::placeholder { color: var(--text-muted); }
+/* AI-6: "Edited by AI (…)" right under the title. */
+.ai-marker { font-size: var(--size-small); margin: calc(-1 * var(--space-4)) 0 var(--space-4); }
 .menu-anchor { position: relative; }
 .menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 10; min-width: 180px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box); box-shadow: var(--shadow-menu); padding: var(--space-1); display: flex; flex-direction: column; }
 .menu button, .picker button { text-align: left; background: none; border: none; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); cursor: pointer; color: var(--text); width: 100%; }
@@ -102,6 +104,9 @@ button { font: inherit; }
 .settings-form { max-width: 360px; display: flex; flex-direction: column; gap: var(--space-4); }
 .settings-form h2 { font-size: var(--size-heading); margin: 0; }
 .settings-form .hint { font-size: var(--size-small); margin: 0; }
+/* AI-6: "Allow writing" and "Also allow changes". */
+.checkbox { display: flex; align-items: flex-start; gap: var(--space-2); }
+.checkbox input { margin: var(--space-1) 0 0; }
 .success { color: var(--text); font-size: var(--size-small); margin: 0; }
 
 /* PG-4: the @-link list, the link look and the trash notice. */

@@ -7,6 +7,12 @@ import { IMAGE_URL } from "../shared/files.ts";
 import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
+import { databaseChanged, type ChangeEvent } from "./events.ts";
+
+/** AI-6: the Hocuspocus context of an AI's body write: the key or app name for the AI marker. */
+export type AiContext = { ai: string };
+
+type Events = { emit(event: ChangeEvent): void };
 
 /** The WebSocket path page bodies sync through. */
 export const COLLAB_PATH = "/api/collab";
@@ -61,7 +67,9 @@ function unauthorized(socket: Duplex, status: 401 | 403, message: string) {
  * Each page body is a Yjs document named by the page id, saved to pages.doc about 2 s after
  * the last change, together with its plain text.
  */
-export function createCollab(db: DB, auth: Auth, config: Config) {
+export function createCollab(db: DB, auth: Auth, config: Config, events?: Events) {
+  const clearMark = db.prepare("update pages set ai_edited_by = null where id = ? and ai_edited_by is not null");
+  const kindOf = db.prepare("select kind, parent_id from pages where id = ?");
   const hocuspocus = new Hocuspocus({
     quiet: true,
     debounce: 2000,
@@ -70,6 +78,14 @@ export function createCollab(db: DB, auth: Auth, config: Config) {
       const row = db.prepare("select doc from pages where id = ?").get(documentName) as { doc: Buffer | null } | undefined;
       if (!row) throw new Error(`Page ${documentName} does not exist.`);
       if (row.doc) Y.applyUpdate(document, row.doc);
+    },
+    // AI-6: a body change that does not come from an AI (a person in an editor) ends the AI marker.
+    async onChange({ documentName, context }) {
+      if (typeof (context as Partial<AiContext> | undefined)?.ai === "string") return;
+      if (clearMark.run(documentName).changes === 0) return;
+      const page = kindOf.get(documentName) as { kind: string; parent_id: string | null } | undefined;
+      if (!page || !events) return;
+      for (const event of page.kind === "row" && page.parent_id ? databaseChanged(page.parent_id) : [{ type: "tree" } as ChangeEvent]) events.emit(event);
     },
     async onStoreDocument({ documentName, document }) {
       db.prepare("update pages set doc = ?, plain_text = ?, updated_at = ? where id = ?").run(

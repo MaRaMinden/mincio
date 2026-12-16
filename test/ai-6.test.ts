@@ -41,8 +41,13 @@ async function writer() {
   return { s, mcp, done };
 }
 
-const tree = async (s: Running) => ((await (await s.get("/api/pages")).json()) as { pages: (TreePage & { aiEditedBy?: string | null })[] }).pages;
-const row = async (s: Running, id: string) => (await (await s.get(`/api/rows/${id}`)).json()) as RowResponse & { aiEditedBy?: string | null };
+// The marker is left out of a response when there is none; these read that as null.
+const tree = async (s: Running) =>
+  ((await (await s.get("/api/pages")).json()) as { pages: TreePage[] }).pages.map((p) => ({ ...p, aiEditedBy: p.aiEditedBy ?? null }));
+const row = async (s: Running, id: string) => {
+  const r = (await (await s.get(`/api/rows/${id}`)).json()) as RowResponse;
+  return { ...r, aiEditedBy: r.aiEditedBy ?? null };
+};
 
 /** A CRM-like database seeded by the user in the app: Companies (Status, Revenue, Website, Contacts) and People. */
 async function seedDatabase(s: Running) {

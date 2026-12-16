@@ -103,6 +103,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
       )}
       <article className={isDatabase ? "page page-database" : "page"}>
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
+        <AiMarker name={page.aiEditedBy} />
         {isDatabase ? (
           <DatabaseTable databaseId={page.id} />
         ) : (
@@ -113,6 +114,12 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
       </article>
     </>
   );
+}
+
+/** AI-6: says that an AI changed this page last, until a person changes its title, body or cells. */
+export function AiMarker({ name }: { name: string | null | undefined }) {
+  if (!name) return null;
+  return <p className="ai-marker muted">Edited by AI ({name})</p>;
 }
 
 /** PG-1: renaming a page. Each change goes through the mutation queue; the sidebar follows as you type. */

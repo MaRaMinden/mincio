@@ -45,7 +45,8 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
     case "view.delete":
       return pages;
     case "page.rename":
-      return pages.map((p) => (p.id === m.id ? { ...p, title: m.title } : p));
+      // AI-6: a person's rename ends the AI marker.
+      return pages.map((p) => (p.id === m.id ? { ...p, title: m.title, aiEditedBy: null } : p));
     case "page.move":
       return pages.map((p) => (p.id === m.id ? { ...p, parentId: m.parentId } : p));
     case "page.delete": {

@@ -95,6 +95,8 @@ test("AI-6: the consent page of an app that asks for write shows an unticked Als
   const code = new URL(page.url()).searchParams.get("code")!;
 
   const token = await page.request.post(`${baseURL}/api/auth/oauth2/token`, {
+    // Better Auth refuses a form POST without an Origin header, as a browser would send it.
+    headers: { origin: baseURL! },
     form: { grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id, code_verifier: verifier, resource: `${baseURL}/mcp` },
   });
   expect(token.status()).toBe(200);

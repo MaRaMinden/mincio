@@ -7,6 +7,8 @@ export type TreePage = {
   parentId: string | null;
   kind: "page" | "database";
   title: string;
+  /** AI-6: the key or app whose change came last, while no person has changed the title or body since; left out when none. */
+  aiEditedBy?: string | null;
 };
 
 /** PG-6: one entry of the trash: the root of a deleted set (a page and what was deleted with it). */

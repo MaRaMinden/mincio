@@ -12,6 +12,12 @@ import type { DB } from "./db.ts";
 export const OIDC_PROVIDER_ID = "authentik";
 /** AI-2: every personal API key starts with this, so keys are easy to tell from OAuth tokens. */
 export const API_KEY_PREFIX = "mincio_";
+/** AI-6: the OAuth scope that lets an AI app change the workspace; the user may refuse it on the consent page. */
+export const WRITE_SCOPE = "write";
+/** AI-6: the API key permission that lets a key change the workspace. */
+export const WRITE_PERMISSION = { workspace: ["read", "write"] };
+const READ_PERMISSION = { workspace: ["read"] };
+
 /** AI-2, SEC-3: OAuth access tokens for AI apps live 15 minutes; apps refresh them. */
 export const ACCESS_TOKEN_SECONDS = 15 * 60;
 
@@ -70,8 +76,19 @@ export function createAuth(db: DB, config: Config) {
         : []),
       // AI-2: personal API keys. Hashed in the database (the default); the per-key rate limit is off
       // (it would cut off a script after a few calls); keys never become browser sessions.
-      apiKey({ defaultPrefix: API_KEY_PREFIX, rateLimit: { enabled: false }, enableSessionForAPIKeys: false }),
-      // AI-2: OAuth for chat apps. The consent page approves read access; tools only read anyway.
+      // AI-6: "Allow writing" sends metadata {write: true} with the create request; it decides the key's
+      // permissions once. Permissions can only be set by the server, so a key's access never changes later.
+      apiKey({
+        defaultPrefix: API_KEY_PREFIX,
+        rateLimit: { enabled: false },
+        enableSessionForAPIKeys: false,
+        enableMetadata: true,
+        permissions: {
+          defaultPermissions: (_referenceId, ctx) =>
+            (ctx?.body as { metadata?: { write?: unknown } } | undefined)?.metadata?.write === true ? WRITE_PERMISSION : READ_PERMISSION,
+        },
+      }),
+      // AI-2: OAuth for chat apps. AI-6: the `write` scope adds the write tools, if the user allows it on the consent page.
       jwt({ disableSettingJwtHeader: true }),
       mcp({
         loginPage: "/sign-in",
@@ -80,6 +97,7 @@ export function createAuth(db: DB, config: Config) {
         accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
+        scopes: ["openid", "profile", "email", "offline_access", WRITE_SCOPE],
       }),
       cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     ],
