@@ -1,5 +1,6 @@
 // A minimal OpenID Connect provider standing in for Authentik in the e2e tests (AC-2).
-// Its sign-in page asks for an email and a name and signs in as whoever you type.
+// Its sign-in page asks for an email and a name and signs in as whoever you type; an
+// "Email verified" checkbox (ticked by default) sets the email_verified claim.
 // ID tokens are signed with RS256 by a key made at startup; no dependency needed.
 // Test use only: it checks nothing beyond what the tests need.
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
@@ -8,7 +9,7 @@ import { createServer, type IncomingMessage } from "node:http";
 export const MOCK_CLIENT_ID = "mincio-e2e";
 export const MOCK_CLIENT_SECRET = "mincio-e2e-secret";
 
-type Person = { email: string; name: string };
+type Person = { email: string; name: string; verified: boolean };
 type Grant = Person & { nonce?: string };
 
 export async function startOidcMock(port: number): Promise<string> {
@@ -31,7 +32,7 @@ export async function startOidcMock(port: number): Promise<string> {
         aud: MOCK_CLIENT_ID,
         sub: sub(grant.email),
         email: grant.email,
-        email_verified: true,
+        email_verified: grant.verified,
         name: grant.name,
         nonce: grant.nonce,
         iat: now,
@@ -82,13 +83,19 @@ export async function startOidcMock(port: number): Promise<string> {
         `<!doctype html><title>Mock Authentik</title><form method="post" action="/authorize">${hidden}` +
           `<label>Email <input name="email" type="email" required></label>` +
           `<label>Name <input name="name" required></label>` +
+          `<label><input name="verified" type="checkbox" checked> Email verified</label>` +
           `<button type="submit">Continue</button></form>`,
       );
     }
     if (url.pathname === "/authorize" && req.method === "POST") {
       const form = await readBody(req);
       const code = randomUUID();
-      codes.set(code, { email: form.get("email") ?? "", name: form.get("name") ?? "", nonce: form.get("nonce") || undefined });
+      codes.set(code, {
+        email: form.get("email") ?? "",
+        name: form.get("name") ?? "",
+        verified: form.has("verified"),
+        nonce: form.get("nonce") || undefined,
+      });
       const back = new URL(form.get("redirect_uri") ?? "");
       back.searchParams.set("code", code);
       back.searchParams.set("state", form.get("state") ?? "");
@@ -107,7 +114,7 @@ export async function startOidcMock(port: number): Promise<string> {
     if (url.pathname === "/userinfo") {
       const person = accessTokens.get((req.headers.authorization ?? "").replace(/^Bearer /, ""));
       if (!person) return json({ error: "invalid_token" }, 401);
-      return json({ sub: sub(person.email), email: person.email, email_verified: true, name: person.name });
+      return json({ sub: sub(person.email), email: person.email, email_verified: person.verified, name: person.name });
     }
 
     res.writeHead(404);

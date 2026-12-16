@@ -3,13 +3,14 @@ import { account } from "./helpers.ts";
 
 // These run against the mock OIDC provider that scripts/e2e-server.ts starts in place of Authentik.
 
-async function signInWithAuthentik(page: Page, email: string, name: string) {
+async function signInWithAuthentik(page: Page, email: string, name: string, { verified = true } = {}) {
   await page.goto("/");
   await page.getByRole("button", { name: "Sign in with Authentik" }).click();
   // The mock provider's sign-in page.
   await expect(page).toHaveTitle("Mock Authentik");
-  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Name").fill(name);
+  await page.getByLabel("Email verified").setChecked(verified);
   await page.getByRole("button", { name: "Continue" }).click();
 }
 
@@ -49,4 +50,13 @@ test("AC-2: a sign-in with Authentik for an existing email links to that account
   await signInWithAuthentik(page, email, "Someone Else");
   await expect(page.getByRole("heading", { name: "Welcome, E2E Tester" })).toBeVisible();
   expect((await me(page)).id).toBe(existing.id);
+});
+
+test("AC-2: a sign-in with Authentik for an existing email that Authentik has not verified does not link", async ({ page }) => {
+  const { email } = account();
+  // Someone who set a teammate's email in Authentik without verifying it.
+  await signInWithAuthentik(page, email, "Impostor", { verified: false });
+  await expect(page.getByRole("alert")).toContainText("not verified");
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  expect((await page.request.get("/api/me")).status()).toBe(401);
 });
