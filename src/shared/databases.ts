@@ -61,6 +61,8 @@ export type RowResponse = {
   properties: Property[];
   cells: Record<string, CellValue>;
   links: Record<string, LinkedRow[]>;
+  /** AI-6: the key or app that changed the row last, while no person has changed it since; left out when none. */
+  aiEditedBy?: string;
 };
 
 /** DB-2: what typing `input` into a cell of `type` means: the value to store (null for empty), or why it is refused. */

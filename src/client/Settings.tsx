@@ -66,7 +66,17 @@ export function Settings() {
   );
 }
 
-type KeyRow = { id: string; name: string | null; start: string | null; createdAt: string; lastRequest: string | null };
+type KeyRow = {
+  id: string;
+  name: string | null;
+  start: string | null;
+  createdAt: string;
+  lastRequest: string | null;
+  permissions: Record<string, string[]> | null;
+};
+
+/** AI-6: whether a key may write, as the server decided when the key was made. */
+const canWrite = (key: KeyRow) => key.permissions?.workspace?.includes("write") ?? false;
 
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleDateString() : "never");
 
@@ -74,6 +84,7 @@ const formatDate = (value: string | null) => (value ? new Date(value).toLocaleDa
 function ApiKeys() {
   const [keys, setKeys] = useState<KeyRow[]>([]);
   const [name, setName] = useState("");
+  const [write, setWrite] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -88,10 +99,13 @@ function ApiKeys() {
     event.preventDefault();
     setError("");
     try {
-      const result = await api<{ key: string }>("/api/auth/api-key/create", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
+      // AI-6: "Allow writing" decides the key's permissions once, on the server.
+      const body = write ? { name: name.trim(), metadata: { write: true } } : { name: name.trim() };
+      const result = await api<{ key: string }>("/api/auth/api-key/create", { method: "POST", body: JSON.stringify(body) });
       setCreated(result.key);
       setCopied(false);
       setName("");
+      setWrite(false);
       await load();
     } catch {
       setError("The key could not be created. Names have 1 to 32 characters.");
@@ -119,13 +133,17 @@ function ApiKeys() {
       <h2 id="api-keys-heading">API keys</h2>
       <p className="muted hint">
         For Claude Code, local models and scripts: send the key as <code>Authorization: Bearer &lt;key&gt;</code> to{" "}
-        <code>{window.location.origin}/mcp</code>. A key can only read.
+        <code>{window.location.origin}/mcp</code>. A key can only read, unless you allow writing when you create it:
+        then the AI can also create and change pages and rows and move them to the trash. Its changes show “Edited by AI”.
       </p>
       <form className="settings-form" onSubmit={create}>
         <div className="field">
           <label htmlFor="key-name">Key name</label>
           <input id="key-name" required maxLength={32} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} /> Allow writing
+        </label>
         <button className="btn btn-primary" type="submit">Create key</button>
       </form>
       {created && (
@@ -141,7 +159,9 @@ function ApiKeys() {
           <li key={key.id}>
             <span className="key-info">
               <span>{key.name || "Unnamed key"}</span>
-              <span className="muted hint">{key.start}… · created {formatDate(key.createdAt)} · last used {formatDate(key.lastRequest)}</span>
+              <span className="muted hint">
+                {key.start}… · {canWrite(key) ? "can write" : "read only"} · created {formatDate(key.createdAt)} · last used {formatDate(key.lastRequest)}
+              </span>
             </span>
             <button className="btn" type="button" onClick={() => revoke(key.id)}>Revoke</button>
           </li>
@@ -151,11 +171,11 @@ function ApiKeys() {
   );
 }
 
-type Consent = { id: string; clientId: string };
+type Consent = { id: string; clientId: string; scopes: string[] | string };
 
 // AI-2: the AI apps the user approved through OAuth; revoking ends their access on the next request.
 function ConnectedApps() {
-  const [apps, setApps] = useState<{ id: string; name: string }[]>([]);
+  const [apps, setApps] = useState<{ id: string; name: string; write: boolean }[]>([]);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -165,7 +185,8 @@ function ConnectedApps() {
         const client = await api<{ client_name?: string; name?: string }>(
           `/api/auth/oauth2/public-client?client_id=${encodeURIComponent(consent.clientId)}`,
         ).catch(() => null);
-        return { id: consent.id, name: client?.client_name ?? client?.name ?? "An AI app" };
+        const scopes = Array.isArray(consent.scopes) ? consent.scopes : String(consent.scopes ?? "").split(" ");
+        return { id: consent.id, name: client?.client_name ?? client?.name ?? "An AI app", write: scopes.includes("write") };
       }),
     );
     setApps(named);
@@ -185,12 +206,15 @@ function ConnectedApps() {
   return (
     <section className="settings-form" aria-labelledby="apps-heading">
       <h2 id="apps-heading">Connected apps</h2>
-      <p className="muted hint">AI apps you approved with “Allow”. They can read what you can see.</p>
+      <p className="muted hint">AI apps you approved with “Allow”. They can read what you can see; those you also allowed changes can write.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="key-list" aria-label="Connected apps">
         {apps.map((app) => (
           <li key={app.id}>
-            <span className="key-info">{app.name}</span>
+            <span className="key-info">
+              <span>{app.name}</span>
+              <span className="muted hint">{app.write ? "can write" : "read only"}</span>
+            </span>
             <button className="btn" type="button" onClick={() => revoke(app.id)}>Revoke</button>
           </li>
         ))}

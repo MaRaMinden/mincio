@@ -15,6 +15,10 @@ export function OAuthConsent() {
   const [appName, setAppName] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // AI-6: an app that asks for the write scope gets it only if the user ticks the box; it starts unticked.
+  const requested = (search.get("scope") ?? "").split(" ").filter(Boolean);
+  const asksWrite = requested.includes("write");
+  const [allowWrite, setAllowWrite] = useState(false);
 
   useEffect(() => {
     if (!clientId) return;
@@ -30,7 +34,12 @@ export function OAuthConsent() {
     try {
       const { url } = await api<{ url: string }>("/api/auth/oauth2/consent", {
         method: "POST",
-        body: JSON.stringify({ accept, oauth_query: query }),
+        body: JSON.stringify({
+          accept,
+          oauth_query: query,
+          // Only narrows what the app asked for: without the tick, everything but write.
+          ...(asksWrite && !allowWrite ? { scope: requested.filter((s) => s !== "write").join(" ") } : {}),
+        }),
       });
       window.location.href = url;
     } catch {
@@ -56,8 +65,15 @@ export function OAuthConsent() {
       </p>
       <p>
         wants <strong>read access</strong> to everything you can see in mincio: it can search and read pages and
-        databases. It cannot change anything.
+        databases.{" "}
+        {asksWrite ? "It also asks to make changes." : "It cannot change anything."}
       </p>
+      {asksWrite && (
+        <label className="checkbox">
+          <input type="checkbox" checked={allowWrite} onChange={(e) => setAllowWrite(e.target.checked)} /> Also allow changes: create and
+          change pages and rows, and move them to the trash. Its changes show “Edited by AI”.
+        </label>
+      )}
       <p className="consent-warning">Only allow this if you just started it from your AI app.</p>
       <p className="muted hint">You can end this access any time under Settings, Connected apps.</p>
       {error && <p className="error" role="alert">{error}</p>}

@@ -9,7 +9,7 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 - **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page and a trash.
 - **Databases** with text, number, select and relation properties, two-sided relations between databases, filters, sorting, saved views and a page for every row.
 - **Search** with Ctrl/Cmd+K over titles and page text.
-- **Read-only AI access.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. AI never writes into the workspace.
+- **AI access, read-only by default.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. A key or app you explicitly allow to write can also create and change pages and rows and move them to the trash; what it changed shows "Edited by AI" until a person edits it.
 
 **Scope:** built for one team of up to 10 under [SPEC.md](SPEC.md); features outside it are declined; forks welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -19,7 +19,7 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 
 ## FAQ
 
-- **Why read-only access for AI?** In my experience, AI used for knowledge management creates unhandleable amounts of slop. If AI content enters the knowledgebase, it should at least be hand-copied to make sure there was some form of human review.
+- **Why is AI access read-only by default?** In my experience, AI used for knowledge management creates unhandleable amounts of slop. So an AI can only write if you allow it for that one key or app, every AI change is marked "Edited by AI" until a person has touched it, and an AI can move things to the trash but never delete them.
 - **Why call it mincio?** It's an anagrammatic portmanteau of minimalist, collaboration and AI. Also, mincio is a [river in northern italy](https://en.wikipedia.org/wiki/Mincio), and Jeff Bozo should lick eggs.
 - **Why does it not have feature X?** I'm trying to be radically parsimonious with this and only build something with a proven benefit for our own team. Feel free to fork / contribute!
 
@@ -77,10 +77,10 @@ A first OIDC sign-in creates an account, or links one with the same email, but o
 
 ## Connect an AI app
 
-The MCP endpoint is `<PUBLIC_URL>/mcp`, with the read-only tools `search`, `read_page` and `query_database`. The AI sees what its user sees.
+The MCP endpoint is `<PUBLIC_URL>/mcp`, with the tools `search`, `read_page` and `query_database`. The AI sees what its user sees. A key or app allowed to write also gets `create_page`, `create_row`, `edit_page`, `update_row`, `rename_page`, `move_page` and `trash_page` (SPEC.md, AI-6).
 
-- **Chat apps with remote MCP** (Claude, Le Chat, …): add `<PUBLIC_URL>/mcp` as a connector, sign in and approve. Revoke under Settings.
-- **Claude Code, scripts, local models**: create an API key under Settings and send `Authorization: Bearer <key>`:
+- **Chat apps with remote MCP** (Claude, Le Chat, …): add `<PUBLIC_URL>/mcp` as a connector, sign in and approve; tick "Also allow changes" only if the app should write. Revoke under Settings.
+- **Claude Code, scripts, local models**: create an API key under Settings (tick "Allow writing" for write access) and send `Authorization: Bearer <key>`:
   `claude mcp add --transport http mincio <PUBLIC_URL>/mcp --header "Authorization: Bearer <key>"`
 - **Plain HTTP**: `GET <PUBLIC_URL>/api/pages/<id>.md` with the same header returns a page as Markdown.
 

@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Mutation } from "../src/shared/pages.ts";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/server/app.ts";
 import { createAuth } from "../src/server/auth.ts";
+import { createCollab } from "../src/server/collab.ts";
+import { createEvents } from "../src/server/events.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { openDatabase } from "../src/server/db.ts";
 import { migrate } from "../src/server/migrate.ts";
@@ -44,8 +47,11 @@ export function setup(options: { clientDir?: string; from?: string } = {}) {
   openDbs.push(db);
   migrate(db, join(ROOT, "migrations"));
   const auth = createAuth(db, config);
-  const app = createApp(db, auth, config, options.clientDir);
-  return { dataDir, config, db, auth, app };
+  // The app and the page bodies share one Hocuspocus and one change-event hub, as in main.ts (AI-6).
+  const events = createEvents();
+  const collab = createCollab(db, auth, config, events);
+  const app = createApp(db, auth, config, options.clientDir, { events, collab });
+  return { dataDir, config, db, auth, app, events, collab };
 }
 
 /** Signs in through the HTTP API and returns the raw response. */
@@ -129,15 +135,18 @@ export async function authApi(s: Running, path: string, init: { method?: string;
   return fetch(`${s.origin}/api/auth${path}`, { method: init.method ?? (body ? "POST" : "GET"), headers, body, redirect: "manual" });
 }
 
-/** AI-2: creates an API key in settings, as the user. */
-export async function createKey(s: Running, name = "test key") {
-  const response = await authApi(s, "/api-key/create", { json: { name } });
+/** AI-2: creates an API key in settings, as the user; AI-6: `write` ticks "Allow writing". */
+export async function createKey(s: Running, name = "test key", { write = false } = {}) {
+  const response = await authApi(s, "/api-key/create", { json: write ? { name, metadata: { write: true } } : { name } });
   assert.equal(response.status, 200, await response.clone().text());
   return (await response.json()) as { id: string; key: string };
 }
 
-/** AI-2: the whole OAuth flow of a chat app: register, sign in (already done), consent, code, token. */
-export async function oauthToken(s: Running) {
+/**
+ * AI-2: the whole OAuth flow of a chat app: register, sign in (already done), consent, code, token.
+ * AI-6: `scope` is what the app asks for; `accept` the scopes the user allows on the consent page (all when left out).
+ */
+export async function oauthToken(s: Running, { scope = "openid offline_access", accept }: { scope?: string; accept?: string } = {}) {
   const registration = await authApi(s, "/oauth2/register", {
     cookie: null,
     json: { client_name: "Test chat app", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", application_type: "native", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
@@ -151,7 +160,7 @@ export async function oauthToken(s: Running) {
     client_id,
     redirect_uri: REDIRECT,
     response_type: "code",
-    scope: "openid offline_access",
+    scope,
     resource: `${PUBLIC}/mcp`,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -163,7 +172,7 @@ export async function oauthToken(s: Running) {
   const consentUrl = new URL(((await toConsent.json()) as { url: string }).url, PUBLIC);
   assert.equal(consentUrl.pathname, "/oauth/consent", "a signed-in user is sent to the consent page");
 
-  const consent = await authApi(s, "/oauth2/consent", { json: { accept: true, oauth_query: consentUrl.search.slice(1) } });
+  const consent = await authApi(s, "/oauth2/consent", { json: { accept: true, oauth_query: consentUrl.search.slice(1), ...(accept === undefined ? {} : { scope: accept }) } });
   assert.equal(consent.status, 200, await consent.clone().text());
   const { url } = (await consent.json()) as { url: string };
   const code = new URL(url).searchParams.get("code");
@@ -178,3 +187,29 @@ export async function oauthToken(s: Running) {
   return { accessToken: body.access_token, refreshToken: body.refresh_token, clientId: client_id };
 }
 
+
+/** The scopes inside an OAuth access token (a JWT). */
+export function tokenScopes(accessToken: string): string[] {
+  const payload = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString()) as { scope?: string };
+  return (payload.scope ?? "").split(" ").filter(Boolean);
+}
+
+/** AI-1, AI-6: an MCP client on the running server, signed in with a bearer credential or the session cookie. */
+export async function mcpClient(s: Running, credential: { bearer: string } | { cookie: string }) {
+  const headers: Record<string, string> = "bearer" in credential ? { authorization: `Bearer ${credential.bearer}` } : { cookie: credential.cookie };
+  const client = new Client({ name: "mincio-test", version: "0" });
+  await client.connect(new StreamableHTTPClientTransport(s.url, { requestInit: { headers } }));
+  return {
+    tools: async () => (await client.listTools()).tools.map((t) => t.name).sort(),
+    /** Calls a tool; a protocol error (such as an unknown tool) counts as an error too. */
+    call: async (name: string, args: Record<string, unknown> = {}) => {
+      try {
+        const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { type: string; text?: string }[] };
+        return { isError: result.isError === true, text: result.content.map((c) => c.text ?? "").join("") };
+      } catch (error) {
+        return { isError: true, text: (error as Error).message };
+      }
+    },
+    close: () => client.close(),
+  };
+}

@@ -23,7 +23,7 @@ const mcpPost = (s: Running, headers: Record<string, string>) =>
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
   });
 
-test("AI-2: with an API key, the tool list contains only search, read_page and query_database", async () => {
+test("AI-2: with a read-only API key, the tool list contains only search, read_page and query_database", async () => {
   const s = await running();
   try {
     const { key } = await createKey(s);
@@ -33,7 +33,7 @@ test("AI-2: with an API key, the tool list contains only search, read_page and q
   }
 });
 
-test("AI-2: with an OAuth token, the tool list contains only search, read_page and query_database", async () => {
+test("AI-2: with an OAuth token without write access, the tool list contains only search, read_page and query_database", async () => {
   const s = await running();
   try {
     const { accessToken } = await oauthToken(s);
@@ -85,12 +85,14 @@ test("AI-2: an app whose authorization was revoked gets status 401 on its next r
   }
 });
 
-test("AI-2: an API key or OAuth token cannot use /api routes, so it cannot change anything", async () => {
+test("AI-2: an API key or OAuth token, even one allowed to write (AI-6), cannot use /api routes that change data", async () => {
   const s = await running();
   try {
     const { key } = await createKey(s);
+    const { key: writeKey } = await createKey(s, "writer", { write: true });
     const { accessToken } = await oauthToken(s);
-    for (const bearer of [key, accessToken]) {
+    const { accessToken: writeToken } = await oauthToken(s, { scope: "openid offline_access write" });
+    for (const bearer of [key, writeKey, accessToken, writeToken]) {
       const headers = { authorization: `Bearer ${bearer}`, "content-type": "application/json" };
       assert.equal((await fetch(`${s.origin}/api/pages`, { headers })).status, 401);
       const mutation = await fetch(`${s.origin}/api/mutations`, { method: "POST", headers, body: "{}" });

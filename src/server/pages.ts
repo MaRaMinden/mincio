@@ -22,12 +22,15 @@ const TREE: ChangeEvent = { type: "tree" };
 
 /** PG-1: every page and database that is not in the trash. Rows are not in the tree. */
 export function listTree(db: DB): TreePage[] {
-  return db
+  const pages = db
     .prepare(
-      `select id, parent_id as parentId, kind, title from pages
+      `select id, parent_id as parentId, kind, title, ai_edited_by as aiEditedBy from pages
        where deleted_at is null and kind != 'row' order by created_at`,
     )
     .all() as TreePage[];
+  // AI-6: the marker is sent only where there is one, so the tree stays as small as before.
+  for (const page of pages) if (page.aiEditedBy === null) delete page.aiEditedBy;
+  return pages;
 }
 
 function find(db: DB, id: string): PageRow | undefined {
@@ -176,15 +179,16 @@ export function listRows(
 export function getRow(db: DB, id: string): RowResponse | null {
   const row = db
     .prepare(
-      `select r.id, r.title, d.id as databaseId, d.title as databaseTitle, d.parent_id as databaseParentId
+      `select r.id, r.title, r.ai_edited_by as aiEditedBy, d.id as databaseId, d.title as databaseTitle, d.parent_id as databaseParentId
        from pages r join pages d on d.id = r.parent_id
        where r.id = ? and r.kind = 'row' and r.deleted_at is null and d.deleted_at is null`,
     )
-    .get(id) as { id: string; title: string; databaseId: string; databaseTitle: string; databaseParentId: string | null } | undefined;
+    .get(id) as { id: string; title: string; aiEditedBy: string | null; databaseId: string; databaseTitle: string; databaseParentId: string | null } | undefined;
   if (!row) return null;
   return {
     id: row.id,
     title: row.title,
+    ...(row.aiEditedBy === null ? {} : { aiEditedBy: row.aiEditedBy }),
     database: { id: row.databaseId, title: row.databaseTitle, parentId: row.databaseParentId },
     properties: listProperties(db, row.databaseId),
     cells: loadCells(db, row.databaseId, [row.id]).get(row.id) ?? {},
@@ -270,11 +274,44 @@ function changeEvents(db: DB, ids: string[]): ChangeEvent[] {
   return [...(tree ? [TREE] : []), ...databaseChanged(...databases, ...relatedDatabases(db, ids))];
 }
 
+/** AI-6: the page whose title or cells a mutation changes (a create counts), or null for anything else. */
+function contentTarget(m: Mutation): string | null {
+  switch (m.type) {
+    case "page.create":
+    case "database.create":
+    case "row.create":
+    case "page.rename":
+      return m.id;
+    case "cell.set":
+    case "relation.link":
+    case "relation.unlink":
+      return m.rowId;
+    default:
+      return null;
+  }
+}
+
+/** AI-6: records who changed a page's content last: an AI's key or app name, or null for a person. True if it changed. */
+export function setAiMark(db: DB, id: string, aiName: string | null): boolean {
+  return db.prepare("update pages set ai_edited_by = ? where id = ? and ai_edited_by is not ?").run(aiName, id, aiName).changes > 0;
+}
+
 /**
  * CO-4: applies one mutation. Every mutation is idempotent, so applying it a
  * second time changes nothing. Returns the change events to send (none when nothing changed).
+ * AI-6: `aiName` is the key or app when an AI made the change (null for a person); a change of
+ * a page's title or cells sets the page's AI marker to it.
  */
-export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[] {
+export function applyMutation(db: DB, m: Mutation, userId: string, aiName: string | null = null): ChangeEvent[] {
+  return db.transaction((): ChangeEvent[] => {
+    const events = applyOne(db, m, userId);
+    const target = contentTarget(m);
+    if (target && events.length > 0) setAiMark(db, target, aiName);
+    return events;
+  })();
+}
+
+function applyOne(db: DB, m: Mutation, userId: string): ChangeEvent[] {
   const none: ChangeEvent[] = [];
   const now = new Date().toISOString();
   return db.transaction((): ChangeEvent[] => {

@@ -4,7 +4,7 @@ This file is now the only source of truth. Change it through pull requests.
 
 ## Summary
 
-mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small server, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
+mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI writes into the workspace only through a key or app its user explicitly allowed to write (AI-6), and its changes stay marked. It runs as one container with one SQLite file on a small server, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
 
 **Why build instead of adopt:** Outline and Docmost have no databases, so CRM-style use is impossible. AFFiNE and AppFlowy have databases but are too heavy, and AppFlowy was buggy and slow in testing.
 
@@ -28,7 +28,7 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 | Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
 | Search | One search box (Ctrl/Cmd+K) over titles and page text | Search inside database cells, favourites, recent pages |
 | Ops | One Docker image, health endpoint, in-app backups and a snapshot before each migration (DS-1) | Point-in-time restore, metrics, scaling beyond one server |
-| AI access | Built-in read-only MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP | AI writing into the workspace, built-in AI chat, semantic (embedding) search |
+| AI access | Built-in MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP; after v1, writing for keys and apps the user allows (AI-6) | AI writing without the user's permission per key or app, AI deleting permanently, built-in AI chat, semantic (embedding) search |
 
 ## Functional requirements
 
@@ -177,11 +177,11 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 
 **AI-1 · MCP endpoint** (M1). mincio serves MCP over Streamable HTTP at `/mcp`, using the official TypeScript SDK. It supports the current protocol revision (2026-07-28) and the previous one (2025-11-25). Support for 2025-11-25 is dropped once every AI app the team uses speaks 2026-07-28.
 
-- mcp: an SDK client on each revision lists exactly the three tools below.
+- mcp: an SDK client on each revision lists exactly the three tools below (with a read-only credential; AI-6 adds write tools).
 
-**AI-2 · AI sign-in** (M1). AI access is read-only: no tool can create, change or delete anything, so the workspace holds only content written by people. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access on a consent page. Anyone may register an app under any name, so the consent page also shows the host the access is sent to (the host of the app's `client_id` URL for apps identified by a metadata document, otherwise the host of its redirect address), warns to allow only a connection the user just started from their AI app, and marks self-registered apps as unverified. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
+**AI-2 · AI sign-in** (M1). AI access is read-only by default: with a key or app the user has not allowed to write (AI-6), no tool can create, change or delete anything. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access (and, if the app asks, write access, AI-6) on a consent page. Anyone may register an app under any name, so the consent page also shows the host the access is sent to (the host of the app's `client_id` URL for apps identified by a metadata document, otherwise the host of its redirect address), warns to allow only a connection the user just started from their AI app, and marks self-registered apps as unverified. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
 
-- mcp: the tool list contains only `search`, `read_page` and `query_database`, for both OAuth tokens and API keys.
+- mcp: the tool list contains only `search`, `read_page` and `query_database`, for both OAuth tokens and API keys without write access.
 - mcp: a revoked key gets status 401.
 - e2e: the consent page shows the host the access is sent to, the warning, and “unverified” for a self-registered app.
 - unit: the host shown is the `client_id` URL's host for an app identified by a metadata document, and the redirect address's host otherwise.
@@ -207,6 +207,29 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 - unit: the response is identical to the complete `read_page` output for the same page.
 
+**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the seven tools below as well as the three of AI-3. Read-only ones, and a browser session at `/mcp`, see only the three of AI-3, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| `create_page` | `title` (up to 500 characters); `parent_id` (optional: a page; without it, the top level); `markdown` (optional body, up to 100,000 characters) | `Created [Title](/p/<id>).` |
+| `create_row` | `database_id`; `title`; `cells` (optional: property name → value); `markdown` (optional body) | `Created [Title](/p/<id>) in [Database](/p/<id>).` |
+| `edit_page` | `id` (a page or row); `markdown`; `mode`: `append` (default) or `replace` | `Updated [Title](/p/<id>).` |
+| `update_row` | `id` (a row); `cells`: property name → value; properties left out stay as they are | `Updated [Title](/p/<id>).` |
+| `rename_page` | `id` (a page, database or row); `title` | `Renamed to [Title](/p/<id>).` |
+| `move_page` | `id` (a page or database); `parent_id` (a page, or `null` for the top level) | `Moved [Title](/p/<id>) under [Parent](/p/<id>).` or `… to the top level.` |
+| `trash_page` | `id` | `Moved [Title](/p/<id>) to the trash; it can be restored there.` |
+
+Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
+
+- mcp: an API key with write access and an OAuth token with the `write` scope list the three tools of AI-3 and the seven above; a read-only key, a token without `write` and a session list only the three, and calling a write tool with them fails with an error.
+- mcp: `create_page` with a parent and Markdown that uses every PG-2 element creates the page, and `read_page` returns that Markdown as its body; `edit_page` with `append` adds to the end, and with `replace` swaps the body.
+- mcp: `create_row` and `update_row` set text, number, select (creating a new option) and relation cells by property name; `update_row` leaves properties it does not name unchanged; an unknown property, a bad number and a row of another database return their one-sentence errors.
+- mcp: `rename_page`, `move_page` and `trash_page` change the title, the place and the trash state; moving a page under itself is refused; the trashed page comes back with Restore, and no tool deletes permanently.
+- unit: an AI write records the credential's user as `created_by`, sends the same change events as the same change made in the app, and sets the AI marker; a person's rename, cell edit or body edit clears it.
+- e2e: text added with `edit_page` shows within 1 s in a browser that has the page open, together with "Edited by AI (<key name>)".
+- e2e: a key created in settings with "Allow writing" is listed as "can write"; the consent page of an app that asks for `write` shows an unticked "Also allow changes" box, and Allow without ticking it gives a token without `write`.
+- manual: on a local instance, connect Claude Code with a write key, let it create a page and a row; both show the AI marker, and the page can be trashed and restored.
+
 ## Non-functional requirements
 
 The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people working at the same time: mincio is built for small, fast-moving teams.
@@ -229,7 +252,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 
 - unit: every HTML response carries the policy header.
 
-**SEC-3 · AI credentials** (M1). API keys are stored hashed. OAuth access tokens expire after a short time and are refreshed. Both can be revoked in the user's settings (AI-2). Page content returned to an AI is data, and the tools only read, and only what the key's owner can see in the app.
+**SEC-3 · AI credentials** (M1). API keys are stored hashed. OAuth access tokens expire after a short time and are refreshed. Both can be revoked in the user's settings (AI-2). Page content returned to an AI is data. The tools only read, and only what the key's owner can see in the app, unless the user allowed that key or app to write (AI-6); even then an AI can only reach the workspace through the MCP tools, never through the app's own API, and cannot delete permanently.
 
 - unit: the API key table holds no plain-text key.
 
@@ -355,7 +378,7 @@ Node.js process (one Docker container)
    - Hono HTTP API: REST, images, sign-in (Better Auth)
    - Hocuspocus: Yjs page documents, named cursors
    - Change events: one SSE stream per browser
-   - MCP server: 3 read-only tools
+   - MCP server: 3 read tools, plus 7 write tools for keys and apps allowed to write
    |                                    \
    v                                     -> Authentik (optional OIDC sign-in)
 SQLite database file: pages, properties, cell values, relations, views,
@@ -377,7 +400,7 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 
 | Table | Holds | Columns |
 | --- | --- | --- |
-| `pages` | Pages, databases and rows | `id`, `parent_id`, `kind` (page, database, row), `title`, `doc` (Yjs state), `plain_text`, `deleted_at`, `created_by`, `created_at`, `updated_at` |
+| `pages` | Pages, databases and rows | `id`, `parent_id`, `kind` (page, database, row), `title`, `doc` (Yjs state), `plain_text`, `deleted_at`, `created_by`, `created_at`, `updated_at`, `ai_edited_by` (AI-6) |
 | `properties` | A database's columns | `id`, `database_id`, `name`, `type` (text, number, select, relation), `position`, `options` (JSON: the select options, or for a relation the other database and the paired property) |
 | `cell_values` | One value per row and property | `row_id`, `property_id`, `text_value`, `number_value`; select values are stored as text |
 | `relations` | Links between rows; each link is stored once and read from both sides | `row_id`, `property_id`, `target_row_id` |
@@ -458,7 +481,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | Licence | AGPL-3.0 |
 | Code hosting | GitHub |
 | Name and domain | mincio; the subdomain is decided later |
-| AI access | MCP server built into mincio, read-only, usable with any MCP client and any model; AI never writes into the workspace; no built-in AI chat |
+| AI access | MCP server built into mincio, usable with any MCP client and any model; read-only by default; writing only for a key or app the user allowed to write, with an "Edited by AI" marker and trash but no permanent deletion (AI-6, decided after v1); no built-in AI chat |
 | AI authentication | OAuth sign-in for chat apps (Claude apps, Le Chat); personal API keys for Claude Code, local models and scripts |
 | AI search | Keyword search (FTS5) in v1; semantic search with embeddings later, if keyword search proves too weak |
 | Spec location | This doc until M0 starts; then SPEC.md in the repository is the only source, changed through pull requests |

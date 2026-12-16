@@ -8,12 +8,13 @@ import { IMAGE_LIMIT_MESSAGE, imageType, MAX_IMAGE_BYTES } from "../shared/files
 import { Mutation } from "../shared/pages.ts";
 import { FiltersSchema, SortSchema, type Filter, type Sort } from "../shared/databases.ts";
 import { listViews } from "./views.ts";
-import { API_KEY_PREFIX, type Auth } from "./auth.ts";
+import { API_KEY_PREFIX, WRITE_SCOPE, type Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 import { readFile, storeFile } from "./files.ts";
+import { createCollab } from "./collab.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
-import { createMcpEndpoint } from "./mcp.ts";
+import { mcpFetch } from "./mcp.ts";
 import { VERSION } from "./version.ts";
 import { pageMarkdown, ReadError, searchBox } from "./read.ts";
 import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
@@ -22,8 +23,12 @@ const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 
 type User = { id: string; email: string; name: string };
 
-/** How a request proved who it is. Only a session may change data (AI-2); keys and tokens are read-only. */
-type Principal = { user: User; via: "session" | "api-key" | "oauth" };
+/**
+ * How a request proved who it is. Only a session may use the /api routes that change data. AI-6: an API key
+ * or OAuth token may change data only through the MCP write tools, and only if `write` (the user allowed it
+ * for that key or app); `name` is the key's or app's name for the AI marker.
+ */
+type Principal = { user: User; via: "session" | "api-key" | "oauth"; write: boolean; name: string | null };
 
 type Env = {
   Variables: {
@@ -53,19 +58,23 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "same-origin",
 };
 
+/** The change events and page bodies the app shares with the WebSocket server (main.ts). */
+type Services = { events: ReturnType<typeof createEvents>; collab: ReturnType<typeof createCollab> };
+
 /**
  * `clientDir` is the built client (dist/client): when it exists it is served at the end of the route
  * list, with index.html for every unknown GET so the React router can handle the path. The headers
  * middleware above wraps these responses too, so every HTML response carries the policy (SEC-2).
  */
-export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string) {
+export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string, services?: Services) {
   const app = new Hono<Env>();
-  const events = createEvents();
-  const mcp = createMcpEndpoint(db);
+  const events = services?.events ?? createEvents();
+  const collab = services?.collab ?? createCollab(db, auth, config, events);
 
   const mcpResource = `${config.publicUrl}/mcp`;
   const findUser = db.prepare('select id, email, name from "user" where id = ?');
   const hasConsent = db.prepare('select 1 from "oauthConsent" where "userId" = ? and "clientId" = ?');
+  const clientName = db.prepare('select name from "oauthClient" where "clientId" = ?').pluck();
 
   /**
    * Verifies an OAuth access token for /mcp. Its response is a 401 or 403 with the RFC 9728
@@ -77,7 +86,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     (_request, claims) => {
       const known = typeof claims.sub === "string" && typeof claims.azp === "string" && hasConsent.get(claims.sub, claims.azp);
       if (!known) return Response.json({ error: "This app's access was revoked" }, { status: 401 });
-      return Response.json({ sub: claims.sub });
+      return Response.json({ sub: claims.sub, azp: claims.azp, scope: typeof claims.scope === "string" ? claims.scope : "" });
     },
     { resource: mcpResource },
   );
@@ -86,25 +95,39 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   async function authenticate(request: Request): Promise<Principal | null> {
     const { headers } = request;
     const session = await auth.api.getSession({ headers });
-    if (session) return { user: { id: session.user.id, email: session.user.email, name: session.user.name }, via: "session" };
+    // A browser session at /mcp only reads (AI-6): writes need a key or app the user allowed to write.
+    if (session) return { user: { id: session.user.id, email: session.user.email, name: session.user.name }, via: "session", write: false, name: null };
 
     const bearer = headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
     if (!bearer) return null;
     let userId: string | null = null;
     let via: Principal["via"];
+    let write = false;
+    let name: string | null = null;
     if (bearer.startsWith(API_KEY_PREFIX)) {
       // AI-2: a personal API key. A revoked key no longer exists, so it fails on the next request.
       via = "api-key";
       const result = await auth.api.verifyApiKey({ body: { key: bearer } }).catch(() => null);
-      userId = result?.valid && result.key ? result.key.referenceId : null;
+      if (result?.valid && result.key) {
+        userId = result.key.referenceId;
+        // AI-6: set once when the key was made ("Allow writing"); only the server can set permissions.
+        write = (result.key.permissions as Record<string, string[]> | null)?.workspace?.includes("write") ?? false;
+        name = result.key.name || "API key";
+      }
     } else {
       // AI-2: an OAuth access token issued to an AI app the user approved.
       via = "oauth";
       const response = await oauthGate(request);
-      userId = response.ok ? (((await response.json()) as { sub: string }).sub) : null;
+      if (response.ok) {
+        const claims = (await response.json()) as { sub: string; azp: string; scope: string };
+        userId = claims.sub;
+        // AI-6: the token has the write scope only if the user ticked "Also allow changes".
+        write = claims.scope.split(" ").includes(WRITE_SCOPE);
+        name = (clientName.get(claims.azp) as string | null | undefined) || "AI app";
+      }
     }
     const user = userId ? (findUser.get(userId) as User | undefined) : undefined;
-    return user ? { user, via } : null;
+    return user ? { user, via, write, name } : null;
   }
 
   app.use("*", async (c, next) => {
@@ -134,9 +157,16 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     await next();
   });
 
-  // AI-1: MCP over Streamable HTTP, read-only tools (AI-3).
+  // AI-1: MCP over Streamable HTTP: the read tools (AI-3), and the write tools for a key or app allowed to write (AI-6).
   app.all("/mcp", async (c) => {
-    if (await authenticate(c.req.raw)) return mcp.fetch(c.req.raw);
+    const principal = await authenticate(c.req.raw);
+    if (principal) {
+      const writer =
+        principal.write && principal.name
+          ? { db, hocuspocus: collab.hocuspocus, emit: events.emit, userId: principal.user.id, aiName: principal.name }
+          : null;
+      return mcpFetch(db, c.req.raw, writer);
+    }
     // Not signed in: the answer names where to sign in (WWW-Authenticate), or says the token is bad.
     const challenge = await oauthGate(c.req.raw);
     // Same body as everywhere else (AC-3: no data), with the challenge's status and headers.

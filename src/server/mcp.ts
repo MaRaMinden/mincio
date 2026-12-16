@@ -1,8 +1,10 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { DB } from "./db.ts";
+import { MutationError } from "./pages.ts";
 import { VERSION } from "./version.ts";
 import { pageMarkdown, queryDatabaseMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
+import { createPage, createRow, editPage, movePage, renamePage, trashPage, updateRow, type Writer } from "./write.ts";
 
 /**
  * AI-1: protocol revisions served at /mcp, newest first. Remove 2025-11-25 once
@@ -20,7 +22,7 @@ const ID = "id must be the page id from a /p/<id> link; use search to find one."
 const OFFSET = "offset must be a whole number of 0 or more; leave it out to start at the beginning.";
 const MAX_CHARS = "max_chars must be a whole number from 100 to 32000; leave it out for 8000.";
 
-// Input schemas from AI-3's tool contract (SPEC.md). Every tool only reads (AI-2).
+// Input schemas from AI-3's tool contract (SPEC.md). These tools only read; the write tools (AI-6) are below.
 const searchInput = z.object({
   query: z.string({ error: QUERY }).min(1, { error: QUERY }).max(200, { error: QUERY }),
   limit: z.number({ error: LIMIT }).int({ error: LIMIT }).min(1, { error: LIMIT }).max(50, { error: LIMIT }).default(10),
@@ -65,6 +67,44 @@ const queryDatabaseCheck = z.object({
   filters: z.array(z.unknown(), { error: FILTERS }).max(20, { error: FILTERS }).default([]),
 });
 
+// AI-6: the write tools' inputs (SPEC.md). Ids are page ids from /p/<id> links.
+const TITLE = "title must be text of at most 500 characters.";
+const MARKDOWN = "markdown must be text of 1 to 100000 characters; split a longer body over several edit_page calls with append.";
+const PAGE_ID = "id must be the page id from a /p/<id> link; use search to find one.";
+const PARENT_ID = "parent_id must be the id of a page from a /p/<id> link, or null for the top level.";
+const CELLS = "cells must be an object of property name to value, such as {\"Status\": \"Lead\", \"Revenue\": 1200}.";
+const MODE = "mode must be append or replace.";
+const title = z.string({ error: TITLE }).max(500, { error: TITLE });
+const markdown = z.string({ error: MARKDOWN }).min(1, { error: MARKDOWN }).max(100_000, { error: MARKDOWN });
+const pageId = z.string({ error: PAGE_ID }).min(1, { error: PAGE_ID });
+const cells = z.record(z.string(), z.unknown(), { error: CELLS }).describe(
+  "Property name -> value. Text: a string; number: a number; select: an option name (a new name creates the option); relation: a list of row ids of the linked database. null empties a cell. Name sets the title.",
+);
+
+const createPageInput = z.object({
+  title,
+  parent_id: z.string({ error: PARENT_ID }).nullable().optional().describe("The parent page; leave it out for the top level."),
+  markdown: markdown.optional().describe("The body as Markdown."),
+});
+const createRowInput = z.object({
+  database_id: z.string({ error: QUERY_DATABASE_ID }).describe("The database's id, from a /p/<id> link."),
+  title,
+  cells: cells.optional(),
+  markdown: markdown.optional().describe("The row's body as Markdown."),
+});
+const editPageInput = z.object({
+  id: pageId.describe("A page or row."),
+  markdown,
+  mode: z.enum(["append", "replace"], { error: MODE }).default("append").describe("append adds to the end of the body; replace swaps the whole body."),
+});
+const updateRowInput = z.object({ id: pageId.describe("A database row."), cells: cells.describe("Only the named properties change.") });
+const renamePageInput = z.object({ id: pageId.describe("A page, database or row."), title });
+const movePageInput = z.object({
+  id: pageId.describe("A page or database."),
+  parent_id: z.string({ error: PARENT_ID }).nullable().describe("A page, or null for the top level."),
+});
+const trashPageInput = z.object({ id: pageId });
+
 /**
  * The schema as AI apps see it in the tool list, but without the SDK's own validation, whose
  * messages are not one plain sentence. Each tool validates its input itself (see `tool`).
@@ -77,14 +117,14 @@ function advertised(schema: z.ZodType): StandardSchemaWithJSON<unknown, unknown>
 const toolError = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
 
 /** A tool handler: validates the input, runs `run`, and turns every failure into one sentence. */
-function tool<S extends z.ZodType>(name: string, schema: S, run: (input: z.infer<S>) => string) {
-  return (args: unknown) => {
+function tool<S extends z.ZodType>(name: string, schema: S, run: (input: z.infer<S>) => string | Promise<string>) {
+  return async (args: unknown) => {
     const parsed = schema.safeParse(args ?? {});
     if (!parsed.success) return toolError(parsed.error.issues[0]?.message ?? `The input of ${name} is not valid.`);
     try {
-      return { content: [{ type: "text" as const, text: run(parsed.data) }] };
+      return { content: [{ type: "text" as const, text: await run(parsed.data) }] };
     } catch (error) {
-      if (error instanceof ReadError) return toolError(error.message);
+      if (error instanceof ReadError || error instanceof MutationError) return toolError(error.message);
       // Never a stack trace to the AI app (AI-3); the server log has it.
       console.error(error);
       return toolError(`${name} failed because of an error on the server; try again later or tell the person who runs mincio.`);
@@ -92,7 +132,7 @@ function tool<S extends z.ZodType>(name: string, schema: S, run: (input: z.infer
   };
 }
 
-function createServer(db: DB) {
+function createServer(db: DB, writer: Writer | null) {
   const server = new McpServer(
     { name: "mincio", version: VERSION },
     { supportedProtocolVersions: PROTOCOL_VERSIONS },
@@ -132,10 +172,62 @@ function createServer(db: DB) {
       queryDatabaseMarkdown(db, { databaseId: database_id, filters, sort, limit, offset }),
     ),
   );
+  if (writer) registerWriteTools(server, writer);
   return server;
 }
 
-/** The MCP endpoint: one fresh, stateless server per request, for both protocol revisions. */
-export function createMcpEndpoint(db: DB) {
-  return createMcpHandler(() => createServer(db), { legacy: "stateless" });
+/** AI-6: the seven write tools, only for an API key or app the user allowed to write. */
+function registerWriteTools(server: McpServer, w: Writer) {
+  const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+  const register = <S extends z.ZodType>(name: string, description: string, schema: S, run: (input: z.infer<S>) => string | Promise<string>, annotations = write) =>
+    server.registerTool(name, { description, inputSchema: advertised(schema), annotations }, tool(name, schema, run));
+  register(
+    "create_page",
+    "Create a page, at the top level or under a page, with an optional Markdown body (headings, lists, tasks, code, links). Returns its link.",
+    createPageInput,
+    (input) => createPage(w, input),
+  );
+  register(
+    "create_row",
+    "Add a row to a database: its title, cells by property name, and an optional Markdown body. Use read_page on the database to see its properties.",
+    createRowInput,
+    (input) => createRow(w, input),
+  );
+  register(
+    "edit_page",
+    "Change the body of a page or row with Markdown: append adds to the end (the default), replace swaps the whole body. People editing the page see the change at once.",
+    editPageInput,
+    (input) => editPage(w, input),
+    { ...write, destructiveHint: true },
+  );
+  register(
+    "update_row",
+    "Set cells of a database row by property name; properties not named stay as they are. Relation cells take the full list of linked row ids.",
+    updateRowInput,
+    (input) => updateRow(w, input),
+    { ...write, idempotentHint: true },
+  );
+  register("rename_page", "Change the title of a page, database or row.", renamePageInput, (input) => renamePage(w, input), { ...write, idempotentHint: true });
+  register(
+    "move_page",
+    "Move a page or database under another page, or to the top level with parent_id null. Rows stay in their database.",
+    movePageInput,
+    (input) => movePage(w, input),
+    { ...write, idempotentHint: true },
+  );
+  register(
+    "trash_page",
+    "Move a page, database or row to the trash, with its sub-pages or rows. People can restore it there; nothing is deleted for good.",
+    trashPageInput,
+    (input) => trashPage(w, input),
+    { ...write, destructiveHint: true, idempotentHint: true },
+  );
+}
+
+/**
+ * The MCP endpoint: one fresh, stateless server per request, for both protocol revisions.
+ * AI-6: `writer` is set when the request's credential may write; then the server also has the write tools.
+ */
+export function mcpFetch(db: DB, request: Request, writer: Writer | null): Promise<Response> {
+  return createMcpHandler(() => createServer(db, writer), { legacy: "stateless" }).fetch(request);
 }
