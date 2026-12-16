@@ -68,7 +68,10 @@ Also `user reset-password <email>` and `user remove <email>`.
 
 In the provider, create a confidential OAuth2/OpenID client with scopes `openid email profile` and redirect URI `<PUBLIC_URL>/api/auth/callback/authentik`. Put `OIDC_ISSUER` (e.g. `https://auth.example.org/application/o/mincio`), `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` into `.env` and restart.
 
-A first OIDC sign-in creates an account, or links one with the same email. Everyone the provider lets into the application can sign in, so restrict access there.
+A first OIDC sign-in creates an account, or links one with the same email, but only if the provider reports that email as verified (`email_verified`); an unverified email is refused. Two settings in Authentik keep this safe:
+
+- **Bind the mincio application to a group** (Applications → mincio → Policy / Group / User Bindings). Everyone Authentik lets into the application gets full access to the workspace, so only the team's group may be bound.
+- **Turn off self-service email changes** (Authentik: System → Settings, "Allow users to change email"; or remove the email field from the user settings flow). Otherwise a user could set a teammate's address and be linked to that teammate's mincio account.
 
 ## Connect an AI app
 
