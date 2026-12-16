@@ -16,9 +16,10 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 
 Each issue's tests are written from its SPEC.md checks before the code:
 
+0. Before the first test run in a checkout, run `npm install` if `package-lock.json` changed since the last install (a missing package stops the e2e server with `ERR_MODULE_NOT_FOUND`), and `npm run build`: the e2e server serves the built client in `dist/client`, so an old build makes even unchanged specs fail.
 1. The plan lists the test titles (one or more per check, each starting with the ID) and, for e2e tests, the roles and labels the UI will use.
 2. The first commit holds only these tests. Run only the new tests once (`npx playwright test e2e/<id>.spec.ts -g "<ID>"`, `node --test --test-name-pattern "<ID>" test/<id>.test.ts`) and make sure they fail for the right reason (the feature is missing), not because of a typo or setup error.
-3. Then implement until the local checks pass: `npm run typecheck`, `npm test`, and the e2e specs of the IDs the change touches, desktop only (`npx playwright test e2e/<id> --project=desktop`; add the phone project only when the change touches phone layout). The full e2e suite, both projects, runs in CI. Run all of it locally (`npm run check`) only when the change touches shared test helpers or moves UI that many specs rely on.
+3. Then implement until the local checks pass: `npm run typecheck`, `npm test`, and the e2e specs of the IDs the change touches, desktop only (`npm run build && npx playwright test e2e/<id> --project=desktop`: rebuild after every client change, or the specs test the old client; add the phone project only when the change touches phone layout). The full e2e suite, both projects, runs in CI. Run all of it locally (`npm run check`) only when the change touches shared test helpers or moves UI that many specs rely on.
 4. Start runs longer than about a minute in the background and wait for the completion notice; don't poll them with `sleep`.
 5. Never change a test just to make it pass. If a test was wrong, fix it and say why in the PR description.
 6. Before pushing, the owner tests the change by hand (see "Local check before pushing").
@@ -52,7 +53,7 @@ Changes that cannot be seen in the app (tests only, scripts, docs) skip this che
 | `npm run typecheck` | `tsc` in strict mode, no output files |
 | `npm run build` | build the client into `dist/client` |
 | `npm test` | unit and mcp tests (`node:test`, `test/**/*.test.ts`); mcp tests start the server on a free port and connect an SDK client; needs a build for NF-1 |
-| `npm run test:e2e` | Playwright tests in `e2e/` against a throwaway server (`scripts/e2e-server.ts`); locally `PW_CHROME=/path/to/chrome` uses an installed Chrome. Each checkout gets its own port (from its path; `E2E_PORT` overrides), so worktrees can run e2e at the same time |
+| `npm run test:e2e` | Playwright tests in `e2e/` against a throwaway server (`scripts/e2e-server.ts`) that serves the built client, so run `npm run build` first; locally `PW_CHROME=/path/to/chrome` uses an installed Chrome. Each checkout gets its own port (from its path; `E2E_PORT` overrides), so worktrees can run e2e at the same time |
 | `npm run requirements` | lists every requirement ID and whether a test names it; `-- --strict M1` fails if an automated ID up to M1 has none |
 | `npm run check` | everything CI runs |
 
