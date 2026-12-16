@@ -2,7 +2,10 @@
 // its editor, "+ Filter" adds one, × removes it. The filters are a plain list of `Filter` (src/shared/databases.ts)
 // kept by the table, so DB-6 can put the same list in the URL; this file only edits it.
 import { useEffect, useRef, useState } from "react";
-import { opsFor, type Filter, type FilterOp, type Property } from "../shared/databases.ts";
+import { opsFor, type Filter, type FilterOp, type Property, type RowsResponse } from "../shared/databases.ts";
+import { displayTitle } from "../shared/pages.ts";
+import { api } from "./api.ts";
+import { useRows } from "./databases.ts";
 import { Menu } from "./Menu.tsx";
 
 const OP_LABELS: Record<FilterOp, string> = {
@@ -16,13 +19,37 @@ const OP_LABELS: Record<FilterOp, string> = {
   is_not_empty: "is not empty",
 };
 
-/** The operators the editor offers. "Contains row" needs a row picker, which comes with the relation column (DB-3). */
 function editorOps(property: Property): FilterOp[] {
-  return opsFor(property.type).filter((op) => op !== "relation_contains");
+  return opsFor(property.type);
+}
+
+/** The titles of the rows that relation filters name (a filter holds only the row's ID), by row ID. */
+function useRowTitles(properties: Property[], filters: Filter[]): Record<string, string> {
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const targets = new Set<string>();
+  for (const f of filters) {
+    const target = f.op === "relation_contains" ? properties.find((p) => p.id === f.property)?.relation?.targetDatabaseId : undefined;
+    if (target) targets.add(target);
+  }
+  const key = [...targets].sort().join(",");
+  // Rows added or renamed meanwhile show up the next time the filters change; the chip is a label, not a live view.
+  useEffect(() => {
+    let current = true;
+    for (const target of key === "" ? [] : key.split(",")) {
+      void api<RowsResponse>(`/api/databases/${target}/rows`).then(
+        (data) => current && setTitles((old) => ({ ...old, ...Object.fromEntries(data.rows.map((r) => [r.id, displayTitle(r.title)])) })),
+        () => undefined,
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return titles;
 }
 
 /** "Status is any of: Lead, Contacted": the text of a chip. */
-export function filterLabel(property: Property, filter: Filter): string {
+export function filterLabel(property: Property, filter: Filter, rowTitles: Record<string, string> = {}): string {
   const op = OP_LABELS[filter.op];
   switch (filter.op) {
     case "contains": return `${property.name} ${op} “${filter.value}”`;
@@ -30,20 +57,21 @@ export function filterLabel(property: Property, filter: Filter): string {
     case "lt":
     case "gt": return `${property.name} ${op} ${filter.value}`;
     case "any_of": return `${property.name} ${op}: ${filter.value.join(", ")}`;
-    case "relation_contains": return `${property.name} ${op}`;
+    case "relation_contains": return `${property.name} contains ${rowTitles[filter.value] ?? "a row"}`;
     default: return `${property.name} ${op}`;
   }
 }
 
 /** What the editor holds while a filter is being typed; only a complete draft becomes a `Filter`. */
-type Draft = { op: FilterOp; text: string; selected: string[] };
+type Draft = { op: FilterOp; text: string; selected: string[]; row: string };
 
 function draftOf(property: Property, filter?: Filter): Draft {
-  if (!filter) return { op: editorOps(property)[0]!, text: "", selected: [] };
+  if (!filter) return { op: editorOps(property)[0]!, text: "", selected: [], row: "" };
   return {
     op: filter.op,
     text: filter.op === "contains" || filter.op === "equals" || filter.op === "lt" || filter.op === "gt" ? String(filter.value) : "",
     selected: filter.op === "any_of" ? filter.value : [],
+    row: filter.op === "relation_contains" ? filter.value : "",
   };
 }
 
@@ -55,10 +83,26 @@ function filterOf(property: Property, d: Draft): Filter | null {
     case "lt":
     case "gt": return d.text.trim() === "" || !Number.isFinite(Number(d.text)) ? null : { ...base, op: d.op, value: Number(d.text) };
     case "any_of": return d.selected.length === 0 ? null : { ...base, op: d.op, value: d.selected };
-    case "relation_contains": return null;
+    case "relation_contains": return d.row === "" ? null : { ...base, op: d.op, value: d.row };
     case "is_empty":
     case "is_not_empty": return { ...base, op: d.op };
   }
+}
+
+/** A choice of one row of the relation's target database. */
+function RowSelect({ target, value, onChange }: { target: string; value: string; onChange: (id: string) => void }) {
+  const { data } = useRows(target);
+  return (
+    <label className="field">
+      <span>Row</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Choose a row</option>
+        {data?.rows.map((r) => (
+          <option key={r.id} value={r.id}>{displayTitle(r.title)}</option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 /** The editor of one filter. It applies the filter as soon as it is complete; closing keeps what is applied. */
@@ -83,6 +127,7 @@ function FilterEditor({ property, filter, onChange, onClose }: { property: Prope
   }
 
   const options = property.options ?? [];
+  const relation = property.relation;
   return (
     <div ref={ref} className="menu filter-editor" role="dialog" aria-label={`Filter ${property.name}`}>
       <label className="field">
@@ -103,6 +148,9 @@ function FilterEditor({ property, filter, onChange, onClose }: { property: Prope
             onChange={(e) => update({ ...draft, text: e.target.value })}
           />
         </label>
+      )}
+      {draft.op === "relation_contains" && relation && (
+        <RowSelect target={relation.targetDatabaseId} value={draft.row} onChange={(row) => update({ ...draft, row })} />
       )}
       {draft.op === "any_of" && (
         <fieldset className="filter-options">
@@ -130,6 +178,7 @@ export function FilterBar({ properties, filters, onChange }: { properties: Prope
   // `index` is the chip being edited, or null while a new filter has not been applied yet; `session` restarts the editor.
   const [editing, setEditing] = useState<{ session: number; propertyId: string; index: number | null } | null>(null);
   const sessions = useRef(0);
+  const rowTitles = useRowTitles(properties, filters);
   const property = editing && properties.find((p) => p.id === editing.propertyId);
 
   function open(propertyId: string, index: number | null) {
@@ -151,7 +200,7 @@ export function FilterBar({ properties, filters, onChange }: { properties: Prope
       {filters.map((f, i) => {
         const p = properties.find((q) => q.id === f.property);
         if (!p) return null;
-        const label = filterLabel(p, f);
+        const label = filterLabel(p, f, rowTitles);
         return (
           <span key={i} className="filter-chip">
             <button type="button" className="filter-chip-label" aria-haspopup="dialog" onClick={() => open(p.id, i)}>{label}</button>
