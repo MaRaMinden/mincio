@@ -17,6 +17,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY src/server ./src/server
+COPY src/shared ./src/shared
 COPY migrations ./migrations
 RUN mkdir -p /data && chown node:node /data
 USER node
