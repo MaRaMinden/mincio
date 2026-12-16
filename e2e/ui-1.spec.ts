@@ -50,3 +50,39 @@ test("UI-1: the sidebar has a search button below the app name", async ({ page }
   expect(box!.y).toBeGreaterThan(brand!.y);
   expect(box!.y).toBeLessThan(tree!.y);
 });
+
+test("UI-1: at phone width the sidebar rows show their ··· without hover", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "phone layout");
+  await signIn(page);
+  await page.getByRole("button", { name: "Pages" }).click();
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: "+ New page" }).click();
+  await page.getByLabel("Page title").fill("Phone menu page");
+  await page.getByLabel("Page title").press("Enter");
+  await page.getByRole("button", { name: "Pages" }).click();
+  const button = page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: "Page actions for Phone menu page" });
+  await expect(button).toHaveCSS("opacity", "1");
+  await button.click();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+});
+
+test("UI-1: a database column is as wide as its widest value and stops at 320 px", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "database table, desktop only");
+  await signIn(page);
+  const id = () => crypto.randomUUID().replace(/^(.{14})4/, "$17");
+  const post = async (m: Record<string, unknown>) => expect((await page.request.post("/api/mutations", { data: m })).ok()).toBe(true);
+  const [db, short, long] = [id(), id(), id()];
+  await post({ type: "database.create", id: db, parentId: null, title: `Widths ${Math.random().toString(36).slice(2, 8)}` });
+  await post({ type: "property.create", id: short, databaseId: db, name: "Short", propertyType: "text" });
+  await post({ type: "property.create", id: long, databaseId: db, name: "Long", propertyType: "text" });
+  const row = id();
+  await post({ type: "row.create", id: row, databaseId: db, title: "Ann" });
+  await post({ type: "cell.set", rowId: row, propertyId: short, value: "ok" });
+  await post({ type: "cell.set", rowId: row, propertyId: long, value: "x".repeat(200) + " end" });
+  await page.goto(`/p/${db}`);
+  const header = (name: string) => page.getByRole("table", { name: "Rows" }).getByRole("columnheader").filter({ hasText: name });
+  const shortBox = (await header("Short").boundingBox())!;
+  const longBox = (await header("Long").boundingBox())!;
+  expect(shortBox.width).toBeLessThan(200);
+  expect(longBox.width).toBeGreaterThan(300);
+  expect(longBox.width).toBeLessThanOrEqual(321);
+});

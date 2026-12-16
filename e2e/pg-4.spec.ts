@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createPage, signIn } from "./helpers.ts";
+import { createPage, openPageMenu, signIn } from "./helpers.ts";
 
 test.beforeEach(({}, info) => {
   test.skip(info.project.name !== "desktop", "@-links, desktop only");
@@ -22,7 +22,7 @@ async function linkedPair(page: Page, target: string, source: string) {
 }
 
 async function deleteOpenPage(page: Page) {
-  await page.getByRole("button", { name: "Page actions" }).click();
+  await openPageMenu(page, await page.getByLabel("Page title").inputValue());
   await page.getByRole("menuitem", { name: "Delete" }).click();
 }
 
@@ -94,4 +94,44 @@ test("PG-4: pasting a page URL inserts a link with the target's title", async ({
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   }, `${new URL(page.url()).origin}/p/${targetId}`);
   await expect(body(page).getByRole("link", { name: "Pasted target" })).toHaveAttribute("href", `/p/${targetId}`);
+});
+
+test("PG-4: the @ list never offers the page being edited", async ({ page }) => {
+  await signIn(page);
+  await createPage(page, "Selfish page");
+  await createPage(page, "Selfish other");
+  await tree(page).getByRole("link", { name: "Selfish page", exact: true }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Selfish page");
+  await body(page).click();
+  await page.keyboard.type("@Selfish");
+  const list = page.getByRole("listbox", { name: "Link to page" });
+  await expect(list.getByRole("option", { name: /^Selfish other/ })).toBeVisible();
+  await expect(list.getByRole("option", { name: /^Selfish page/ })).toHaveCount(0);
+});
+
+test("PG-4: clicking a page link opens it in the same tab and opens no new tab", async ({ page, context }) => {
+  await signIn(page);
+  const targetId = await linkedPair(page, "Same tab target", "Same tab source");
+  const opened: string[] = [];
+  context.on("page", (p) => opened.push(p.url()));
+  await body(page).getByRole("link", { name: "Same tab target" }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${targetId}$`));
+  await expect(page.getByLabel("Page title")).toHaveValue("Same tab target");
+  await page.waitForTimeout(500);
+  expect(opened).toEqual([]);
+  expect(context.pages()).toHaveLength(1);
+});
+
+test("PG-4: clicking an external link opens a new tab and the page stays open", async ({ page, context }) => {
+  await signIn(page);
+  await context.route("https://example.test/**", (route) => route.fulfill({ body: "<title>external</title>", contentType: "text/html" }));
+  await createPage(page, "External source");
+  const here = page.url();
+  await body(page).click();
+  await page.keyboard.type("see https://example.test/x ");
+  const link = body(page).getByRole("link", { name: "https://example.test/x" });
+  await expect(link).toBeVisible();
+  const [opened] = await Promise.all([context.waitForEvent("page"), link.click()]);
+  expect(opened.url()).toContain("https://example.test/x");
+  expect(page.url()).toBe(here);
 });

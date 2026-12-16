@@ -63,10 +63,10 @@ test("DB-5: choosing Sort, Score, Descending orders the rows with empty values l
   await signIn(page);
   const database = await seed(page, [["Ann", "3"], ["Bo", null], ["Cy", "10"]]);
   await page.goto(`/p/${database}`);
-  // The titles are inputs (DB-7): read their values.
+  // DB-7: the names are links.
   const names = {
     toHaveText: (expected: string[]) =>
-      expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("textbox", { name: /^Name of / }).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(expected),
+      expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("link").allTextContents()).toEqual(expected),
   };
   await names.toHaveText(["Ann", "Bo", "Cy"]);
   await page.getByRole("button", { name: /^Sort/ }).click();
@@ -77,4 +77,13 @@ test("DB-5: choosing Sort, Score, Descending orders the rows with empty values l
   await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Ascending" }).click();
   await names.toHaveText(["Ann", "Cy", "Bo"]);
+});
+
+test("DB-5: the Sort button sits left of + Filter", async ({ page }) => {
+  await signIn(page);
+  const database = await seed(page, [["Ann", "3"]]);
+  await page.goto(`/p/${database}`);
+  const sort = (await page.getByRole("button", { name: /^Sort/ }).boundingBox())!;
+  const filter = (await page.getByRole("button", { name: "+ Filter" }).boundingBox())!;
+  expect(sort.x + sort.width).toBeLessThanOrEqual(filter.x);
 });
