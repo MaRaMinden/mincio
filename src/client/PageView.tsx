@@ -1,19 +1,18 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { displayTitle, moveTargets, type PageStatus, type TreePage } from "../shared/pages.ts";
+import { displayTitle, type PageStatus, type TreePage } from "../shared/pages.ts";
 import { api, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
 import { enqueue } from "./mutations.ts";
 import { DatabaseTable } from "./DatabaseTable.tsx";
-import { Menu } from "./Menu.tsx";
 import { RowPage } from "./RowPage.tsx";
-import { ancestors, useCreateDatabase, useCreatePage } from "./Sidebar.tsx";
+import { ancestors } from "./Sidebar.tsx";
 import { useTree } from "./tree.ts";
 
 // CO-1: the editor (Tiptap, Yjs, Hocuspocus) is a separate chunk, loaded when a page opens (NF-1).
 const Editor = lazy(() => import("./editor/Editor.tsx"));
 
-// PG-1: a page with its breadcrumb, an editable title and the page menu; CO-1: its body.
+// PG-1: a page with its breadcrumb and an editable title (its actions are in the sidebar); CO-1: its body.
 export function PageView({ me }: { me: Me }) {
   const { id } = useParams();
   const { pages, loaded } = useTree();
@@ -69,11 +68,7 @@ function MissingPage({ id, pages, me }: { id: string; pages: TreePage[]; me: Me 
 function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; me: Me }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const createPage = useCreatePage();
-  const createDatabase = useCreateDatabase();
   const isDatabase = page.kind === "database";
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [moving, setMoving] = useState(false);
   const path = ancestors(pages, page.id).reverse();
   const offline = useOffline();
 
@@ -88,34 +83,6 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
           ))}
           <span aria-current="page">{displayTitle(page.title)}</span>
         </nav>
-        <div className="menu-anchor">
-          <button
-            type="button"
-            className="btn icon-btn"
-            aria-label="Page actions"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            ⋯
-          </button>
-          {menuOpen && (
-            <Menu onClose={() => setMenuOpen(false)}>
-              {!isDatabase && <button type="button" role="menuitem" onClick={() => createPage(page.id)}>New sub-page</button>}
-              {!isDatabase && <button type="button" role="menuitem" onClick={() => createDatabase(page.id)}>New sub-database</button>}
-              <button type="button" role="menuitem" onClick={() => setMoving(true)}>Move to…</button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  enqueue({ type: "page.delete", id: page.id });
-                  navigate(page.parentId ? `/p/${page.parentId}` : "/");
-                }}
-              >
-                Delete
-              </button>
-            </Menu>
-          )}
-        </div>
       </header>
       {offline && (
         <div className="banner offline" role="status">
@@ -132,7 +99,6 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
           </Suspense>
         )}
       </article>
-      {moving && <MovePicker page={page} pages={pages} onClose={() => setMoving(false)} />}
     </>
   );
 }
@@ -162,59 +128,5 @@ export function TitleInput({ page, autoFocus }: { page: { id: string; title: str
         if (enqueue({ type: "page.rename", id: page.id, title: e.target.value })) setDraft(e.target.value);
       }}
     />
-  );
-}
-
-/** PG-1: "Move to…" offers the top level and every page except this one and its sub-pages. */
-function MovePicker({ page, pages, onClose }: { page: TreePage; pages: TreePage[]; onClose: () => void }) {
-  const [filter, setFilter] = useState("");
-  const byId = new Map(pages.map((p) => [p.id, p]));
-  const targets = moveTargets(pages, page.id).filter((p) =>
-    displayTitle(p.title).toLowerCase().includes(filter.trim().toLowerCase()),
-  );
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  function move(parentId: string | null) {
-    enqueue({ type: "page.move", id: page.id, parentId });
-    onClose();
-  }
-
-  return (
-    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label="Move to…">
-        <input
-          className="dialog-filter"
-          aria-label="Filter pages"
-          placeholder={`Move “${displayTitle(page.title)}” to…`}
-          value={filter}
-          autoFocus
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <ul className="picker" aria-label="Move targets">
-          {page.parentId !== null && "top level".includes(filter.trim().toLowerCase()) && (
-            <li>
-              <button type="button" onClick={() => move(null)}>Top level</button>
-            </li>
-          )}
-          {targets.map((t) => {
-            const parent = t.parentId ? byId.get(t.parentId) : undefined;
-            return (
-              <li key={t.id}>
-                <button type="button" onClick={() => move(t.id)}>
-                  {displayTitle(t.title)}
-                  {parent && <span className="muted"> · {displayTitle(parent.title)}</span>}
-                </button>
-              </li>
-            );
-          })}
-          {targets.length === 0 && <li className="muted picker-empty">No matching pages</li>}
-        </ul>
-      </div>
-    </div>
   );
 }

@@ -42,56 +42,87 @@ test("DB-7: a database with 450 rows shows all 450 rows and the line \"450 rows\
   }
   await page.goto(`/p/${database}`);
   await expect(page.getByText("450 rows", { exact: true })).toBeVisible();
-  await expect(page.getByRole("table", { name: "Rows" }).locator("tbody tr")).toHaveCount(451); // 450 rows and the "New row" line
+  await expect(page.getByRole("table", { name: "Rows" }).locator("tbody tr")).toHaveCount(450);
 });
 
-test("DB-7: a title and a text cell edited inline save on Enter and on leaving the cell, and Escape reverts", async ({ page }) => {
+test("DB-7: a text cell edited inline saves on Enter and on leaving the cell, and Escape reverts", async ({ page }) => {
   await signIn(page);
   const database = await seed(page, [["Ann", "old"], ["Bo", ""]]);
   await page.goto(`/p/${database}`);
 
-  const title = page.getByRole("textbox", { name: "Name of Ann" });
-  await title.fill("Anna");
-  await title.press("Enter");
-  const note = page.getByRole("textbox", { name: "Note of Bo" });
-  await note.fill("left by blur");
-  await page.getByRole("textbox", { name: "Note of Anna" }).click(); // leaving the cell saves
-  const escaped = page.getByRole("textbox", { name: "Note of Anna" });
-  await escaped.fill("never saved");
-  await escaped.press("Escape");
-  await expect(escaped).toHaveValue("old");
+  const bo = page.getByRole("textbox", { name: "Note of Bo" });
+  await bo.fill("left by blur");
+  await page.getByRole("textbox", { name: "Note of Ann" }).click(); // leaving the cell saves
+  const ann = page.getByRole("textbox", { name: "Note of Ann" });
+  await ann.fill("saved by enter");
+  await ann.press("Enter");
+  await ann.fill("never saved");
+  await ann.press("Escape");
+  await expect(ann).toHaveValue("saved by enter");
 
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Name of Anna" })).toHaveValue("Anna");
   await expect(page.getByRole("textbox", { name: "Note of Bo" })).toHaveValue("left by blur");
-  await expect(page.getByRole("textbox", { name: "Note of Anna" })).toHaveValue("old");
-  // The title still opens the row page.
-  await page.getByRole("table", { name: "Rows" }).getByRole("link", { name: "Anna", exact: true }).click();
-  await expect(page.getByLabel("Page title")).toHaveValue("Anna");
+  await expect(page.getByRole("textbox", { name: "Note of Ann" })).toHaveValue("saved by enter");
 });
 
-test("DB-7: typing in \"New row…\" adds the row at the bottom of the table", async ({ page }) => {
+test("DB-7: clicking a row's name opens the row page, and the Name cell is a link, not an input", async ({ page }) => {
   await signIn(page);
   const database = await seed(page, [["Ann", ""], ["Bo", ""]]);
   await page.goto(`/p/${database}`);
   const table = page.getByRole("table", { name: "Rows" });
-  const newRow = page.getByRole("textbox", { name: "New row" });
+  await expect(table.getByRole("textbox", { name: /^Name of / })).toHaveCount(0);
+  await table.getByRole("link", { name: "Bo", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+$/);
+  await expect(page.getByLabel("Page title")).toHaveValue("Bo");
+});
 
-  await newRow.fill("Cy");
-  await newRow.press("Enter");
-  await expect(table.getByRole("textbox", { name: "Name of Cy" })).toBeVisible();
-  await expect(newRow).toHaveValue("");
-  await newRow.fill("Di");
-  await page.getByRole("textbox", { name: "Name of Ann" }).click(); // leaving the field adds the row
-  await expect(table.getByRole("textbox", { name: "Name of Di" })).toBeVisible();
-  await newRow.focus();
-  await newRow.blur(); // an empty entry adds nothing
-  await expect(page.getByText("4 rows", { exact: true })).toBeVisible();
+test("DB-7: the Name link can be reached with Tab and opens the row with Enter", async ({ page }) => {
+  await signIn(page);
+  const database = await seed(page, [["Ann", ""]]);
+  await page.goto(`/p/${database}`);
+  const link = page.getByRole("table", { name: "Rows" }).getByRole("link", { name: "Ann", exact: true });
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Page title")).toHaveValue("Ann");
+});
 
-  await page.reload();
-  await expect(table.getByRole("textbox", { name: "Name of Di" })).toBeVisible();
-  const titles = await table.locator("tbody tr input[aria-label^='Name of ']").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
-  expect(titles).toEqual(["Ann", "Bo", "Cy", "Di"]);
+test("DB-7: the table has no inline new-row line; \"+ New row\" under the table adds a row at the bottom and opens it", async ({ page }) => {
+  await signIn(page);
+  const database = await seed(page, [["Ann", ""], ["Bo", ""]]);
+  await page.goto(`/p/${database}`);
+  const table = page.getByRole("table", { name: "Rows" });
+  await expect(table.getByRole("textbox", { name: "New row" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "+ New row" })).toHaveCount(2);
+  const below = page.getByRole("button", { name: "+ New row" }).last();
+  const tableBox = (await table.boundingBox())!;
+  const belowBox = (await below.boundingBox())!;
+  expect(belowBox.y).toBeGreaterThan(tableBox.y + tableBox.height - 1);
+  expect(belowBox.x).toBeLessThan(tableBox.x + 100);
+
+  await below.click();
+  await expect(page.getByLabel("Page title")).toBeFocused();
+  await page.getByLabel("Page title").fill("Cy");
+  await page.getByLabel("Page title").press("Enter");
+  await page.goto(`/p/${database}`);
+  await expect(table.getByRole("link").filter({ hasText: /^(Ann|Bo|Cy)$/ })).toHaveText(["Ann", "Bo", "Cy"]);
+  await expect(page.getByText("3 rows", { exact: true })).toBeVisible();
+});
+
+test("DB-7: a row's ··· menu sits left of its Name cell and appears on hover", async ({ page }) => {
+  await signIn(page);
+  const database = await seed(page, [["Ann", ""], ["Bo", ""]]);
+  await page.goto(`/p/${database}`);
+  const row = page.getByRole("table", { name: "Rows" }).getByRole("row").filter({ has: page.getByRole("link", { name: "Bo", exact: true }) });
+  const menu = row.getByRole("button", { name: "Actions for Bo" });
+  await expect(menu).toHaveCSS("opacity", "0");
+  const nameBefore = (await row.getByRole("link", { name: "Bo", exact: true }).boundingBox())!;
+  await row.hover();
+  await expect(menu).toHaveCSS("opacity", "1");
+  const menuBox = (await menu.boundingBox())!;
+  const nameAfter = (await row.getByRole("link", { name: "Bo", exact: true }).boundingBox())!;
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(nameAfter.x);
+  expect(nameAfter.x).toBe(nameBefore.x); // hovering does not shift the Name column
 });
 
 test("DB-7: Delete in a row's menu removes it from the table and lists it in the trash", async ({ page }) => {
@@ -100,20 +131,17 @@ test("DB-7: Delete in a row's menu removes it from the table and lists it in the
   await page.goto(`/p/${database}`);
   await page.getByRole("button", { name: "Actions for Bo" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await expect(page.getByRole("textbox", { name: "Name of Bo" })).toHaveCount(0);
+  await expect(page.getByRole("table", { name: "Rows" }).getByRole("link", { name: "Bo", exact: true })).toHaveCount(0);
   await expect(page.getByText("1 row", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Trash" }).click();
   await expect(page.getByText("Bo", { exact: true })).toBeVisible();
 });
 
-test("DB-7: a row page has Delete in its menu, which sends the row to the trash and returns to the database", async ({ page }) => {
+test("DB-7: a row page has no ··· menu of its own", async ({ page }) => {
   await signIn(page);
   const database = await seed(page, [["Ann", ""], ["Bo", ""]]);
   await page.goto(`/p/${database}`);
   await page.getByRole("table", { name: "Rows" }).getByRole("link", { name: "Bo", exact: true }).click();
-  await page.getByRole("button", { name: "Page actions" }).click();
-  await page.getByRole("menuitem", { name: "Delete" }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${database}$`));
-  await expect(page.getByRole("textbox", { name: "Name of Bo" })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "Name of Ann" })).toBeVisible();
+  await expect(page.getByLabel("Page title")).toHaveValue("Bo");
+  await expect(page.locator("header.page-bar").getByRole("button")).toHaveCount(0);
 });

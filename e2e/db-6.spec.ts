@@ -31,11 +31,11 @@ async function seed(page: Page) {
   return database;
 }
 
-/** The row titles in order. DB-7 made the titles inputs. */
+/** The row titles in order: the Name cells are links (DB-7). */
 const names = (page: Page) => ({
   toHaveText: (expected: string[]) =>
-    expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("textbox", { name: /^Name of / }).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(expected),
-  toHaveCount: (n: number) => expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("textbox", { name: /^Name of / }).count()).toBe(n),
+    expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("link").allTextContents()).toEqual(expected),
+  toHaveCount: (n: number) => expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("link").count()).toBe(n),
 });
 
 async function filterLead(page: Page) {

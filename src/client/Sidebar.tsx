@@ -1,7 +1,9 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { NavLink, useNavigate } from "react-router";
 import { compareTitles, displayTitle, type TreePage } from "../shared/pages.ts";
 import { uuidv7 } from "../shared/uuid.ts";
+import { Menu } from "./Menu.tsx";
+import { MovePicker } from "./MovePicker.tsx";
 import { enqueue } from "./mutations.ts";
 import { useTree } from "./tree.ts";
 
@@ -35,6 +37,54 @@ export function useCreateDatabase() {
     if (!enqueue({ type: "database.create", id, parentId, title: "" })) return;
     navigate(`/p/${id}`, { state: { focusTitle: true } });
   };
+}
+
+/**
+ * PG-1: the ··· menu on a page's sidebar row (shown on hover; always on phones and touch screens):
+ * new sub-page and sub-database (not for databases), move, delete. Deleting the open page, or one
+ * above it, goes to the deleted page's parent; deleting any other page leaves the open page open.
+ */
+function PageMenu({ page, pages, currentId }: { page: TreePage; pages: TreePage[]; currentId: string | undefined }) {
+  const navigate = useNavigate();
+  const createPage = useCreatePage();
+  const createDatabase = useCreateDatabase();
+  const [open, setOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [at, setAt] = useState<CSSProperties>({});
+  const button = useRef<HTMLButtonElement>(null);
+  const title = displayTitle(page.title);
+
+  function toggle() {
+    const rect = button.current?.getBoundingClientRect();
+    // The tree scrolls, so the menu is positioned on the screen rather than inside the row.
+    if (rect) setAt({ position: "fixed", right: "auto", left: Math.max(8, Math.min(rect.left, window.innerWidth - 188)), top: rect.bottom + 4 });
+    setOpen(!open);
+  }
+
+  return (
+    <div className="menu-anchor tree-menu">
+      <button ref={button} type="button" className="tree-menu-button" aria-label={`Page actions for ${title}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>⋯</button>
+      {open && (
+        <Menu onClose={() => setOpen(false)} style={at}>
+          {page.kind !== "database" && <button type="button" role="menuitem" onClick={() => createPage(page.id)}>New sub-page</button>}
+          {page.kind !== "database" && <button type="button" role="menuitem" onClick={() => createDatabase(page.id)}>New sub-database</button>}
+          <button type="button" role="menuitem" onClick={() => setMoving(true)}>Move to…</button>
+          <button
+            type="button"
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              enqueue({ type: "page.delete", id: page.id });
+              if (currentId === page.id || ancestors(pages, currentId).some((p) => p.id === page.id)) navigate(page.parentId ? `/p/${page.parentId}` : "/");
+            }}
+          >
+            Delete
+          </button>
+        </Menu>
+      )}
+      {moving && <MovePicker page={page} pages={pages} onClose={() => setMoving(false)} />}
+    </div>
+  );
 }
 
 type Props = { open: boolean; currentId: string | undefined; onClose: () => void; onSearch: () => void; onSignOut: () => void };
@@ -98,6 +148,7 @@ export function Sidebar({ open, currentId, onClose, onSearch, onSignOut }: Props
                   {page.kind === "database" && <span aria-hidden="true">▦ </span>}
                   {title}
                 </NavLink>
+                <PageMenu page={page} pages={pages} currentId={currentId} />
               </div>
               {expanded && renderList(page.id, depth + 1)}
             </li>

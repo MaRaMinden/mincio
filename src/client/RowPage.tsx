@@ -1,10 +1,8 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { displayTitle, type TreePage } from "../shared/pages.ts";
 import type { Me } from "./api.ts";
 import { useRow } from "./databases.ts";
-import { Menu } from "./Menu.tsx";
-import { enqueue } from "./mutations.ts";
 import { ancestors } from "./Sidebar.tsx";
 import { TitleInput } from "./PageView.tsx";
 import { AddPropertyButton, Cell } from "./properties.tsx";
@@ -16,7 +14,6 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
   const navigate = useNavigate();
   const location = useLocation();
   const { data: row } = useRow(id);
-  const [menuOpen, setMenuOpen] = useState(false);
   if (!row) return null;
   const database = pages.find((p) => p.id === row.database.id);
   const path = [...ancestors(pages, row.database.id).reverse(), { id: row.database.id, title: database?.title ?? row.database.title }];
@@ -32,24 +29,6 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
           ))}
           <span aria-current="page">{displayTitle(row.title)}</span>
         </nav>
-        <div className="menu-anchor">
-          <button type="button" className="btn icon-btn" aria-label="Page actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>⋯</button>
-          {menuOpen && (
-            <Menu onClose={() => setMenuOpen(false)}>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  // DB-7: the row goes to the trash with its body; back to the table.
-                  enqueue({ type: "page.delete", id: row.id });
-                  navigate(`/p/${row.database.id}`);
-                }}
-              >
-                Delete
-              </button>
-            </Menu>
-          )}
-        </div>
       </header>
       <article className="page">
         <TitleInput page={row} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />

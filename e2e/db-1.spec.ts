@@ -14,7 +14,7 @@ test("DB-1: create a database, add a row, open it and write in its body; after a
   await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name, exact: true }).waitFor();
   await expect(page.getByRole("table", { name: "Rows" })).toBeVisible();
 
-  await page.getByRole("button", { name: "+ New row" }).click();
+  await page.getByRole("button", { name: "+ New row" }).first().click();
   await page.waitForURL(/\/p\//);
   await expect(page.getByRole("region", { name: "Properties" })).toBeVisible();
   const title = page.getByLabel("Page title");

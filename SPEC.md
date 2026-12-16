@@ -36,15 +36,17 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 ### Pages
 
-**PG-1 · Page tree** (M1). The sidebar shows all pages as a tree, sorted alphabetically and case-insensitively. Database rows are not in the tree. Users create, rename and delete pages, and move a page or database under another page or to the top level with a "Move to…" picker. An empty title shows as "Untitled". Tree changes reach other open browsers through change events.
+**PG-1 · Page tree** (M1). The sidebar shows all pages as a tree, sorted alphabetically and case-insensitively. Database rows are not in the tree. Users create, rename and delete pages, and move a page or database under another page or to the top level with a "Move to…" picker. These actions sit in a ··· menu on each page's row in the sidebar (shown on hover, always on phones and touch screens): New sub-page, New sub-database, Move to… and Delete; pages and rows have no ··· menu of their own. An empty title shows as "Untitled". Tree changes reach other open browsers through change events.
 
 - e2e: creating "beta", "Alpha" and "gamma" at the top level shows Alpha, beta, gamma.
 - e2e: the "Move to…" picker never offers the page itself or its sub-pages.
 - e2e: a move made in browser A appears in browser B within 1 s, without reloading.
+- e2e: hovering a sidebar row shows its ··· menu with its four actions, and the page bar has none.
 
-**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists, code blocks, dividers and images. Any other pasted element becomes plain text.
+**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists (the checkbox centred on the first line of text), code blocks, dividers and images. Any other pasted element becomes plain text.
 
 - e2e: each element can be created and is unchanged after a reload.
+- e2e: a task's checkbox is vertically centred on its first line of text.
 - unit: pasting HTML that contains a `<script>` tag and a table yields only plain text and allowed elements.
 
 **PG-3 · Markdown input** (M1). Markdown shortcuts work while typing: ` #  `, ` ##  `, ` ###  `, ` -  `, ` 1.  `, ` []  `, three backticks, `---`, `**bold**` and `*italic*`. The typed characters convert into formatting at once and disappear, as in Notion; the editor never shows Markdown syntax. Pasted Markdown turns into the elements of PG-2.
@@ -52,11 +54,12 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: each shortcut produces its element.
 - unit: a Markdown file using every supported element converts to the editor format and back to identical Markdown.
 
-**PG-4 · @-links** (M1). Typing `@` opens a list of up to 10 pages and rows whose titles match the characters typed after it. Picking one inserts an ordinary link: its text is the target's title at that moment, and its URL is `/p/<id>`. There is no special link type, so the text stays as it was if the target is renamed later, while the URL keeps working because it uses the ID. Pasting a mincio page URL also inserts such a link, with the target's title as its text. A link to a page in the trash opens a notice with a Restore button; a link to a permanently deleted page opens a "Page not found" notice.
+**PG-4 · @-links** (M1). Typing `@` opens a list of up to 10 pages and rows whose titles match the characters typed after it, except the page being edited. Picking one inserts an ordinary link: its text is the target's title at that moment, and its URL is `/p/<id>`. There is no special link type, so the text stays as it was if the target is renamed later, while the URL keeps working because it uses the ID. Pasting a mincio page URL also inserts such a link, with the target's title as its text. A link to a page in the trash opens a notice with a Restore button; a link to a permanently deleted page opens a "Page not found" notice. A click on a link to a page opens it in the same tab; links to other sites open in a new tab.
 
 - e2e: picking a page inserts a link whose text is the title and whose URL is `/p/<id>`; `read_page` shows it as `[Title](/p/<id>)`.
 - e2e: after the target is renamed, the existing link still opens it.
 - e2e: a link to a trashed page opens the notice, and Restore brings the page back.
+- e2e: the @ list never offers the page being edited; clicking a page link opens it in the same tab and no new tab, while an external link opens a new tab.
 
 **PG-5 · Images** (M1). PNG and JPEG images up to 5 MB can be pasted or dropped into a page and are stored in the database. Other file types, including SVG because it can carry scripts, and larger images are rejected with a message that names the limit.
 
@@ -96,20 +99,23 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - unit: each operator on a seeded database returns exactly the expected rows.
 
-**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number or select property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order. Columns move with "Move left" and "Move right"; the title column always stays first.
+**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number or select property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order. Columns move with "Move left" and "Move right"; the title column always stays first. In the toolbar, Sort sits left of the filter chips and "+ Filter".
 
 - unit: sorting puts empty values last in both directions.
 - e2e: "Move right" on the second column swaps it with the third, and browser B shows the new order within 1 s.
+- e2e: the Sort button sits left of "+ Filter".
+- e2e: the Sort and "+ Filter" buttons have the same height.
 
 **DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database (ignoring case, like property names), and appears as a tab above the table. Changing filters while a view is open changes only the URL until "Save view" is clicked. A filter or sort on a deleted property is dropped when the view opens.
 
 - e2e: opening a copied table URL in a new browser session shows the same rows in the same order.
 - unit: a view whose sort property was deleted opens without a sort and without an error.
 
-**DB-7 · Editing rows** (M2). Cells are edited inline; Enter or leaving the cell saves. New rows are added at the bottom. Deleted rows go to the trash with their bodies (PG-6). The table loads all rows at once, with no paging; a line under the table shows the row count. The server's rows endpoint still accepts `limit` and `offset`, which `query_database` (AI-3) needs anyway, so paging can be added later in the UI alone, once databases get large.
+**DB-7 · Editing rows** (M2). Cells are edited inline; Enter or leaving the cell saves. The Name cell is a link that opens the row as a page (reachable with Tab, opens with Enter), where its title is edited. Rows are added only with "+ New row", above the table and below it at the left, which adds the row at the bottom and opens it. Each row has a ··· menu (Delete) to the left of its name, shown on hover (always on touch screens); the row page has no menu of its own. Deleted rows go to the trash with their bodies (PG-6). The table loads all rows at once, with no paging; a line under the table shows the row count. The server's rows endpoint still accepts `limit` and `offset`, which `query_database` (AI-3) needs anyway, so paging can be added later in the UI alone, once databases get large.
 
 - e2e: a database with 450 rows shows all 450 rows and the line "450 rows".
 - unit: the rows endpoint returns the requested slice for a given `limit` and `offset`.
+- e2e: clicking a row's name (or Tab, then Enter) opens its row page; "+ New row" under the table adds a row at the bottom and opens it; a row's ··· menu sits left of its name and appears on hover.
 
 ### Collaboration
 
@@ -249,7 +255,7 @@ The screens follow a rough design: plain, light and calm, with one blue accent. 
 | Screen | Shows | Requirements | Screenshot |
 | --- | --- | --- | --- |
 | Page | Sidebar with page tree and search button, a page with headings, lists and tasks, the @-link picker, a collaborator's named cursor | PG-1 to PG-4, CO-1 | `docs/design/page.png` |
-| Database | Table with saved-view tabs, filter chips, sort, "+ New row", the column menu with Move left and Move right, the row count | DB-2 to DB-7 | `docs/design/database.png` |
+| Database | Table with saved-view tabs, sort and filter chips, "+ New row" (also under the table), the column menu with Move left and Move right, the row count | DB-2 to DB-7 | `docs/design/database.png` |
 | Row page | A row opened as a page: properties at the top, including a relation, and a normal body below | DB-1, DB-3 | `docs/design/row.png` |
 | Search | The Ctrl/Cmd+K box: title hits first, then text hits with a snippet | SE-1 | `docs/design/search.png` |
 
@@ -257,6 +263,7 @@ At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name an
 
 - manual: at each milestone, every screen that milestone delivers roughly matches its screenshot on staging, at desktop width and at phone width.
 - e2e: at phone width the sidebar is hidden until Pages opens it, and Close hides it again; at desktop width the sidebar always shows and there is no Pages button; at tablet width (768 px) the sidebar shows beside the content, not above it.
+- e2e: at phone width the sidebar rows show their ··· menu without hover.
 
 **UI-2 · Design tokens** (M0). These values live in one CSS file of variables, and every style uses the variables. Select values show as chips in the accent tint; per-option colours are not part of v1.
 
@@ -274,9 +281,11 @@ At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name an
 | Table header | Background `#f3f6fb`; text `#3b4a63`; border `#dde4ef` | Table header row |
 | Radius | 6 px for controls; 8 px for tables, menus and dialogs | Corners |
 | Spacing | Steps of 4, 8, 12, 16, 24 and 32 px | Gaps and padding |
-| Layout | Sidebar 240–260 px; page text at most 720 px wide; tables use the full content width | Page layout |
+| Layout | Sidebar 240–260 px; page text at most 720 px wide; table columns are as wide as their widest value, at most 320 px, with longer values cut off by "…"; a wide table scrolls sideways | Page layout |
 | Icons | A few inline stroke SVG icons, no icon library | Menus, search, buttons |
 
+- e2e: a database column is as wide as its widest value and stops at 320 px.
+- e2e: the last column ("+ Add property") extends to the right edge of the table; a sidebar row's ··· menu is drawn above the page content.
 - unit: a CI script finds no colour value outside the tokens file.
 - unit: the built app contains the Inter font file and its licence, and its styles load no font from another site.
 

@@ -30,16 +30,16 @@ export default function Editor({ pageId, user, navigate }: { pageId: string; use
     };
   }, [pageId]);
 
-  return provider ? <Body provider={provider} user={user} navigate={navigate} /> : null;
+  return provider ? <Body provider={provider} user={user} navigate={navigate} pageId={pageId} /> : null;
 }
 
-function Body({ provider, user, navigate }: { provider: HocuspocusProvider; user: User; navigate: (href: string) => void }) {
+function Body({ provider, user, navigate, pageId }: { provider: HocuspocusProvider; user: User; navigate: (href: string) => void; pageId: string }) {
   // The editor is not rebuilt when the router hands us a new navigate function.
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const editor = useEditor(
     {
-      extensions: editorExtensions({ provider, user, navigate: (href) => navigateRef.current(href) }),
+      extensions: editorExtensions({ provider, user, pageId, navigate: (href) => navigateRef.current(href) }),
       editorProps: {
         attributes: { role: "textbox", "aria-label": "Page body", "aria-multiline": "true", class: "editor" },
       },

@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 /** A small popup menu that closes on Escape, on a click outside and after a choice. */
-export function Menu({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+export function Menu({ children, onClose, style }: { children: ReactNode; onClose: () => void; style?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -14,7 +14,7 @@ export function Menu({ children, onClose }: { children: ReactNode; onClose: () =
     };
   }, [onClose]);
   return (
-    <div ref={ref} className="menu" role="menu" onClick={onClose}>
+    <div ref={ref} className="menu" role="menu" style={style} onClick={onClose}>
       {children}
     </div>
   );

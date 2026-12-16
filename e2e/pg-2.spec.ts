@@ -155,3 +155,19 @@ test("PG-2: an image is unchanged after a reload", async ({ page }) => {
   await expect(img).toHaveAttribute("src", src!);
   await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(64);
 });
+
+test("PG-2: a task's checkbox is vertically centred on its first line of text", async ({ page }) => {
+  await signIn(page);
+  await createPage(page, "Task align");
+  await body(page).click();
+  await page.keyboard.type("[] a task with some text");
+  const item = body(page).locator('ul[data-type="taskList"] > li').first();
+  const box = (await item.locator('input[type="checkbox"]').boundingBox())!;
+  const text = await item.locator("p").first().evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getClientRects()[0]!;
+    return { y: r.y, height: r.height };
+  });
+  expect(Math.abs(box.y + box.height / 2 - (text.y + text.height / 2))).toBeLessThanOrEqual(1);
+});

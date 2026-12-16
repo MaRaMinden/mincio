@@ -18,12 +18,22 @@ export async function signIn(page: Page, file = "e2e-account.json") {
   await page.getByRole("heading", { name: /^Welcome, / }).waitFor();
 }
 
+/** PG-1: opens the ··· menu on a page's sidebar row (it shows on hover). */
+export async function openPageMenu(page: Page, title: string) {
+  const row = page
+    .getByRole("navigation", { name: "Pages" })
+    .locator(".tree-row")
+    .filter({ has: page.getByRole("link", { name: title, exact: true }) });
+  await row.hover();
+  await row.getByRole("button", { name: `Page actions for ${title}` }).click();
+}
+
 /** PG-1: creates a page with "+ New page" (or "New sub-page" on the open page) and gives it a title. */
 export async function createPage(page: Page, title: string, { sub = false } = {}) {
   // Wait for the new page before typing, or a slow browser types into the previous page's title.
   const before = page.url();
   if (sub) {
-    await page.getByRole("button", { name: "Page actions" }).click();
+    await openPageMenu(page, await page.getByLabel("Page title").inputValue());
     await page.getByRole("menuitem", { name: "New sub-page" }).click();
   } else {
     await page.getByRole("button", { name: "+ New page" }).click();

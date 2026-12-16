@@ -26,7 +26,7 @@ test("SE-1: pressing Enter opens the selected hit", async ({ page }, info) => {
 test("SE-1: the search button opens the box and Escape closes it", async ({ page }, info) => {
   await signIn(page);
   if (info.project.name === "phone") await page.getByRole("button", { name: "Pages" }).click();
-  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Search" });
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createPage, signIn } from "./helpers.ts";
+import { createPage, openPageMenu, signIn } from "./helpers.ts";
 
 test.beforeEach(({}, info) => {
   test.skip(info.project.name !== "desktop", "trash behaviour, desktop only");
@@ -15,7 +15,7 @@ async function createAndDelete(page: Page, name: string) {
   await createPage(page, `${name} two`, { sub: true });
   await tree(page).getByRole("link", { name: name, exact: true }).click();
   await expect(page.getByLabel("Page title")).toHaveValue(name);
-  await page.getByRole("button", { name: "Page actions" }).click();
+  await openPageMenu(page, name);
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await expect(tree(page).getByRole("link", { name: name, exact: true })).toHaveCount(0);
 }

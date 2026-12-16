@@ -146,7 +146,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   // PG-4: the @-list.
   // SE-1: the search box. Title hits first, then full-text hits that are not already listed.
   app.get("/api/search", (c) => c.json(searchBox(db, c.req.query("q") ?? "")));
-  app.get("/api/titles", (c) => c.json({ hits: lookupTitles(db, c.req.query("q") ?? "") }));
+  app.get("/api/titles", (c) => c.json({ hits: lookupTitles(db, c.req.query("q") ?? "", c.req.query("exclude") || undefined) }));
 
   // PG-4: what a link to a page finds: open, in the trash (with what to restore), or gone.
   app.get("/api/pages/:id", (c) => {

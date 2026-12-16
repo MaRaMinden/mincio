@@ -23,8 +23,8 @@ async function signedIn() {
     assert.equal((await send({ type: "page.create", id, parentId, title })).status, 200);
     return id;
   };
-  const titles = async (q: string) =>
-    ((await (await instance.app.request(`/api/titles?q=${encodeURIComponent(q)}`, { headers: { cookie } })).json()) as { hits: Hit[] }).hits;
+  const titles = async (q: string, exclude?: string) =>
+    ((await (await instance.app.request(`/api/titles?q=${encodeURIComponent(q)}${exclude ? `&exclude=${exclude}` : ""}`, { headers: { cookie } })).json()) as { hits: Hit[] }).hits;
   const status = (id: string) => instance.app.request(`/api/pages/${id}`, { headers: { cookie } });
   return { ...instance, cookie, send, create, titles, status };
 }
@@ -76,4 +76,13 @@ test("PG-4: pageIdFromUrl accepts only this origin's /p/<id> URLs", () => {
   assert.equal(pageIdFromUrl(`${origin}/p/${id}/extra`, origin), null);
   assert.equal(pageIdFromUrl(`see ${origin}/p/${id}`, origin), null);
   assert.equal(pageIdFromUrl("hello", origin), null);
+});
+
+test("PG-4: /api/titles leaves out the page named in exclude", async () => {
+  const { create, titles } = await signedIn();
+  const a = await create("Page A");
+  const b = await create("Page B");
+  assert.deepEqual((await titles("pag")).map((h) => h.id).sort(), [a, b].sort());
+  assert.deepEqual((await titles("pag", a)).map((h) => h.id), [b]);
+  assert.deepEqual((await titles("", a)).map((h) => h.id), [b]);
 });
