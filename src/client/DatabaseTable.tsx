@@ -1,10 +1,9 @@
-import { Link, useNavigate } from "react-router";
-import { displayTitle } from "../shared/pages.ts";
+import { useNavigate } from "react-router";
 import type { Property, RowSummary } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
 import { useRows } from "./databases.ts";
 import { enqueue } from "./mutations.ts";
-import { AddPropertyButton, Cell, PropertyHeader } from "./properties.tsx";
+import { AddPropertyButton, Cell, NewRowInput, PropertyHeader, RowMenu, TitleCell } from "./properties.tsx";
 
 /** One column of the table: the title, then a column per property (DB-2). DB-5 reorders them. */
 type Column = { id: string; header: (properties: Property[]) => React.ReactNode; cell: (row: RowSummary) => React.ReactNode };
@@ -12,7 +11,7 @@ type Column = { id: string; header: (properties: Property[]) => React.ReactNode;
 const TITLE_COLUMN: Column = {
   id: "title",
   header: () => "Name",
-  cell: (row) => <Link to={`/p/${row.id}`}>{displayTitle(row.title)}</Link>,
+  cell: (row) => <TitleCell row={row} />,
 };
 
 function propertyColumn(property: Property): Column {
@@ -23,7 +22,8 @@ function propertyColumn(property: Property): Column {
   };
 }
 
-// DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one.
+// DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one and opens it.
+// DB-7: cells and titles are edited in the table; a "New row…" line at the bottom adds rows inline.
 export function DatabaseTable({ databaseId }: { databaseId: string }) {
   const navigate = useNavigate();
   const { data } = useRows(databaseId);
@@ -60,9 +60,16 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
                 {columns.map((c) => (
                   <td key={c.id}>{c.cell(row)}</td>
                 ))}
-                <td />
+                <td className="td-menu"><RowMenu row={row} /></td>
               </tr>
             ))}
+            {data && (
+              <tr>
+                <td><NewRowInput databaseId={databaseId} /></td>
+                {columns.slice(1).map((c) => <td key={c.id} />)}
+                <td />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

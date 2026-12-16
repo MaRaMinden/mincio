@@ -125,8 +125,11 @@ function purgeDatabaseData(db: DB, set: string) {
   db.prepare("delete from views where database_id in (select value from json_each(?))").run(set);
 }
 
-/** DB-1: a database's rows in creation order. Filter, sort, `limit` and `offset` come with DB-4, DB-5 and DB-7. */
-export function listRows(db: DB, databaseId: string): RowsResponse | null {
+/**
+ * DB-1: a database's rows in creation order. DB-7: `limit` and `offset` return a slice (all rows when
+ * `limit` is left out); `total` still counts every row. DB-4 and DB-5 add filters and sort before the slice.
+ */
+export function listRows(db: DB, databaseId: string, options: { limit?: number; offset?: number } = {}): RowsResponse | null {
   const database = db.prepare("select id, title from pages where id = ? and kind = 'database' and deleted_at is null").get(databaseId) as
     | { id: string; title: string }
     | undefined;
@@ -135,8 +138,10 @@ export function listRows(db: DB, databaseId: string): RowsResponse | null {
     .prepare("select id, title from pages where parent_id = ? and kind = 'row' and deleted_at is null order by created_at, id")
     .all(databaseId) as { id: string; title: string }[];
   const cells = loadCells(db, databaseId);
-  const rows = found.map((r) => ({ ...r, cells: cells.get(r.id) ?? {} }));
-  return { database, properties: listProperties(db, databaseId), rows, total: rows.length };
+  const start = options.offset ?? 0;
+  const slice = found.slice(start, options.limit === undefined ? undefined : start + options.limit);
+  const rows = slice.map((r) => ({ ...r, cells: cells.get(r.id) ?? {} }));
+  return { database, properties: listProperties(db, databaseId), rows, total: found.length };
 }
 
 /** DB-1: a row opened as a page. Null for a missing or trashed row, or for anything that is not a row. */

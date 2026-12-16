@@ -162,7 +162,17 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
 
   // DB-1: a database's rows for the table, and a row for its page.
   app.get("/api/databases/:id/rows", (c) => {
-    const rows = listRows(db, c.req.param("id"));
+    // DB-7: `limit` (at least 1) and `offset` (at least 0) are whole numbers; the table itself loads all rows.
+    const whole = (name: string, min: number) => {
+      const raw = c.req.query(name);
+      if (raw === undefined) return undefined;
+      return /^\d+$/.test(raw) && Number(raw) >= min ? Number(raw) : null;
+    };
+    const limit = whole("limit", 1);
+    const offset = whole("offset", 0);
+    if (limit === null) return c.json({ error: "limit must be a whole number of at least 1." }, 400);
+    if (offset === null) return c.json({ error: "offset must be a whole number of at least 0." }, 400);
+    const rows = listRows(db, c.req.param("id"), { limit, offset });
     return rows ? c.json(rows) : c.json({ error: "Database not found" }, 404);
   });
   app.get("/api/rows/:id", (c) => {

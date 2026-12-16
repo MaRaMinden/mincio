@@ -34,7 +34,7 @@ export type RowSummary = {
   cells: Record<string, CellValue>;
 };
 
-/** DB-1: `GET /api/databases/<id>/rows`. DB-4, DB-5 and DB-7 add filters, sort, `limit` and `offset`; `total` counts all matching rows. */
+/** DB-1: `GET /api/databases/<id>/rows`. DB-7: `limit` and `offset` return a slice; DB-4 and DB-5 add filters and sort. `total` counts all matching rows, not just the slice. */
 export type RowsResponse = {
   database: { id: string; title: string };
   properties: Property[];
