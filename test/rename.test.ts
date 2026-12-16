@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { authApi, ROOT, running, setup } from "./helpers.ts";
+import { authApi, ROOT, running, setup, tempDir } from "./helpers.ts";
 
 test("RENAME: the served page is titled mincio", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mincio-client-"));
+  const dir = tempDir("client");
   writeFileSync(join(dir, "index.html"), readFileSync(join(ROOT, "index.html")));
   const { app } = setup({ clientDir: dir });
   const html = await (await app.request("/")).text();

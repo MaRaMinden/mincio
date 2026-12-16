@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { addUser, removeUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { removeUser } from "../src/server/users.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 const MB = 1024 * 1024;
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -16,9 +16,8 @@ function image(head: number[], size: number): Buffer {
 }
 
 async function signedIn(email = "pg5@example.org") {
-  const instance = setup();
-  const password = await addUser(instance.auth, email, "Pia");
-  const cookie = sessionCookie(await signIn(instance.app, email, password));
+  const instance = await baseSignedIn(email, "Pia");
+  const { cookie } = instance;
   const upload = (id: string, body: Buffer, type = "application/octet-stream") =>
     instance.app.request(`/api/files/${id}`, { method: "PUT", headers: { cookie, "content-type": type }, body: new Uint8Array(body) });
   const get = (id: string) => instance.app.request(`/files/${id}`, { headers: { cookie } });

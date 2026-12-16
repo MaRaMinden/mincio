@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openDatabase } from "../src/server/db.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { assertKnownMigrations, migrate } from "../src/server/migrate.ts";
+import { tempDir } from "./helpers.ts";
 
 function tempDirs() {
-  return { data: mkdtempSync(join(tmpdir(), "mincio-db-")), migrations: mkdtempSync(join(tmpdir(), "mincio-mig-")) };
+  return { data: tempDir("db"), migrations: tempDir("mig") };
 }
 
 test("DS-2: migrations run in order, once each", () => {

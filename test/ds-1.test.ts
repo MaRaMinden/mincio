@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
@@ -9,9 +8,10 @@ import Database from "better-sqlite3";
 import { backupTo, nightlyBackup, snapshotBeforeMigrations } from "../src/server/backup.ts";
 import { openDatabase } from "../src/server/db.ts";
 import { migrate } from "../src/server/migrate.ts";
+import { tempDir } from "./helpers.ts";
 
 const ROOT = join(import.meta.dirname, "..");
-const tmp = (prefix: string) => mkdtempSync(join(tmpdir(), `mincio-${prefix}-`));
+const tmp = tempDir;
 
 function dbWithData() {
   const dataDir = tmp("data");

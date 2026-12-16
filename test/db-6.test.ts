@@ -6,18 +6,12 @@ import { uuidv7 } from "../src/shared/uuid.ts";
 import { parseTableSearch, tableSearch, tableState } from "../src/shared/views.ts";
 import type { ChangeEvent } from "../src/server/events.ts";
 import { applyMutation } from "../src/server/pages.ts";
-import { addUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "db6@example.org", "Dana");
-  const userId = (instance.db.prepare(`select id from "user" where email = ?`).get("db6@example.org") as { id: string }).id;
-  const cookie = sessionCookie(await signIn(instance.app, "db6@example.org", password));
-  const send = (m: Mutation) =>
-    instance.app.request("/api/mutations", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(m) });
+  const instance = await baseSignedIn("db6@example.org", "Dana");
+  const { send, get, userId } = instance;
   const ok = async (m: Mutation) => assert.equal((await send(m)).status, 200, JSON.stringify(m));
-  const get = (path: string) => instance.app.request(path, { headers: { cookie } });
   const views = async (d: string) => {
     const res = await get(`/api/databases/${d}/views`);
     assert.equal(res.status, 200);

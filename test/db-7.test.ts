@@ -1,21 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Mutation } from "../src/shared/pages.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { addUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "db7@example.org", "Dana");
-  const cookie = sessionCookie(await signIn(instance.app, "db7@example.org", password));
-  const send = (m: Mutation) =>
-    instance.app.request("/api/mutations", {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json" },
-      body: JSON.stringify(m),
-    });
-  const get = (path: string) => instance.app.request(path, { headers: { cookie } });
+  const instance = await baseSignedIn("db7@example.org", "Dana");
+  const { send, get } = instance;
   return { ...instance, send, get };
 }
 

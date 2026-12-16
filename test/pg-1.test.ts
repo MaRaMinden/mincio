@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareTitles, displayTitle, moveTargets, type Mutation, type TreePage } from "../src/shared/pages.ts";
+import { compareTitles, displayTitle, moveTargets, type TreePage } from "../src/shared/pages.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { addUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "pg@example.org", "Pat");
-  const cookie = sessionCookie(await signIn(instance.app, "pg@example.org", password));
-  const send = (m: Mutation) =>
-    instance.app.request("/api/mutations", {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json" },
-      body: JSON.stringify(m),
-    });
+  const instance = await baseSignedIn("pg@example.org", "Pat");
+  const { cookie, send } = instance;
   const tree = async () =>
     ((await (await instance.app.request("/api/pages", { headers: { cookie } })).json()) as { pages: TreePage[] }).pages;
   return { ...instance, cookie, send, tree };
