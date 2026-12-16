@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { displayTitle } from "../shared/pages.ts";
-import { SORTABLE_TYPES, type Filter, type Property, type RowSummary, type Sort } from "../shared/databases.ts";
+import { SORTABLE_TYPES, type Property, type RowSummary, type Sort } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
 import { useRows } from "./databases.ts";
 import { FilterBar } from "./filters.tsx";
+import { useTableState, ViewTabs } from "./views.tsx";
 import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
 import { AddPropertyButton, Cell, PropertyHeader } from "./properties.tsx";
@@ -29,20 +30,17 @@ function propertyColumn(property: Property, databaseId: string): Column {
 // DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one.
 export function DatabaseTable({ databaseId }: { databaseId: string }) {
   const navigate = useNavigate();
-  // DB-4: only complete filters live here, DB-5: and the sort, in the shape DB-6 will put in the URL.
-  const [filters, setFilters] = useState<Filter[]>([]);
-  const [sort, setSort] = useState<Sort | null>(null);
-  const { data } = useRows(databaseId, filters, sort);
+  // DB-4, DB-5, DB-6: the filters and sort live in the URL (and in the open saved view); only complete filters are kept.
+  const table = useTableState(databaseId);
+  const { filters, sort, setState } = table;
+  const { data } = useRows(databaseId, filters, sort, table.ready);
   const properties = data?.properties ?? [];
   const shown = data ? filters.filter((f) => properties.some((p) => p.id === f.property)) : filters;
+  const sortGone = !!sort && !!data && sort.property !== "title" && !properties.some((p) => p.id === sort.property);
   // A filter or sort on a deleted property is dropped (DB-6).
   useEffect(() => {
-    if (shown.length !== filters.length) setFilters(shown);
-  }, [shown.length, filters.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sortGone = !!sort && !!data && sort.property !== "title" && !properties.some((p) => p.id === sort.property);
-  useEffect(() => {
-    if (sortGone) setSort(null);
-  }, [sortGone]);
+    if (shown.length !== filters.length || sortGone) setState({ filters: shown, sort: sortGone ? null : sort });
+  }, [shown.length, filters.length, sortGone]); // eslint-disable-line react-hooks/exhaustive-deps
   const columns = [TITLE_COLUMN, ...properties.map((p) => propertyColumn(p, databaseId))];
 
   function addRow() {
@@ -52,10 +50,11 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
 
   return (
     <section aria-label="Table">
+      <ViewTabs table={table} />
       <div className="table-bar">
-        <FilterBar properties={properties} filters={shown} onChange={setFilters} />
+        <FilterBar properties={properties} filters={shown} onChange={(next) => setState({ filters: next, sort: sortGone ? null : sort })} />
         <div className="table-actions">
-          <SortButton properties={properties} sort={sortGone ? null : sort} onChange={setSort} />
+          <SortButton properties={properties} sort={sortGone ? null : sort} onChange={(next) => setState({ filters: shown, sort: next })} />
           <button type="button" className="btn btn-primary" onClick={addRow}>+ New row</button>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
 import type { Filter, RowResponse, RowsResponse, Sort } from "../shared/databases.ts";
+import { applyViewMutation } from "./views.ts";
 import { applyDatabaseMutation, filterSql, listProperties, loadCells, loadLinks, relatedDatabases, sortSql } from "./databases.ts";
 
 /** A mutation the server refuses, with a sentence that says why. */
@@ -303,6 +304,11 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
       case "select.renameOption":
       case "select.deleteOption":
         return applyDatabaseMutation(db, m);
+      case "view.create":
+      case "view.rename":
+      case "view.update":
+      case "view.delete":
+        return applyViewMutation(db, m);
       case "page.rename": {
         requirePage(db, m.id);
         const changed = db.prepare("update pages set title = ?, updated_at = ? where id = ? and title != ?").run(m.title, now, m.id, m.title).changes > 0;

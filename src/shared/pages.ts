@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FiltersSchema, SortSchema } from "./databases.ts";
 
 /** A page as the sidebar tree sees it (PG-1). Rows are never part of the tree. */
 export type TreePage = {
@@ -117,5 +118,10 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("relation.unlink"), propertyId: id, rowId: id, targetRowId: id }),
   z.object({ type: z.literal("select.renameOption"), propertyId: id, from: z.string().max(200), to: z.string().max(200) }),
   z.object({ type: z.literal("select.deleteOption"), propertyId: id, name: z.string().max(200) }),
+  // DB-6: saved views. Updates set absolute values; a deleted view's id cannot be created again.
+  z.object({ type: z.literal("view.create"), id, databaseId: id, name: z.string().max(200), filters: FiltersSchema, sort: SortSchema.nullable() }),
+  z.object({ type: z.literal("view.rename"), id, name: z.string().max(200) }),
+  z.object({ type: z.literal("view.update"), id, filters: FiltersSchema, sort: SortSchema.nullable() }),
+  z.object({ type: z.literal("view.delete"), id }),
 ]);
 export type Mutation = z.infer<typeof Mutation>;

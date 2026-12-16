@@ -271,6 +271,8 @@ test("CO-4: replaying any recorded sequence of mutations twice gives the same st
         { type: "database.create", id: ids[0]!, parentId: null, title: "D" },
         { type: "row.create", id: ids[1]!, databaseId: ids[0]!, title: "R" },
         { type: "property.create", id: ids[2]!, databaseId: ids[0]!, name: "Status", propertyType: "select" },
+        // An option exists from the start, so renaming or deleting one is often accepted.
+        { type: "cell.set", rowId: ids[1]!, propertyId: ids[2]!, value: "Lead" },
       ];
       // DB-3: a third of the seeds also start with a relation of the database to itself, so links can happen.
       if (seed % 3 === 0) prelude.push({ type: "relation.create", id: ids[3]!, pairId: uuidv7(), databaseId: ids[0]!, targetDatabaseId: ids[0]!, name: "Parent" });

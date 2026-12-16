@@ -81,13 +81,18 @@ export function parseCell(type: PropertyType, input: string): { ok: true; value:
   }
 }
 
-/** DB-2: why `name` cannot be a property name next to `others` (ignoring case), or null if it can. */
-export function propertyNameError(others: { name: string }[], name: string): string | null {
+/** Why `name` cannot be the name of a `noun` (property, view) next to `others` (ignoring case), or null if it can. DB-2 and DB-6 share it. */
+export function nameError(others: { name: string }[], name: string, noun: string): string | null {
   const trimmed = name.trim();
   if (trimmed === "") return "Enter a name";
   if (trimmed.length > MAX_PROPERTY_NAME) return `A name can have at most ${MAX_PROPERTY_NAME} characters`;
-  if (others.some((p) => p.name.trim().toLowerCase() === trimmed.toLowerCase())) return `A property named “${trimmed}” already exists`;
+  if (others.some((p) => p.name.trim().toLowerCase() === trimmed.toLowerCase())) return `A ${noun} named “${trimmed}” already exists`;
   return null;
+}
+
+/** DB-2: why `name` cannot be a property name next to `others` (ignoring case), or null if it can. */
+export function propertyNameError(others: { name: string }[], name: string): string | null {
+  return nameError(others, name, "property");
 }
 
 /**
@@ -141,4 +146,26 @@ export function sortError(properties: Pick<Property, "id" | "name" | "type">[], 
   if (!property) return `Unknown property '${sort.property}'.`;
   if (!SORTABLE_TYPES.includes(property.type)) return `The ${property.type} property '${property.name}' cannot be sorted.`;
   return null;
+}
+
+/**
+ * DB-6: a saved view: a name with the filters and sort to apply. `filters` and `sort` only ever
+ * refer to properties that exist: the server drops the others when it lists the view.
+ */
+export type View = { id: string; name: string; filters: Filter[]; sort: Sort | null };
+
+/** DB-6: a view's name is unique within its database, ignoring case, like property names. */
+export function viewNameError(others: { name: string }[], name: string): string | null {
+  return nameError(others, name, "view");
+}
+
+/** DB-6: `filters` and `sort` without what no longer fits `properties` (a deleted property, an operator of another type). */
+export function cleanViewState(
+  properties: Pick<Property, "id" | "name" | "type">[],
+  state: { filters: Filter[]; sort: Sort | null },
+): { filters: Filter[]; sort: Sort | null } {
+  return {
+    filters: state.filters.filter((f) => filterError(properties, f) === null),
+    sort: state.sort && sortError(properties, state.sort) === null ? state.sort : null,
+  };
 }
