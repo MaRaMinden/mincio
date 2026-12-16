@@ -1,6 +1,6 @@
 # mincio
 
-A minimal, fast, self-hosted tool for small teams working with AI assistants. It runs as one container with one SQLite file.
+A minimal collaboration tool for small teams working with AI assistants. It runs as one container with one SQLite file.
 
 **Aim:** Provide a parsimonious, no-nonsense European alternative to tools like Notion that just works.
 
