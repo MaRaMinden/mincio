@@ -11,6 +11,8 @@ export function openDatabase(dataDir: string): DB {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
+  // DB-4: SQLite's lower() only folds ASCII; the team writes German, so "contains" folds the whole of Unicode.
+  db.function("casefold", { deterministic: true }, (s: unknown) => (typeof s === "string" ? s.toLocaleLowerCase() : null));
   // DB-5: the sort key of text: ignores case and accents (ä sorts as a, ß as ss).
   db.function("sortkey", { deterministic: true }, (s: unknown) =>
     typeof s === "string" ? s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase() : null,

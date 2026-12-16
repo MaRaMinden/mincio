@@ -81,6 +81,40 @@ export function propertyNameError(others: { name: string }[], name: string): str
 }
 
 /**
+ * DB-4: one filter, in the shape AI-3's `query_database` takes. `property` is a property ID.
+ * Only complete filters exist: a draft without its value stays in the editor and is never sent.
+ * DB-6 stores a list of these in the URL and in saved views.
+ */
+export const FilterSchema = z.union([
+  z.object({ property: z.string(), op: z.literal("contains"), value: z.string().min(1).max(MAX_TEXT) }),
+  z.object({ property: z.string(), op: z.enum(["equals", "lt", "gt"]), value: z.number().finite() }),
+  z.object({ property: z.string(), op: z.literal("any_of"), value: z.array(z.string()).min(1).max(100) }),
+  z.object({ property: z.string(), op: z.literal("relation_contains"), value: z.string().min(1) }), // a row ID
+  z.object({ property: z.string(), op: z.enum(["is_empty", "is_not_empty"]) }),
+]);
+export const FiltersSchema = z.array(FilterSchema).max(20);
+export type Filter = z.infer<typeof FilterSchema>;
+export type FilterOp = Filter["op"];
+
+/** DB-4: the operators that fit each property type, in the order the editor lists them. */
+export function opsFor(type: PropertyType): FilterOp[] {
+  switch (type) {
+    case "text": return ["contains", "is_empty", "is_not_empty"];
+    case "number": return ["equals", "lt", "gt", "is_empty", "is_not_empty"];
+    case "select": return ["any_of", "is_empty", "is_not_empty"];
+    case "relation": return ["relation_contains", "is_empty", "is_not_empty"];
+  }
+}
+
+/** DB-4: why `filter` cannot be applied to a database with `properties`, or null if it can. */
+export function filterError(properties: Pick<Property, "id" | "name" | "type">[], filter: Filter): string | null {
+  const property = properties.find((p) => p.id === filter.property);
+  if (!property) return `Unknown property '${filter.property}'.`;
+  if (!opsFor(property.type).includes(filter.op)) return `The filter '${filter.op}' does not fit the ${property.type} property '${property.name}'.`;
+  return null;
+}
+
+/**
  * DB-5: how a table is sorted. `property` is a property ID, or "title" for the row titles.
  * DB-6 stores this in the URL and in saved views.
  */

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { displayTitle } from "../shared/pages.ts";
-import { SORTABLE_TYPES, type Property, type RowSummary, type Sort } from "../shared/databases.ts";
+import { SORTABLE_TYPES, type Filter, type Property, type RowSummary, type Sort } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
 import { useRows } from "./databases.ts";
+import { FilterBar } from "./filters.tsx";
 import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
 import { AddPropertyButton, Cell, PropertyHeader } from "./properties.tsx";
@@ -28,11 +29,16 @@ function propertyColumn(property: Property, databaseId: string): Column {
 // DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one.
 export function DatabaseTable({ databaseId }: { databaseId: string }) {
   const navigate = useNavigate();
-  // DB-5: the sort is kept here, in the shape DB-6 will put in the URL.
+  // DB-4: only complete filters live here, DB-5: and the sort, in the shape DB-6 will put in the URL.
+  const [filters, setFilters] = useState<Filter[]>([]);
   const [sort, setSort] = useState<Sort | null>(null);
-  const { data } = useRows(databaseId, sort);
+  const { data } = useRows(databaseId, filters, sort);
   const properties = data?.properties ?? [];
-  // A sort on a deleted property is dropped (DB-6).
+  const shown = data ? filters.filter((f) => properties.some((p) => p.id === f.property)) : filters;
+  // A filter or sort on a deleted property is dropped (DB-6).
+  useEffect(() => {
+    if (shown.length !== filters.length) setFilters(shown);
+  }, [shown.length, filters.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const sortGone = !!sort && !!data && sort.property !== "title" && !properties.some((p) => p.id === sort.property);
   useEffect(() => {
     if (sortGone) setSort(null);
@@ -47,8 +53,11 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
   return (
     <section aria-label="Table">
       <div className="table-bar">
-        <SortButton properties={properties} sort={sortGone ? null : sort} onChange={setSort} />
-        <button type="button" className="btn btn-primary" onClick={addRow}>+ New row</button>
+        <FilterBar properties={properties} filters={shown} onChange={setFilters} />
+        <div className="table-actions">
+          <SortButton properties={properties} sort={sortGone ? null : sort} onChange={setSort} />
+          <button type="button" className="btn btn-primary" onClick={addRow}>+ New row</button>
+        </div>
       </div>
       <div className="table-wrap">
         <table className="table" aria-label="Rows">

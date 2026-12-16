@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { IMAGE_LIMIT_MESSAGE, imageType, MAX_IMAGE_BYTES } from "../shared/files.ts";
 import { Mutation } from "../shared/pages.ts";
-import { SortSchema, type Sort } from "../shared/databases.ts";
+import { FiltersSchema, SortSchema, type Filter, type Sort } from "../shared/databases.ts";
 import { API_KEY_PREFIX, type Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
@@ -163,6 +163,20 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
 
   // DB-1: a database's rows for the table, and a row for its page.
   app.get("/api/databases/:id/rows", (c) => {
+    // DB-4: filters are a read-only query: `?filters=` holds a JSON list of filters.
+    let filters: Filter[] = [];
+    const raw = c.req.query("filters");
+    if (raw !== undefined) {
+      let json: unknown;
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        return c.json({ error: "The filters are not valid JSON." }, 400);
+      }
+      const parsed = FiltersSchema.safeParse(json);
+      if (!parsed.success) return c.json({ error: "The filters are not a list of {property, op, value}." }, 400);
+      filters = parsed.data;
+    }
     // DB-5: `?sort=` holds one JSON {property, direction}.
     let sort: Sort | null = null;
     const rawSort = c.req.query("sort");
@@ -179,7 +193,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     }
     let rows;
     try {
-      rows = listRows(db, c.req.param("id"), { sort });
+      rows = listRows(db, c.req.param("id"), { filters, sort });
     } catch (e) {
       if (e instanceof MutationError) return c.json({ error: e.message }, 400);
       throw e;
