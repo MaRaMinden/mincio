@@ -4,7 +4,7 @@ import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
 import type { Filter, RowResponse, RowsResponse } from "../shared/databases.ts";
-import { applyDatabaseMutation, filterSql, listProperties, loadCells } from "./databases.ts";
+import { applyDatabaseMutation, filterSql, listProperties, loadCells, loadLinks, relatedDatabases } from "./databases.ts";
 
 /** A mutation the server refuses, with a sentence that says why. */
 export class MutationError extends Error {
@@ -110,8 +110,23 @@ function deleteImagesOf(db: DB, set: string) {
  * PG-6: deletes what the database tables hold for a set of pages (a JSON list of ids): the cell values
  * and links of its rows, links from other rows to them, and for databases their properties and views.
  */
-function purgeDatabaseData(db: DB, set: string) {
+function purgeDatabaseData(db: DB, set: string): string[] {
   const props = "select id from properties where database_id in (select value from json_each(?))";
+  // DB-3: the counterparts of the set's relation properties, which sit in other databases, go with them.
+  const pairs = db
+    .prepare(`select json_extract(options, '$.pair') from properties where type = 'relation' and database_id in (select value from json_each(?)) and json_extract(options, '$.pair') is not null`)
+    .pluck()
+    .all(set) as string[];
+  const pairDatabases = pairs.length
+    ? (db.prepare("select distinct database_id from properties where id in (select value from json_each(?))").pluck().all(JSON.stringify(pairs)) as string[])
+    : [];
+  if (pairs.length) {
+    const list = JSON.stringify(pairs);
+    db.prepare("delete from relations where property_id in (select value from json_each(?))").run(list);
+    db.prepare("delete from cell_values where property_id in (select value from json_each(?))").run(list);
+    db.prepare("insert into purged_pages (id) select value from json_each(?) where true on conflict (id) do nothing").run(list);
+    db.prepare("delete from properties where id in (select value from json_each(?))").run(list);
+  }
   db.prepare(
     `delete from relations where row_id in (select value from json_each(?)) or target_row_id in (select value from json_each(?))
        or property_id in (${props})`,
@@ -123,6 +138,7 @@ function purgeDatabaseData(db: DB, set: string) {
   db.prepare(`insert into purged_pages (id) ${props} on conflict (id) do nothing`).run(set);
   db.prepare("delete from properties where database_id in (select value from json_each(?))").run(set);
   db.prepare("delete from views where database_id in (select value from json_each(?))").run(set);
+  return pairDatabases;
 }
 
 /** DB-1: a database's rows in creation order; DB-4: only those matching every filter. Sort, `limit` and `offset` come with DB-5 and DB-7. */
@@ -136,7 +152,8 @@ export function listRows(db: DB, databaseId: string, filters: Filter[] = []): Ro
     .prepare(`select r.id, r.title from pages r where r.parent_id = ? and r.kind = 'row' and r.deleted_at is null ${where.sql} order by r.created_at, r.id`)
     .all(databaseId, ...where.params) as { id: string; title: string }[];
   const cells = loadCells(db, databaseId);
-  const rows = found.map((r) => ({ ...r, cells: cells.get(r.id) ?? {} }));
+  const links = loadLinks(db, databaseId);
+  const rows = found.map((r) => ({ ...r, cells: cells.get(r.id) ?? {}, links: links.get(r.id) ?? {} }));
   return { database, properties: listProperties(db, databaseId), rows, total: rows.length };
 }
 
@@ -156,6 +173,7 @@ export function getRow(db: DB, id: string): RowResponse | null {
     database: { id: row.databaseId, title: row.databaseTitle, parentId: row.databaseParentId },
     properties: listProperties(db, row.databaseId),
     cells: loadCells(db, row.databaseId, [row.id]).get(row.id) ?? {},
+    links: loadLinks(db, row.databaseId, [row.id]).get(row.id) ?? {},
   };
 }
 
@@ -229,7 +247,8 @@ function changeEvents(db: DB, ids: string[]): ChangeEvent[] {
       if (page.kind === "database") databases.push(id);
     }
   }
-  return [...(tree ? [TREE] : []), ...databaseChanged(...databases)];
+  // DB-3: relation cells of other databases show these pages' titles and links, so those reload too.
+  return [...(tree ? [TREE] : []), ...databaseChanged(...databases, ...relatedDatabases(db, ids))];
 }
 
 /**
@@ -273,6 +292,9 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
         return databaseChanged(m.databaseId);
       }
       case "property.create":
+      case "relation.create":
+      case "relation.link":
+      case "relation.unlink":
       case "property.rename":
       case "property.delete":
       case "cell.set":
@@ -338,7 +360,7 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
            where parent_id in (select value from json_each(?)) and id not in (select value from json_each(?))`,
         ).run(set, set);
         deleteImagesOf(db, set);
-        purgeDatabaseData(db, set);
+        events.push(...databaseChanged(...purgeDatabaseData(db, set)));
         db.prepare("delete from pages where id in (select value from json_each(?))").run(set);
         // CO-4: remember the ids, so a create sent again does not bring them back.
         db.prepare("insert into purged_pages (id) select value from json_each(?) where true on conflict (id) do nothing").run(set);

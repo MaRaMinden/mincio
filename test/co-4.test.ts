@@ -38,6 +38,8 @@ function state(db: DB) {
     // DB-2: properties (without their column position, which a replay may renumber) and cells.
     properties: db.prepare("select id, database_id, name, type, options from properties order by id").all(),
     cells: db.prepare("select * from cell_values order by row_id, property_id").all(),
+    // DB-3: links between rows.
+    relations: db.prepare("select * from relations order by property_id, row_id, target_row_id").all(),
     // AI-3: the search index, kept in step with pages by triggers.
     search: db.prepare("select id, title, plain_text from pages_fts order by id, title").all(),
   };
@@ -137,6 +139,16 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
   "property.delete": (pick, ids) => ({ type: "property.delete", id: pick(ids) }),
   "cell.set": (pick, ids) => ({ type: "cell.set", rowId: pick(ids), propertyId: pick(ids), value: pick(["Lead", "lead", "Customer", "4", "-3.5", "abc", "", null]) }),
   "select.renameOption": (pick, ids) => ({ type: "select.renameOption", propertyId: pick(ids), from: pick(["Lead", "Customer"]), to: pick(["Prospect", "Lead", "Customer"]) }),
+  "relation.create": (pick, ids) => ({
+    type: "relation.create",
+    id: pick(ids),
+    pairId: pick(ids),
+    databaseId: pick(ids),
+    targetDatabaseId: pick(ids),
+    name: pick(["Company", "Parent", "Owner"]),
+  }),
+  "relation.link": (pick, ids) => ({ type: "relation.link", propertyId: pick(ids), rowId: pick(ids), targetRowId: pick(ids) }),
+  "relation.unlink": (pick, ids) => ({ type: "relation.unlink", propertyId: pick(ids), rowId: pick(ids), targetRowId: pick(ids) }),
   "select.deleteOption": (pick, ids) => ({ type: "select.deleteOption", propertyId: pick(ids), name: pick(["Lead", "Customer", "Prospect"]) }),
 };
 
@@ -163,7 +175,7 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
   const { db, userId } = await signedIn();
   mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
   t.after(() => mock.timers.reset());
-  const [a, b, c, d, row, prop, other] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+  const [a, b, c, d, row, prop, other, d2, row2, rel, relPair] = Array.from({ length: 11 }, () => uuidv7());
   const sequence: Mutation[] = [
     { type: "page.create", id: a, parentId: null, title: "Team" },
     { type: "page.create", id: b, parentId: a, title: "Notes" },
@@ -192,6 +204,16 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
     { type: "cell.set", rowId: row, propertyId: prop, value: "Customer" },
     { type: "select.deleteOption", propertyId: prop, name: "Customer" },
     { type: "property.delete", id: other },
+    // DB-3: a relation between two databases, links from both sides, then removed.
+    { type: "database.create", id: d2, parentId: null, title: "Companies" },
+    { type: "row.create", id: row2, databaseId: d2, title: "Nord" },
+    { type: "relation.create", id: rel, pairId: relPair, databaseId: d, targetDatabaseId: d2, name: "Company" },
+    { type: "relation.link", propertyId: rel, rowId: row, targetRowId: row2 },
+    { type: "relation.link", propertyId: relPair, rowId: row2, targetRowId: row },
+    { type: "relation.unlink", propertyId: relPair, rowId: row2, targetRowId: row },
+    { type: "relation.link", propertyId: rel, rowId: row, targetRowId: row2 },
+    { type: "page.delete", id: row2 },
+    { type: "page.restore", id: row2 },
   ];
   for (const m of sequence) assert.ok(apply(db, m, userId), `${m.type} is accepted the first time`);
   assert.deepEqual(new Set(sequence.map((m) => m.type)), new Set(VARIANTS), "the sequence covers every mutation variant");
@@ -219,6 +241,8 @@ test("CO-4: replaying any recorded sequence of mutations twice gives the same st
         { type: "row.create", id: ids[1]!, databaseId: ids[0]!, title: "R" },
         { type: "property.create", id: ids[2]!, databaseId: ids[0]!, name: "Status", propertyType: "select" },
       ];
+      // DB-3: a third of the seeds also start with a relation of the database to itself, so links can happen.
+      if (seed % 3 === 0) prelude.push({ type: "relation.create", id: ids[3]!, pairId: uuidv7(), databaseId: ids[0]!, targetDatabaseId: ids[0]!, name: "Parent" });
       for (const m of prelude) if (apply(db, m, userId)) recorded.push(m);
     }
     for (let i = 0; i < 40; i++) {
