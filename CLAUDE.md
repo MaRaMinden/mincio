@@ -10,7 +10,7 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 - Work on one issue (one requirement ID) per pull request. If the spec is unclear or wrong, change SPEC.md in the same PR and say so in the PR description; never quietly do something else.
 - Every automated check in SPEC.md becomes a test whose title starts with the ID: `test("DB-3: deleting a row hides its links", …)`.
 - `manual` checks are done by a person, locally or on the team's instance (SPEC.md, "Local first"; there is no staging instance); note them in the PR description.
-- Do not build things the spec lists as out of scope (CSV, Markdown download, callouts, quotes, sign-up page, AI writing to the workspace, …).
+- Do not build things the spec lists as out of scope (CSV, Markdown download, callouts, quotes, sign-up page, …).
 
 ## Tests first
 
