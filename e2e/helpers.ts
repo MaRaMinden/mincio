@@ -128,3 +128,18 @@ export async function twoBrowsersOnOnePage(browser: Browser, title: string) {
   await expect(b.getByLabel("Page title")).toHaveValue(title);
   return { a, b };
 }
+
+/** CO-3: two browsers (the main and the co-editor account) on one database's table, which `seed` builds through `a`. */
+export async function twoBrowsersOnOneDatabase(
+  browser: Browser,
+  seed: (a: Page) => Promise<string>,
+) {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await signIn(a);
+  await signIn(b, "e2e-coeditor-account.json");
+  const database = await seed(a);
+  await a.goto(`/p/${database}`);
+  await b.goto(`/p/${database}`);
+  return { a, b, database };
+}
