@@ -95,3 +95,23 @@ test("CO-3: a change from browser A does not clear what browser B is typing in a
   await expect(cellB).toHaveValue("typing in B");
   await expect(table(a).getByLabel("Note of Acme")).toHaveValue("typing in B", { timeout: 1000 });
 });
+
+test("CO-3: switching to another window does not save what is typed in a cell", async ({ browser }) => {
+  const { a, b } = await twoBrowsersOnOneDatabase(browser, seed);
+  const cellB = table(b).getByLabel("Note of Acme");
+  await cellB.click();
+  await cellB.pressSequentially("not saved yet");
+  // Another window taking focus blurs the input while the document has no focus.
+  await cellB.evaluate((el) => {
+    document.hasFocus = () => false;
+    (el as HTMLInputElement).blur();
+  });
+  await a.waitForTimeout(1000);
+  await expect(table(a).getByLabel("Note of Acme")).toHaveValue("");
+  await expect(cellB).toHaveValue("not saved yet");
+  // Back in the window, leaving the cell for real saves it.
+  await b.evaluate(() => delete (document as { hasFocus?: unknown }).hasFocus);
+  await cellB.focus();
+  await b.getByText("2 rows").click();
+  await expect(table(a).getByLabel("Note of Acme")).toHaveValue("not saved yet", { timeout: 1000 });
+});

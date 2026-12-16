@@ -89,7 +89,8 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
           unsaved.current = true;
           setDraft(e.target.value);
         }}
-        onBlur={finish}
+        // Switching to another window also blurs the input: that is not leaving the cell, so the draft stays.
+        onBlur={() => document.hasFocus() && finish()}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
