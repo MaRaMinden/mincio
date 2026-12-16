@@ -36,3 +36,21 @@ jobs:
           name: playwright-traces
           path: test-results
           retention-days: 7
+
+  # The image must start and answer /health: catches files missing from the Dockerfile.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build image
+        run: docker build -t mincio-ci .
+      - name: Start it and check /health and the CLI
+        run: |
+          docker run -d --name mincio -p 3000:3000 -e PUBLIC_URL=http://localhost:3000 \
+            -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" mincio-ci
+          for i in $(seq 30); do curl -fsS http://localhost:3000/health && break; sleep 1; done
+          curl -fsS http://localhost:3000/health
+          docker exec mincio node src/server/cli.ts user add ci@example.org CI
+      - name: Container logs
+        if: failure()
+        run: docker logs mincio
