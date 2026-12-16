@@ -167,3 +167,17 @@ test("DB-2: cells and properties belong to one database; relation properties can
   assert.equal((await set(uuidv7(), pa, "x")).status, 404 , "missing row");
   assert.equal((await send({ type: "property.create", id: uuidv7(), databaseId: a.d, name: "Link", propertyType: "relation" } as unknown as Mutation)).status, 400);
 });
+
+test("DB-2: a select option name keeps up to 200 characters and rejects more, so every option can be renamed and deleted", async () => {
+  assert.equal(parseCell("select", "x".repeat(201)).ok, false);
+  const { database, property, set, send, rows } = await signedIn();
+  const { d, ids } = await database();
+  const p = await property(d, "Status", "select");
+  assert.equal((await set(ids[0]!, p, "x".repeat(201))).status, 400);
+  assert.equal((await rows(d)).properties[0]!.options.length, 0, "a refused value creates no option");
+  const longest = "x".repeat(200);
+  assert.equal((await set(ids[0]!, p, longest)).status, 200);
+  assert.equal((await send({ type: "select.renameOption", propertyId: p, from: longest, to: "Lead" })).status, 200);
+  assert.equal((await send({ type: "select.deleteOption", propertyId: p, name: "Lead" })).status, 200);
+  assert.equal((await rows(d)).rows[0]!.cells[p] ?? null, null);
+});
