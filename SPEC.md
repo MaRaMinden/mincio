@@ -4,7 +4,7 @@ Owner: Matteo Ramin. Moved from the planning doc on 2026-12-15; this file is now
 
 ## Summary
 
-mincio is a small, self-hosted workspace for the AllerLeih team. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
+mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
 
 **Why build instead of adopt:** Outline and Docmost have no databases, so CRM-style use is impossible. AFFiNE and AppFlowy have databases but are too heavy, and AppFlowy was buggy and slow in testing.
 
@@ -154,6 +154,7 @@ Users can change their own password in settings; it must have at least 12 charac
 
 - unit: each command does what it says, and a removed user's pages still exist.
 - e2e: a user changes their password in settings; the old one stops working, and a new password under 12 characters is refused.
+- e2e: Settings has a "Source" link to the repository that opens in a new tab (AGPL-3.0 §13).
 
 **AC-2 · Authentik sign-in (OIDC)** (M0). Setting three environment variables (issuer URL, client ID, client secret) adds a "Sign in with Authentik" button. A first sign-in creates an account automatically; if an account with the same email exists and Authentik reports that email as verified (`email_verified: true`), the two are linked; an unverified email is never linked and the sign-in page says so. Two rules in Authentik keep this safe, and the setup docs state them: the mincio application is bound to a group, so only members of that group can sign in at all, and users cannot change their own email address (self-service email changes are off in the user settings flow), so nobody can claim a teammate's address.
 
@@ -253,6 +254,14 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 **DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails.
 
 - unit: a broken migration file stops startup with an error naming the file.
+- unit: a database whose `schema_migrations` holds a migration this build does not have (it was migrated by a newer version) stops startup with an error that names it and says how to roll back; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` starts anyway. This check runs before the pre-migration snapshot (DS-1).
+- unit: a new database, and one whose migrations are all known, start normally.
+
+**REL-1 · Releases and rollback** (M3). A release is a Git tag `vX.Y.Z` (SemVer: a major version needs manual steps or cannot run on older data, a minor one adds features, a patch fixes bugs; a suffix such as `-rc.1` marks a prerelease). Migrations are additive: a release adds tables and columns and never drops or renames what the previous release still reads, so one version back can run on the data of the new one (expand now, remove in a later major). Tag builds publish the image as `:X`, `:X.Y` and `:X.Y.Z`, and as `:latest` only when the tag has no prerelease suffix; a prerelease publishes only its own full version. Production runs a pinned version (`MINCIO_VERSION` in `deploy/.env`), never `:latest`; the README pins `:1`. The version comes from the tag into the image's `package.json`, and `/health` (`{"ok":true,"version":"1.2.3"}`) and the MCP server info report it; builds of `main` report `0.0.0-main.<short sha>`. Each release gets notes with `gh release create vX.Y.Z --generate-notes` (`--prerelease` for a suffix). Rolling back means the previous tag plus the newest `pre-migration` snapshot (DS-1), as written in docs/deploy.md.
+
+- unit: `/health` and the MCP server info report the version in `package.json`.
+- unit: tag `v1.2.3` gives the image tags `1`, `1.2`, `1.2.3` and `latest`; `v1.0.0-rc.1` gives only `1.0.0-rc.1`; a tag that is not a version is refused.
+- manual (staging, at the end of M3): roll back drill on staging: update to a newer tag, then restore its snapshot and start the previous tag.
 
 **Maintainability**
 
@@ -262,7 +271,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 ## User interface
 
-The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design lives on the canvas [mincio – v1 screens](https://claude.ai/artifact/DDqLX3ktXkCptEMpbcPgfs); at the start of M0 its four screens are exported as screenshots into `docs/design/` in the repository, because the implementer cannot open the canvas.
+The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design is the screenshots in `docs/design/`.
 
 **UI-1 · Screens** (M1–M3). Each screen is built to match its screenshot roughly.
 
@@ -419,13 +428,13 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 ### Publishing
 
 - A public GitHub repository under AGPL-3.0, with a README covering what mincio is, a screenshot and setup with `docker compose up`.
-- Each version tag builds a Docker image and publishes it to the GitHub Container Registry.
+- Each version tag builds a Docker image and publishes it to the GitHub Container Registry (REL-1 lists the image tags).
 - The repository includes an example `docker-compose.yml` and `.env.example`.
 
 ### Hosting
 
 - One VPS in Germany (2 vCPUs, 4 GB RAM) with the provider's daily backups switched on.
-- Docker Compose runs Caddy and two app containers: staging (follows `main`) and production (runs the latest version tag). Each has its own data volume and subdomain; the domain is decided later.
+- Docker Compose runs Caddy and two app containers: staging (follows `main`) and production (runs a pinned version tag, REL-1). Each has its own data volume and subdomain; the domain is decided later.
 - Configuration is set through environment variables: the public URL and, if Authentik is used, the OIDC issuer URL, client ID and secret.
 - An uptime monitor checks the `/health` endpoint.
 

@@ -2,7 +2,7 @@
 // changes at once, and reloads when a change event says the tree changed.
 import { useSyncExternalStore } from "react";
 import type { Mutation, TreePage } from "../shared/pages.ts";
-import { api } from "./api.ts";
+import { api, checkSession } from "./api.ts";
 import { notifyDatabase } from "./databases.ts";
 import { pendingMutations } from "./mutations.ts";
 import { reloadTrash, trashListening } from "./trash.ts";
@@ -112,6 +112,10 @@ export function connectEvents() {
       void reloadTree().catch(() => {});
       if (trashListening()) void reloadTrash().catch(() => {});
     }
+  });
+  // A 401 closes the stream for good; ask the server, which shows the sign-in screen.
+  source.addEventListener("error", () => {
+    if (source?.readyState === EventSource.CLOSED) void checkSession();
   });
   return () => {
     source?.close();

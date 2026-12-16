@@ -19,12 +19,24 @@ export function ancestors(pages: TreePage[], id: string | undefined): TreePage[]
   return result;
 }
 
+/**
+ * If the server refuses the creation (such as a 401 when the session ended), the new page will never
+ * exist: go back to where the user was. Works on the browser history, because the router may be gone
+ * (the sign-in screen replaced it) and reads the URL again when it returns.
+ */
+function backTo(previous: string, id: string) {
+  if (location.pathname !== `/p/${id}`) return;
+  history.replaceState(null, "", previous);
+  dispatchEvent(new PopStateEvent("popstate"));
+}
+
 /** Creates an empty page under `parentId` (or at the top level) and opens it. */
 export function useCreatePage() {
   const navigate = useNavigate();
   return (parentId: string | null) => {
     const id = uuidv7();
-    enqueue({ type: "page.create", id, parentId, title: "" });
+    const previous = location.pathname + location.search;
+    enqueue({ type: "page.create", id, parentId, title: "" }, { onError: () => backTo(previous, id) });
     navigate(`/p/${id}`, { state: { focusTitle: true } });
   };
 }
@@ -34,7 +46,8 @@ export function useCreateDatabase() {
   const navigate = useNavigate();
   return (parentId: string | null) => {
     const id = uuidv7();
-    if (!enqueue({ type: "database.create", id, parentId, title: "" })) return;
+    const previous = location.pathname + location.search;
+    if (!enqueue({ type: "database.create", id, parentId, title: "" }, { onError: () => backTo(previous, id) })) return;
     navigate(`/p/${id}`, { state: { focusTitle: true } });
   };
 }

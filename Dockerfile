@@ -7,6 +7,9 @@ RUN apt-get update \
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# REL-1: the release workflow passes the version from the tag; plain builds keep package.json's 0.0.0.
+ARG VERSION=
+RUN if [ -n "$VERSION" ]; then npm pkg set version="$VERSION"; fi
 RUN npm run build && npm prune --omit=dev
 
 # Runtime stage: Node 24 runs the TypeScript server directly (no server build step).
@@ -15,7 +18,7 @@ ENV NODE_ENV=production DATA_DIR=/data PORT=3000
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json ./
+COPY --from=build /app/package.json ./
 COPY src/server ./src/server
 COPY src/shared ./src/shared
 COPY migrations ./migrations

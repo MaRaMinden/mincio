@@ -9,7 +9,7 @@ import { backupTo, snapshotBeforeMigrations } from "./backup.ts";
 import { createAuth } from "./auth.ts";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db.ts";
-import { migrate } from "./migrate.ts";
+import { assertKnownMigrations, migrate } from "./migrate.ts";
 import { addUser, removeUser, resetPassword } from "./users.ts";
 
 const [group, command, email, name] = process.argv.slice(2);
@@ -36,6 +36,7 @@ if (group !== "user" || !command || !email) {
 const config = loadConfig();
 const db = openDatabase(config.dataDir);
 const migrations = join(import.meta.dirname, "..", "..", "migrations");
+assertKnownMigrations(db, migrations, config.allowUnknownMigrations); // DS-2
 await snapshotBeforeMigrations(db, migrations, config.backupDir); // DS-1
 migrate(db, migrations);
 const auth = createAuth(db, config);

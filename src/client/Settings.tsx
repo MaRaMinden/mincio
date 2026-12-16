@@ -58,6 +58,10 @@ export function Settings() {
       </form>
       <ApiKeys />
       <ConnectedApps />
+      {/* AGPL-3.0 §13: people using mincio over the network can get its source. */}
+      <p className="muted hint">
+        mincio is open source (AGPL-3.0). <a href="https://github.com/MaRaMinden/mincio" target="_blank" rel="noopener noreferrer">Source</a>
+      </p>
     </article>
   );
 }

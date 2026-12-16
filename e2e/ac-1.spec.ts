@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { account } from "./helpers.ts";
+import { account, signIn } from "./helpers.ts";
 
 test("AC-1: a user signs in with email and password and signs out again", async ({ page }) => {
   const { email, password } = account();
@@ -79,4 +79,16 @@ test("AC-1: a user changes their own password in settings; it needs at least 12 
   await openSettings();
   await changePassword(newPassword, password);
   await expect(page.getByRole("status")).toHaveText("Your password has been changed.");
+});
+
+test("AC-1: Settings has a Source link to the repository that opens in a new tab", async ({ page }) => {
+  await signIn(page);
+  // At phone width, Settings sits in the sidebar behind the Pages button (UI-1).
+  const pages = page.getByRole("button", { name: "Pages" });
+  if (await pages.isVisible()) await pages.click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  const source = page.getByRole("link", { name: "Source", exact: true });
+  await expect(source).toHaveAttribute("href", "https://github.com/MaRaMinden/mincio");
+  await expect(source).toHaveAttribute("target", "_blank");
+  await expect(source).toHaveAttribute("rel", /noopener/);
 });

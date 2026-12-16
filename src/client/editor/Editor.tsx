@@ -1,6 +1,7 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
+import { checkSession } from "../api.ts";
 import { setCollabOnline } from "../connection.ts";
 import { editorExtensions } from "./extensions.ts";
 
@@ -21,7 +22,11 @@ export default function Editor({ pageId, user, navigate }: { pageId: string; use
       if (status === "connected") {
         wasConnected = true;
         setCollabOnline(true);
-      } else if (status === "disconnected" && wasConnected) setCollabOnline(false);
+      } else if (status === "disconnected") {
+        if (wasConnected) setCollabOnline(false);
+        // A refused connection may mean the session ended: the sign-in screen takes over.
+        void checkSession();
+      }
     });
     setProvider(p);
     return () => {

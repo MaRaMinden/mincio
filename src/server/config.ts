@@ -7,6 +7,8 @@ export type Config = {
   dataDir: string;
   backupDir: string;
   backupKeep: number;
+  /** DS-2: start even if the database holds migrations this build does not know. */
+  allowUnknownMigrations: boolean;
   publicUrl: string;
   authSecret: string;
   oidc: { issuer: string; clientId: string; clientSecret: string } | null;
@@ -27,6 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     backupDir: env.BACKUP_DIR ?? join(dataDir, "backups"),
     backupKeep: Math.max(1, Number(env.BACKUP_KEEP ?? 7) || 7),
+    allowUnknownMigrations: env.MINCIO_ALLOW_UNKNOWN_MIGRATIONS === "1",
     port: Number(env.PORT ?? 3000),
     dataDir,
     publicUrl,
