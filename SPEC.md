@@ -1,6 +1,6 @@
 # mincio – v1 spec and architecture
 
-Owner: Matteo Ramin. Moved from the planning doc on 2026-12-15; this file is now the only source of truth. Change it through pull requests.
+This file is now the only source of truth. Change it through pull requests.
 
 ## Summary
 
