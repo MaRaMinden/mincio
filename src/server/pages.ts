@@ -207,15 +207,17 @@ export function listTrash(db: DB): TrashedPage[] {
 
 /**
  * PG-4, SE-1: up to 10 untrashed pages, databases and rows whose title contains `q` (ignoring case and
- * accents, so "uber" finds "Übergabe"); titles that start with it first.
+ * accents, so "uber" finds "Übergabe"); titles that start with it first. `exclude` is a page to leave out
+ * (the @-list never offers the page being edited).
  */
-export function lookupTitles(db: DB, q: string): TitleHit[] {
+export function lookupTitles(db: DB, q: string, exclude?: string): TitleHit[] {
   const select = `select p.id, p.kind, p.title, parent.title as parentTitle from pages p
     left join pages parent on parent.id = p.parent_id
-    where p.deleted_at is null`;
-  if (q === "") return db.prepare(`${select} order by p.updated_at desc, p.id desc limit 10`).all() as TitleHit[];
+    where p.deleted_at is null and p.id is not ?`;
+  const skip = exclude ?? null;
+  if (q === "") return db.prepare(`${select} order by p.updated_at desc, p.id desc limit 10`).all(skip) as TitleHit[];
   const needle = sortKey(q);
-  const hits = db.prepare(`${select} and instr(sortkey(p.title), ?) > 0`).all(needle) as TitleHit[];
+  const hits = db.prepare(`${select} and instr(sortkey(p.title), ?) > 0`).all(skip, needle) as TitleHit[];
   const rank = (h: TitleHit) => (sortKey(h.title).startsWith(needle) ? 0 : 1);
   return hits.sort((a, b) => rank(a) - rank(b) || compareTitles(a, b)).slice(0, 10);
 }

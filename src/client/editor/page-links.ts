@@ -8,9 +8,19 @@ import { PageLinkList, type PageLinkListHandle } from "./PageLinkList.tsx";
 export type PageLinksOptions = {
   /** Opens an in-app path (React Router), so a click on a page link does not reload the app. */
   navigate: (href: string) => void;
+  /** The page being edited, which the @-list leaves out. */
+  pageId: string;
 };
 
 const MAX_LINK_TEXT = 500;
+
+/** The /p/<id> path of a plain left click on a page link, or null for anything else. */
+function pageHref(event: MouseEvent): string | null {
+  const anchor = (event.target as HTMLElement | null)?.closest?.("a");
+  const href = anchor?.getAttribute("href") ?? "";
+  if (!href.startsWith("/p/") || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return null;
+  return href;
+}
 
 /**
  * PG-4: @-links. Typing @ opens a list of pages; picking one inserts an ordinary link
@@ -23,7 +33,7 @@ export const PageLinks = Extension.create<PageLinksOptions>({
   priority: 1000,
 
   addOptions() {
-    return { navigate: () => {} };
+    return { navigate: () => {}, pageId: "" };
   },
 
   addProseMirrorPlugins() {
@@ -36,7 +46,7 @@ export const PageLinks = Extension.create<PageLinksOptions>({
         pluginKey: new PluginKey("pageLinkSuggestion"),
         char: "@",
         allowSpaces: true,
-        items: ({ query }) => api<{ hits: TitleHit[] }>(`/api/titles?q=${encodeURIComponent(query)}`).then((r) => r.hits).catch(() => []),
+        items: ({ query }) => api<{ hits: TitleHit[] }>(`/api/titles?q=${encodeURIComponent(query)}&exclude=${encodeURIComponent(this.options.pageId)}`).then((r) => r.hits).catch(() => []),
         command: ({ editor, range, props: hit }) => {
           editor
             .chain()
@@ -102,13 +112,20 @@ export const PageLinks = Extension.create<PageLinksOptions>({
             );
             return true;
           },
+          // ProseMirror calls this on mouseup, before Tiptap's Link opens a new tab; handling it here
+          // keeps a click on a page link inside this tab (client-side routing). Other links are left alone.
+          handleClick: (_view, _pos, event) => {
+            const href = pageHref(event);
+            if (href === null) return false;
+            event.preventDefault();
+            navigate(href);
+            return true;
+          },
           handleDOMEvents: {
+            // The anchor's own default (target="_blank") must not run either.
             click: (_view, event) => {
-              const anchor = (event.target as HTMLElement | null)?.closest?.("a");
-              const href = anchor?.getAttribute("href") ?? "";
-              if (!href.startsWith("/p/") || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return false;
+              if (pageHref(event) === null) return false;
               event.preventDefault();
-              navigate(href);
               return true;
             },
           },

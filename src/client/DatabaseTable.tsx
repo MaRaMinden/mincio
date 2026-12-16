@@ -7,7 +7,7 @@ import { FilterBar } from "./filters.tsx";
 import { useTableState, ViewTabs } from "./views.tsx";
 import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
-import { AddPropertyButton, Cell, NewRowInput, PropertyHeader, RowMenu, TitleCell } from "./properties.tsx";
+import { AddPropertyButton, Cell, PropertyHeader, RowMenu, TitleCell } from "./properties.tsx";
 
 /** One column of the table: the title, then a column per property (DB-2). DB-5 reorders them. */
 type Column = { id: string; header: (properties: Property[]) => React.ReactNode; cell: (row: RowSummary) => React.ReactNode };
@@ -27,7 +27,7 @@ function propertyColumn(property: Property, databaseId: string): Column {
 }
 
 // DB-1: a database shows its rows as a table with a title column, and "+ New row" adds one and opens it.
-// DB-7: cells and titles are edited in the table; a "New row…" line at the bottom adds rows inline.
+// DB-7: cells are edited in the table; the Name cell links to the row page; "+ New row" above and below the table adds rows.
 export function DatabaseTable({ databaseId }: { databaseId: string }) {
   const navigate = useNavigate();
   // DB-4, DB-5, DB-6: the filters and sort live in the URL (and in the open saved view); only complete filters are kept.
@@ -52,9 +52,11 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
     <section aria-label="Table">
       <ViewTabs table={table} />
       <div className="table-bar">
-        <FilterBar properties={properties} filters={shown} onChange={(next) => setState({ filters: next, sort: sortGone ? null : sort })} />
-        <div className="table-actions">
+        <div className="table-tools">
           <SortButton properties={properties} sort={sortGone ? null : sort} onChange={(next) => setState({ filters: shown, sort: next })} />
+          <FilterBar properties={properties} filters={shown} onChange={(next) => setState({ filters: next, sort: sortGone ? null : sort })} />
+        </div>
+        <div className="table-actions">
           <button type="button" className="btn btn-primary" onClick={addRow}>+ New row</button>
         </div>
       </div>
@@ -62,6 +64,7 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
         <table className="table" aria-label="Rows">
           <thead>
             <tr>
+              <th scope="col" className="th-menu" />
               {columns.map((c) => (
                 <th key={c.id} scope="col">{c.header(properties)}</th>
               ))}
@@ -75,22 +78,17 @@ export function DatabaseTable({ databaseId }: { databaseId: string }) {
           <tbody>
             {data?.rows.map((row) => (
               <tr key={row.id}>
+                <td className="td-menu"><RowMenu row={row} /></td>
                 {columns.map((c) => (
                   <td key={c.id}>{c.cell(row)}</td>
                 ))}
-                <td className="td-menu"><RowMenu row={row} /></td>
-              </tr>
-            ))}
-            {data && (
-              <tr>
-                <td><NewRowInput databaseId={databaseId} /></td>
-                {columns.slice(1).map((c) => <td key={c.id} />)}
                 <td />
               </tr>
-            )}
+            ))}
           </tbody>
         </table>
       </div>
+      {data && <button type="button" className="btn table-add-row" onClick={addRow}>+ New row</button>}
       {data && (
         <p className="muted table-count">
           {data.total} {data.total === 1 ? "row" : "rows"}

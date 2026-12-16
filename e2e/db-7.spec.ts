@@ -143,5 +143,5 @@ test("DB-7: a row page has no ··· menu of its own", async ({ page }) => {
   await page.goto(`/p/${database}`);
   await page.getByRole("table", { name: "Rows" }).getByRole("link", { name: "Bo", exact: true }).click();
   await expect(page.getByLabel("Page title")).toHaveValue("Bo");
-  await expect(page.getByRole("button", { name: /^Page actions/ })).toHaveCount(0);
+  await expect(page.locator("header.page-bar").getByRole("button")).toHaveCount(0);
 });

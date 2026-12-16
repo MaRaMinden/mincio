@@ -73,7 +73,7 @@ test("PG-1: a move made in browser A appears in browser B within 1 s, without re
 test("PG-1: hovering a sidebar row shows its ··· menu with New sub-page, New sub-database, Move to… and Delete, and the page bar has no ··· menu", async ({ page }) => {
   await signIn(page);
   await createPage(page, "Menu page");
-  await expect(page.getByRole("banner").getByRole("button", { name: /^Page actions/ })).toHaveCount(0);
+  await expect(page.locator("header.page-bar").getByRole("button")).toHaveCount(0);
   const row = page.getByRole("navigation", { name: "Pages" }).locator(".tree-row").filter({ has: page.getByRole("link", { name: "Menu page", exact: true }) });
   const button = row.getByRole("button", { name: "Page actions for Menu page" });
   await row.hover();
