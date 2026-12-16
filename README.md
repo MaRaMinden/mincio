@@ -1,11 +1,15 @@
 # mincio
 
-A minimal, fast, self-hosted alternative to Notion for small teams working with AI assistants. One container, one SQLite file.
+A minimal, fast, self-hosted tool for small teams working with AI assistants. It runs as one container with one SQLite file.
 
-- **Pages** written together in real time, with images, @-links and a trash.
-- **Databases** with text, number, select and relation properties, filters, sorting, saved views and a page for every row.
+**Aim:** Provide a parsimonious, no-nonsense European alternative to tools like Notion that just works.
+
+**Features:**
+
+- **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page and a trash.
+- **Databases** with text, number, select and relation properties, two-sided relations between databases, filters, sorting, saved views and a page for every row.
 - **Search** with Ctrl/Cmd+K over titles and page text.
-- **Read-only AI access** over MCP, through OAuth or a personal API key. AI never writes into the workspace.
+- **Read-only AI access.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. AI never writes into the workspace.
 
 **Status:** v1 release candidate, not yet tagged. Requirements: [SPEC.md](SPEC.md).
 
