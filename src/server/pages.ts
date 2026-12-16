@@ -155,17 +155,21 @@ export function listRows(
     | { id: string; title: string }
     | undefined;
   if (!database) return null;
-  const where = filterSql(db, databaseId, options.filters ?? []);
-  const sort = sortSql(db, databaseId, options.sort);
+  const properties = listProperties(db, databaseId); // once: it counts the rows of every select option
+  const where = filterSql(db, databaseId, options.filters ?? [], properties);
+  const sort = sortSql(db, databaseId, options.sort, properties);
   const found = db
     .prepare(`select r.id, r.title from pages r ${sort.join} where r.parent_id = ? and r.kind = 'row' and r.deleted_at is null ${where.sql} order by ${sort.order}`)
     .all(...sort.params, databaseId, ...where.params) as { id: string; title: string }[];
-  const cells = loadCells(db, databaseId);
-  const links = loadLinks(db, databaseId);
+  const total = (db.prepare("select count(*) as n from pages where parent_id = ? and kind = 'row' and deleted_at is null").get(databaseId) as { n: number }).n;
   const start = options.offset ?? 0;
   const slice = found.slice(start, options.limit === undefined ? undefined : start + options.limit);
+  // NF-2: cells and links are loaded only for the rows that are returned.
+  const wanted = slice.length === total ? undefined : slice.map((r) => r.id);
+  const cells = loadCells(db, databaseId, wanted);
+  const links = loadLinks(db, databaseId, wanted);
   const rows = slice.map((r) => ({ ...r, cells: cells.get(r.id) ?? {}, links: links.get(r.id) ?? {} }));
-  return { database, properties: listProperties(db, databaseId), rows, total: found.length };
+  return { database, properties, rows, total: found.length };
 }
 
 /** DB-1: a row opened as a page. Null for a missing or trashed row, or for anything that is not a row. */

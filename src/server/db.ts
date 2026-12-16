@@ -6,6 +6,8 @@ export type DB = Database.Database;
 
 /** Text without case and accents: ä is a, ß is ss. */
 export function sortKey(s: string): string {
+  // NF-2: plain ASCII (most text) needs no normalizing.
+  if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase();
   return s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase();
 }
 
