@@ -18,13 +18,13 @@ Each issue's tests are written from its SPEC.md checks before the code:
 
 1. The plan lists the test titles (one or more per check, each starting with the ID) and, for e2e tests, the roles and labels the UI will use.
 2. The first commit holds only these tests. Run them once and make sure they fail for the right reason (the feature is missing), not because of a typo or setup error.
-3. Then implement until `npm run check` passes.
+3. Then implement until the local checks pass: `npm run typecheck`, `npm test`, and the e2e specs of the IDs the change touches (`npx playwright test e2e/<id>`). The full e2e suite runs in CI. Run all of it locally (`npm run check`) only when the change touches shared test helpers or moves UI that many specs rely on.
 4. Never change a test just to make it pass. If a test was wrong, fix it and say why in the PR description.
 5. Before pushing, the owner tests the change by hand (see "Local check before pushing").
 
 ## Local check before pushing
 
-Every change that runs in the app is tried by hand on a hot-reloading dev instance after `npm run check` passes and before anything is pushed, so CI only runs on changes the owner has seen working.
+Every change that runs in the app is tried by hand on a hot-reloading dev instance after the local checks pass (see "Tests first") and before anything is pushed, so CI only runs on changes the owner has seen working.
 
 1. Start `npm run dev` in the background in this checkout. It prints the URL to open; each checkout has its own ports, so parallel worktrees don't collide.
 2. Create the accounts the change needs with `npm run user -- add <email> [name]` (two for anything collaborative or live, such as co-editing or change events). These are local test accounts: print each email and password in chat.
@@ -36,7 +36,7 @@ Changes that cannot be seen in the app (tests only, scripts, docs) skip this che
 
 ## Definition of done for a PR
 
-1. `npm run check` passes (typecheck, build, unit tests, e2e tests).
+1. CI passes (typecheck, build, unit tests, all e2e tests); locally, the checks from "Tests first" passed before the owner's check.
 2. Every check of the issue's ID has a test named with the ID, and `npm run requirements` shows the ID as `tested`.
 3. UI matches the screenshot in `docs/design/` roughly (UI-1) and uses only tokens (UI-2).
 4. New migrations, if any, are added and tested; old migrations are never edited.
