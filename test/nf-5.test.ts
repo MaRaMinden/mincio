@@ -63,7 +63,7 @@ before(async () => {
     }
   })();
   const { key } = await createKey(s);
-  client = new Client({ name: "suction-test", version: "0" });
+  client = new Client({ name: "mincio-test", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(s.url, { requestInit: { headers: { authorization: `Bearer ${key}` } } }));
 });
 
