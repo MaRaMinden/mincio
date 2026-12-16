@@ -12,9 +12,9 @@ async function openSettings(page: Page) {
   await page.getByRole("link", { name: "Settings" }).click();
 }
 
-/** Creates a key in settings and returns it; `write` ticks "Allow writing". */
-async function createKey(page: Page, name: string, write: boolean) {
-  await openSettings(page);
+/** Creates a key in settings and returns it; `write` ticks "Allow writing". `open` goes to Settings first. */
+async function createKey(page: Page, name: string, write: boolean, { open = true } = {}) {
+  if (open) await openSettings(page);
   await page.getByRole("textbox", { name: "Key name" }).fill(name);
   if (write) await page.getByRole("checkbox", { name: "Allow writing" }).check();
   await page.getByRole("button", { name: "Create key" }).click();
@@ -34,7 +34,7 @@ async function mcp(baseURL: string, key: string) {
 }
 
 test("AI-6: text added with edit_page shows within 1 s in a browser that has the page open, with the AI marker", async ({ page, baseURL }) => {
-  await signIn(page, "e2e-ai-account.json");
+  await signIn(page, "e2e-ai-write-account.json");
   const name = `Helper ${randomBytes(3).toString("hex")}`;
   const key = await createKey(page, name, true);
   const ai = await mcp(baseURL!, key);
@@ -54,11 +54,12 @@ test("AI-6: text added with edit_page shows within 1 s in a browser that has the
 });
 
 test("AI-6: a key created in settings with Allow writing is listed as can write", async ({ page }) => {
-  await signIn(page, "e2e-ai-account.json");
+  await signIn(page, "e2e-ai-write-account.json");
   const suffix = randomBytes(3).toString("hex");
   await createKey(page, `Writer ${suffix}`, true);
-  await page.reload();
-  await createKey(page, `Reader ${suffix}`, false);
+  // Still on Settings: the form is empty again and "Allow writing" unticked.
+  await expect(page.getByRole("checkbox", { name: "Allow writing" })).not.toBeChecked();
+  await createKey(page, `Reader ${suffix}`, false, { open: false });
   const keys = page.getByRole("list", { name: "API keys" });
   await expect(keys.getByRole("listitem").filter({ hasText: `Writer ${suffix}` })).toContainText("can write");
   await expect(keys.getByRole("listitem").filter({ hasText: `Reader ${suffix}` })).not.toContainText("can write");
@@ -82,7 +83,7 @@ test("AI-6: the consent page of an app that asks for write shows an unticked Als
     state: "w",
   });
   await page.goto(`/api/auth/oauth2/authorize?${authorize}`);
-  const { email, password } = account("e2e-ai-account.json");
+  const { email, password } = account("e2e-ai-write-account.json");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

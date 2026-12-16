@@ -38,6 +38,9 @@ const coeditorPassword = await addUser(auth, coeditorEmail, "Cursor Tester");
 // A fourth account for AI sign-in (AI-2): keys and app authorizations belong to one user.
 const aiEmail = "ai@example.org";
 const aiPassword = await addUser(auth, aiEmail, "AI Tester");
+// A fifth account for AI writes (AI-6), so its keys and apps never show up in AI-2's lists.
+const aiWriteEmail = "ai-write@example.org";
+const aiWritePassword = await addUser(auth, aiWriteEmail, "AI Write Tester");
 db.close();
 
 mkdirSync(join(root, "test-results"), { recursive: true });
@@ -51,5 +54,6 @@ writeFileSync(
   JSON.stringify({ email: coeditorEmail, password: coeditorPassword }),
 );
 writeFileSync(join(root, "test-results", "e2e-ai-account.json"), JSON.stringify({ email: aiEmail, password: aiPassword }));
+writeFileSync(join(root, "test-results", "e2e-ai-write-account.json"), JSON.stringify({ email: aiWriteEmail, password: aiWritePassword }));
 
 await import("../src/server/main.ts");
