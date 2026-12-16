@@ -1,117 +1,113 @@
-# Staging and production on a VPS
+# Running mincio for a team
 
-The maintainers' setup: one VPS runs Caddy, staging (`:main`, redeployed on every merge by `.github/workflows/deploy-staging.yml`) and production (a pinned release, `MINCIO_VERSION`), from the files in `deploy/`. For a single instance, use the README instead. Accounts and OIDC sign-in work as described there, with `app-staging` or `app-production` as the service name and `staging.env` or `production.env` as the settings file.
+This guide works on any server: a rented VPS, a machine in the office, or a server someone on the team already runs. It says what mincio needs and what the person hosting it has to take care of. [deploy-vps.md](deploy-vps.md) is one worked example, step by step, on a fresh VPS with Caddy.
 
-## 1. VPS and domain
+To try mincio on your own computer, the README's [Run it](../README.md#run-it) is enough.
 
-- 2 vCPUs, 4 GB RAM, Ubuntu 24.04+, German data centre (e.g. Hetzner CX23, Netcup VPS 1000), your SSH key added.
-- **Switch on the provider's automatic daily backups** (DS-1). They are a second layer next to the app's own backups below.
-- DNS `A` (and `AAAA`) records for the staging and production domains → the VPS.
+## What mincio needs
 
-## 2. Docker, firewall, deploy user
+- **Docker** (with Compose, or any tool that runs a container). The image is `ghcr.io/maraminden/mincio`. It listens on port 3000 and keeps everything in `/data`.
+- **A persistent volume for `/data`.** It holds the database (`mincio.db` plus its `-wal` and `-shm` files) and the backups. If it is lost, the workspace is lost.
+- **A domain with HTTPS** in front of port 3000. Any reverse proxy works (Caddy, nginx, Traefik, the host's own), as long as it:
+  - forwards **WebSockets** (`/api/collab`, live page editing);
+  - does not buffer **server-sent events** (`/api/events`, which updates other people's screens);
+  - accepts request bodies of at least **5 MB** (image uploads; nginx's default is 1 MB).
+- **Small hardware is enough:** 1–2 CPU cores and 1–2 GB of free RAM for a team of up to 10.
 
-As root:
+## Run it
 
-```sh
-apt update && apt upgrade -y
-curl -fsSL https://get.docker.com | sh
-ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
-adduser --disabled-password --gecos "" deploy
-usermod -aG docker deploy
-mkdir -p /opt/mincio /home/deploy/.ssh && chown deploy:deploy /opt/mincio
-```
-
-On your computer, make a key for GitHub Actions and put its public half on the server:
+Use the repository's [docker-compose.yml](../docker-compose.yml) and [.env.example](../.env.example), or the same settings in the host's own tooling:
 
 ```sh
-ssh-keygen -t ed25519 -f mincio-deploy -N "" -C github-deploy
+mkdir mincio && cd mincio
+curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/mincio/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/MaRaMinden/mincio/main/.env.example -o .env
+# edit .env (below), then:
+docker compose up -d
 ```
 
-```sh
-echo "<contents of mincio-deploy.pub>" >> /home/deploy/.ssh/authorized_keys
-chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
-```
+If the reverse proxy runs on the same machine, it can reach mincio on `localhost:3000`. Then bind the port to the machine itself (`127.0.0.1:3000:3000` under `ports:`), so nobody reaches mincio around the proxy.
 
-## 3. Deploy files
+### Settings (`.env`)
 
-As `deploy`:
-
-```sh
-cd /opt/mincio
-base=https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy
-curl -fsSLO $base/docker-compose.yml
-curl -fsSLO $base/Caddyfile
-curl -fsSL $base/staging.env.example -o staging.env
-echo "STAGING_DOMAIN=staging.mincio.example.org" > .env
-```
-
-In `staging.env`, set `PUBLIC_URL=https://staging.mincio.example.org` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`).
-
-For production, uncomment `app-production` in `docker-compose.yml` and its block in `Caddyfile`, add `PRODUCTION_DOMAIN=…` to `.env` and `PRODUCTION_DOMAIN: ${PRODUCTION_DOMAIN}` under Caddy's `environment`, and create `production.env` the same way with its own secret.
-
-While the image package is private, log the server in to the registry with a classic token that has only `read:packages`:
-
-```sh
-echo <token> | docker login ghcr.io -u <github user> --password-stdin
-```
-
-## 4. GitHub secrets
-
-Repository → Settings → Secrets and variables → Actions:
-
-| Name | Value |
+| Setting | What to put |
 | --- | --- |
-| `STAGING_HOST` | the VPS's IP or domain |
-| `STAGING_USER` | `deploy` |
-| `STAGING_SSH_KEY` | the private key `mincio-deploy` |
+| `PUBLIC_URL` | The HTTPS address people open, without a trailing slash, e.g. `https://mincio.example.org`. Sign-in, the AI connection and the Authentik redirect depend on it being exact. |
+| `BETTER_AUTH_SECRET` | 32+ random characters: `openssl rand -base64 32`. Keep it; changing it signs everyone out and breaks AI connections. |
+| `MINCIO_VERSION` | The release to run: `1.0.0` pins one exactly (recommended for a team), `1` follows the newest 1.x. Never `main` or `latest` for real work. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional: sign-in with Authentik or another OIDC provider (below). |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Optional: where nightly backups go (default `/data/backups`) and how many to keep (default 7). |
 
-Then delete the private key locally or move it to a password manager.
+After changing `.env`: `docker compose up -d`.
 
-## 5. Start and check
+### Check it runs
+
+`https://<your domain>/health` answers `{"ok":true,"version":"1.0.0"}`. Point an uptime monitor at it (e.g. UptimeRobot) so someone hears when it is down.
+
+## Accounts
+
+There is no sign-up page. Create accounts on the server; the command prints the password:
 
 ```sh
-cd /opt/mincio && docker compose up -d
+docker compose exec mincio node src/server/cli.ts user add someone@example.org "Their Name"
 ```
 
-Or re-run the latest "Deploy staging" workflow. Caddy fetches the certificates itself. `https://<domain>/health` answers `{"ok":true,"version":"…"}`; point an uptime monitor (e.g. UptimeRobot) at it.
+Also `user reset-password <email>` and `user remove <email>`. (Replace `mincio` with the service or container name if yours differs.)
 
-**Production** runs a pinned version, never `:latest`: put `MINCIO_VERSION=1.0.0` in `/opt/mincio/.env` (compose fails without it). `/health` shows the running version.
+### Sign-in with Authentik (or another OIDC provider)
 
-**Release** (REL-1), from an up-to-date `main` whose CI is green:
+1. In Authentik, create an OAuth2/OpenID provider (confidential client, scopes `openid email profile`, redirect URI `<PUBLIC_URL>/api/auth/callback/authentik`) and an application for it.
+2. Put the issuer URL (e.g. `https://auth.example.org/application/o/mincio`), client ID and client secret into `.env` and restart.
+3. **Bind the application to the team's group** (Applications → mincio → Policy / Group / User Bindings). Everyone Authentik lets into the application gets full access to the workspace.
+4. **Turn off self-service email changes** in Authentik (System → Settings, "Allow users to change email", or remove the email field from the user settings flow). mincio links an Authentik sign-in to an existing account with the same email, but only when Authentik reports that email as verified; this rule makes sure nobody can claim a teammate's address.
+
+## Backups
+
+**What mincio does by itself:**
+
+- Every night at 03:00 (the container's time zone: UTC unless `TZ` is set) it writes `nightly-<time>.db` to `/data/backups/` and keeps the newest 7.
+- Before an update changes the database, it writes `pre-migration-<time>-to-<migration>.db` there.
+- A backup on demand, safe while mincio runs:
+
+  ```sh
+  docker compose exec mincio node src/server/cli.ts backup /data/backups/manual.db
+  ```
+
+Each file is a complete database. Don't copy `mincio.db` itself while mincio runs: it can miss or tear recent changes.
+
+**What the host has to add:** the backups sit in the same volume as the data, so a broken disk or a deleted volume takes both. Copy `/data/backups` to somewhere else every night, after 03:00: the server's own backup system, the hosting provider's snapshots, or a tool such as [restic](https://restic.net) to a second provider ([example cron job](deploy-vps.md#6-backups-and-restore)). Find the folder on the host with `docker volume inspect <project>_mincio_data`.
+
+### Restore
 
 ```sh
-git tag v1.2.3 && git push origin v1.2.3     # release.yml publishes :1, :1.2, :1.2.3 and :latest
-gh release create v1.2.3 --generate-notes     # add --prerelease for v1.2.3-rc.1
-```
-
-A tag with a suffix (`v1.2.3-rc.1`) publishes only `:1.2.3-rc.1`, so it can run on staging first without becoming `:latest`. Migrations are additive (CLAUDE.md), so the previous release can still read the data of the new one. **Update production:** set the new `MINCIO_VERSION`, then `docker compose pull app-production && docker compose up -d app-production`. The app snapshots the database first when migrations are pending (section 6).
-
-Before enabling Authentik sign-in on staging or production, follow the two Authentik rules in the README (bind the application to a group; turn off self-service email changes). mincio itself links accounts only for a verified email.
-
-## 6. Backups and restore
-
-The app writes a backup to `/data/backups/` every night (newest `BACKUP_KEEP`, default 7) and a `pre-migration-<time>-to-<migration>.db` snapshot whenever a start would run migrations. On the VPS, the volume is `<project>_staging_data` (`docker volume inspect`). Each file is a complete database.
-
-**Restore** (replace `app-staging` with `app-production` as needed):
-
-```sh
-cd /opt/mincio
-docker compose stop app-staging
-docker compose run --rm --no-deps --entrypoint sh app-staging -c \
+docker compose stop mincio
+docker compose run --rm --no-deps --entrypoint sh mincio -c \
   'rm -f /data/mincio.db-wal /data/mincio.db-shm && cp /data/backups/<file>.db /data/mincio.db'
-docker compose start app-staging
+docker compose start mincio
 ```
 
-Check that the data is there before deleting anything. **Roll back a release:** set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration-*` snapshot as above, and `docker compose up -d`. Without the restore the old version refuses to start on the newer database and names the migration; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` overrides that, but only for a release that is known to be compatible. The file name shows the migration it was taken for. Do one drill like this before real work moves in.
+Check that the data is there before deleting anything. **Try this once** before the team moves real work in (a restore drill), and once from the off-site copy too.
 
-**Off-site copy.** The backups share a disk with the data, so copy them to a second provider from the host. With [restic](https://restic.net) to any S3-compatible bucket or SFTP target:
+## Updates and rollback
+
+Releases follow [SemVer](https://semver.org): patch versions fix bugs, minor versions add features (their database changes only add tables and columns), a major version may need manual steps and says so in its [release notes](https://github.com/MaRaMinden/mincio/releases).
+
+**Update:** read the release notes, set the new `MINCIO_VERSION` in `.env`, then:
 
 ```sh
-# one-time: restic -r <repository> init   (keep the password in a password manager)
-# /etc/cron.d/mincio-offsite, as root, every night after the 03:00 backup:
-30 4 * * * root RESTIC_REPOSITORY=<repository> RESTIC_PASSWORD_FILE=/root/.restic-password \
-  restic backup /var/lib/docker/volumes/mincio_staging_data/_data/backups \
-  && restic forget --keep-daily 14 --keep-weekly 8 --prune
+docker compose pull && docker compose up -d
 ```
 
-Restore from it with `restic restore latest --target /tmp/restore`, then put a file back as above. Try a restore from the second provider once, too.
+If the update changes the database, mincio saves a `pre-migration` snapshot first. `/health` shows the version now running.
+
+**Roll back:** set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration-*` snapshot (above) and `docker compose up -d`. Without the restore, an older version refuses to start on a database a newer one has changed, and names the change; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` overrides that, but only use it when the release notes say the versions are compatible.
+
+## Checklist for the person hosting it
+
+- [ ] HTTPS works, and `PUBLIC_URL` is exactly that address.
+- [ ] `MINCIO_VERSION` is a pinned release.
+- [ ] `/data` is a persistent volume; nightly files appear in `/data/backups`.
+- [ ] `/data/backups` is copied off the machine every night.
+- [ ] A restore has been tried once.
+- [ ] With Authentik: the application is bound to the team's group, and self-service email changes are off.
+- [ ] An uptime monitor watches `/health`.

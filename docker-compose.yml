@@ -1,6 +1,6 @@
 # One mincio instance, for trying it out or for a small server.
 # Copy .env.example to .env, fill it in, then run: docker compose up -d
-# (deploy/docker-compose.yml is the maintainers' VPS setup with Caddy, staging and production.)
+# For a team on a server see docs/deploy.md; deploy/ holds the VPS example (docs/deploy-vps.md).
 services:
   mincio:
     image: ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}
