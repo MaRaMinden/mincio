@@ -4,21 +4,11 @@ import type { RowResponse, RowsResponse } from "../src/shared/databases.ts";
 import type { Mutation } from "../src/shared/pages.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
 import { applyMutation } from "../src/server/pages.ts";
-import { addUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "db3@example.org", "Dana");
-  const cookie = sessionCookie(await signIn(instance.app, "db3@example.org", password));
-  const userId = (instance.db.prepare(`select id from "user" where email = ?`).get("db3@example.org") as { id: string }).id;
-  const send = (m: Mutation) =>
-    instance.app.request("/api/mutations", {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json" },
-      body: JSON.stringify(m),
-    });
-  const get = (path: string) => instance.app.request(path, { headers: { cookie } });
+  const instance = await baseSignedIn("db3@example.org", "Dana");
+  const { send, get, userId } = instance;
   const rows = async (d: string) => (await (await get(`/api/databases/${d}/rows`)).json()) as RowsResponse;
   const row = async (r: string) => (await (await get(`/api/rows/${r}`)).json()) as RowResponse;
   /** A database with rows titled by `titles`. */

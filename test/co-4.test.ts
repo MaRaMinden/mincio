@@ -6,22 +6,13 @@ import { Mutation, type TreePage } from "../src/shared/pages.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
 import type { DB } from "../src/server/db.ts";
 import { applyMutation, listTrash, MutationError } from "../src/server/pages.ts";
-import { addUser } from "../src/server/users.ts";
-import { ROOT, sessionCookie, setup, signIn } from "./helpers.ts";
+import { ROOT, signedIn as baseSignedIn } from "./helpers.ts";
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "co@example.org", "Cleo");
-  const cookie = sessionCookie(await signIn(instance.app, "co@example.org", password));
-  const send = (m: Mutation) =>
-    instance.app.request("/api/mutations", {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json" },
-      body: JSON.stringify(m),
-    });
+  const instance = await baseSignedIn("co@example.org", "Cleo");
+  const { cookie, send, userId } = instance;
   const tree = async () =>
     ((await (await instance.app.request("/api/pages", { headers: { cookie } })).json()) as { pages: TreePage[] }).pages;
-  const userId = (instance.db.prepare(`select id from "user" where email = ?`).get("co@example.org") as { id: string }).id;
   return { ...instance, cookie, send, tree, userId };
 }
 

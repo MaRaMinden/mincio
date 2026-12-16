@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pageIdFromUrl } from "../src/shared/pages.ts";
-import { addUser } from "../src/server/users.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 type Sent = { type: string; [key: string]: unknown };
 type Hit = { id: string; kind: string; title: string; parentTitle: string | null };
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "pg4@example.org", "Pat");
-  const cookie = sessionCookie(await signIn(instance.app, "pg4@example.org", password));
+  const instance = await baseSignedIn("pg4@example.org", "Pat");
+  const { cookie } = instance;
   const send = (m: Sent) =>
     instance.app.request("/api/mutations", {
       method: "POST",

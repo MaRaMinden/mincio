@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
+import type { Mutation } from "../src/shared/pages.ts";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/server/app.ts";
 import { createAuth } from "../src/server/auth.ts";
@@ -14,11 +15,33 @@ import { addUser } from "../src/server/users.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
 
-/** A fresh, migrated mincio instance in a temporary folder. */
-export function setup(options: { clientDir?: string } = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), "mincio-test-"));
+const tempDirs: string[] = [];
+const openDbs: ReturnType<typeof openDatabase>[] = [];
+
+// Every folder and database a test makes is removed when the test process ends (each file runs in its own process).
+process.on("exit", () => {
+  for (const db of openDbs) {
+    try {
+      db.close();
+    } catch {}
+  }
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A temporary folder that is removed when the test process ends. */
+export function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `mincio-test-${prefix}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+/** A fresh, migrated mincio instance in a temporary folder. `from` is a database file to start from instead of an empty one. */
+export function setup(options: { clientDir?: string; from?: string } = {}) {
+  const dataDir = tempDir("data");
+  if (options.from) copyFileSync(options.from, join(dataDir, "mincio.db"));
   const config = loadConfig({ DATA_DIR: dataDir, PUBLIC_URL: "http://localhost:3000" });
   const db = openDatabase(dataDir);
+  openDbs.push(db);
   migrate(db, join(ROOT, "migrations"));
   const auth = createAuth(db, config);
   const app = createApp(db, auth, config, options.clientDir);
@@ -39,11 +62,38 @@ export function sessionCookie(response: Response): string {
   return response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 }
 
+const templates = new Map<string, { file: string; password: string; cookie: string; userId: string }>();
+
+/**
+ * A fresh instance with one signed-in user. Hashing a password costs about 300 ms, twice (add user, sign in), so the
+ * first call per email in a test process does that once and keeps a copy of the database (user and session);
+ * every later call starts from that copy.
+ */
+export async function signedIn(email = "user@example.org", name = "Test User") {
+  const key = `${email}\n${name}`;
+  let template = templates.get(key);
+  if (!template) {
+    const first = setup();
+    const password = await addUser(first.auth, email, name);
+    const cookie = sessionCookie(await signIn(first.app, email, password));
+    const userId = (first.db.prepare(`select id from "user" where email = ?`).get(email) as { id: string }).id;
+    const file = join(tempDir("template"), "mincio.db");
+    first.db.prepare("vacuum into ?").run(file);
+    template = { file, password, cookie, userId };
+    templates.set(key, template);
+  }
+  const instance = setup({ from: template.file });
+  const { cookie, userId } = template;
+  const send = (m: Mutation) =>
+    instance.app.request("/api/mutations", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(m) });
+  const get = (path: string) => instance.app.request(path, { headers: { cookie } });
+  return { ...instance, email, password: template.password, cookie, userId, send, get };
+}
+
 /** A running mincio server on a free port, with one signed-in user (AI-1, AI-2). */
 export async function running(email = "ai@example.org") {
-  const instance = setup();
-  const password = await addUser(instance.auth, email, "Ada");
-  const cookie = sessionCookie(await signIn(instance.app, email, password));
+  const instance = await signedIn(email, "Ada");
+  const { password, cookie } = instance;
   const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
     const s = serve({ fetch: instance.app.fetch, port: 0 }, () => resolve(s));
   });

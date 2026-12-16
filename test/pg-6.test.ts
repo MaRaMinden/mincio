@@ -2,16 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { addUser } from "../src/server/users.ts";
-import { sessionCookie, setup, signIn } from "./helpers.ts";
+import { signedIn as baseSignedIn } from "./helpers.ts";
 
 type Sent = { type: string; [key: string]: unknown };
 type TrashEntry = { id: string; kind: string; title: string; deletedAt: string };
 
 async function signedIn() {
-  const instance = setup();
-  const password = await addUser(instance.auth, "pg6@example.org", "Pat");
-  const cookie = sessionCookie(await signIn(instance.app, "pg6@example.org", password));
+  const instance = await baseSignedIn("pg6@example.org", "Pat");
+  const { cookie } = instance;
   const send = (m: Sent) =>
     instance.app.request("/api/mutations", {
       method: "POST",

@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer, request } from "node:http";
+import { isPublicApiRoute } from "../src/server/app.ts";
 import { createCollab } from "../src/server/collab.ts";
 import { addUser } from "../src/server/users.ts";
 import { sessionCookie, setup, signIn } from "./helpers.ts";
 
-const isPublic = (path: string) => path.startsWith("/api/auth/") || path === "/api/config";
-
 test("AC-3: every non-public /api route returns 401 without credentials", async () => {
   const { app } = setup();
   const routes = app.routes.filter(
-    (r) => r.path.startsWith("/api/") && !r.path.includes("*") && !isPublic(r.path) && r.method !== "ALL",
+    (r) => r.path.startsWith("/api/") && !r.path.includes("*") && !isPublicApiRoute(r.path) && r.method !== "ALL",
   );
   assert.ok(routes.length > 0, "the route list should contain protected routes");
   for (const route of routes) {

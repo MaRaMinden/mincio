@@ -33,6 +33,11 @@ type Env = {
 /** Routes that answer without a session. Every other /api route needs one (AC-3). */
 export const PUBLIC_API_ROUTES = ["/api/auth/*", "/api/config"];
 
+/** True when `path` is one of PUBLIC_API_ROUTES; a trailing `/*` matches everything below that prefix. */
+export function isPublicApiRoute(path: string): boolean {
+  return PUBLIC_API_ROUTES.some((route) => (route.endsWith("/*") ? path.startsWith(route.slice(0, -1)) : path === route));
+}
+
 /**
  * The only /api routes that also accept a personal API key (AI-5): read-only GETs.
  * Every other /api route needs a session, so a key can never change data (AI-2).
@@ -120,6 +125,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   // AC-3: everything else under /api needs a valid session. OAuth tokens are for /mcp only and API keys
   // for /mcp and the routes in API_KEY_ROUTES (AI-2, AI-5), so no AI credential can reach a route that changes data.
   app.use("/api/*", async (c, next) => {
+    if (isPublicApiRoute(c.req.path)) return next();
     const principal = await authenticate(c.req.raw);
     const keyAllowed = API_KEY_ROUTES.some((r) => r.method === c.req.method && r.path.test(c.req.path));
     if (principal?.via !== "session" && !(keyAllowed && principal?.via === "api-key")) return c.json({ error: "Not signed in" }, 401);
