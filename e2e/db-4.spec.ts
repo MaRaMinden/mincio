@@ -64,8 +64,8 @@ test("DB-4: a relation filter picks a row of the linked database and shows only 
   await page.getByRole("menuitem", { name: "Company" }).click();
   const editor = page.getByRole("dialog", { name: "Filter Company" });
   await editor.getByLabel("Operator").selectOption("contains row");
-  await expect(editor.getByLabel("Row", { exact: true }).getByRole("option")).toHaveCount(3); // "Choose a row", Acme, Zeta
-  await editor.getByLabel("Row", { exact: true }).selectOption({ label: "Acme" });
+  await expect(editor.getByRole("combobox", { name: "Row", exact: true }).getByRole("option")).toHaveCount(3); // "Choose a row", Acme, Zeta
+  await editor.getByRole("combobox", { name: "Row", exact: true }).selectOption({ label: "Acme" });
   await expect(page.getByRole("button", { name: "Company contains Acme", exact: true })).toBeVisible();
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table.getByRole("link", { name: "Ann" })).toBeVisible();
