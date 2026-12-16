@@ -253,6 +253,14 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 **DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails.
 
 - unit: a broken migration file stops startup with an error naming the file.
+- unit: a database whose `schema_migrations` holds a migration this build does not have (it was migrated by a newer version) stops startup with an error that names it and says how to roll back; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` starts anyway. This check runs before the pre-migration snapshot (DS-1).
+- unit: a new database, and one whose migrations are all known, start normally.
+
+**REL-1 · Releases and rollback** (M3). A release is a Git tag `vX.Y.Z` (SemVer: a major version needs manual steps or cannot run on older data, a minor one adds features, a patch fixes bugs; a suffix such as `-rc.1` marks a prerelease). Migrations are additive: a release adds tables and columns and never drops or renames what the previous release still reads, so one version back can run on the data of the new one (expand now, remove in a later major). Tag builds publish the image as `:X`, `:X.Y` and `:X.Y.Z`, and as `:latest` only when the tag has no prerelease suffix; a prerelease publishes only its own full version. Production runs a pinned version (`MINCIO_VERSION` in `deploy/.env`), never `:latest`; the README pins `:1`. The version comes from the tag into the image's `package.json`, and `/health` (`{"ok":true,"version":"1.2.3"}`) and the MCP server info report it; builds of `main` report `0.0.0-main.<short sha>`. Each release gets notes with `gh release create vX.Y.Z --generate-notes` (`--prerelease` for a suffix). Rolling back means the previous tag plus the newest `pre-migration` snapshot (DS-1), as written in docs/deploy.md.
+
+- unit: `/health` and the MCP server info report the version in `package.json`.
+- unit: tag `v1.2.3` gives the image tags `1`, `1.2`, `1.2.3` and `latest`; `v1.0.0-rc.1` gives only `1.0.0-rc.1`; a tag that is not a version is refused.
+- manual (staging, at the end of M3): roll back drill on staging: update to a newer tag, then restore its snapshot and start the previous tag.
 
 **Maintainability**
 
@@ -419,13 +427,13 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 ### Publishing
 
 - A public GitHub repository under AGPL-3.0, with a README covering what mincio is, a screenshot and setup with `docker compose up`.
-- Each version tag builds a Docker image and publishes it to the GitHub Container Registry.
+- Each version tag builds a Docker image and publishes it to the GitHub Container Registry (REL-1 lists the image tags).
 - The repository includes an example `docker-compose.yml` and `.env.example`.
 
 ### Hosting
 
 - One VPS in Germany (2 vCPUs, 4 GB RAM) with the provider's daily backups switched on.
-- Docker Compose runs Caddy and two app containers: staging (follows `main`) and production (runs the latest version tag). Each has its own data volume and subdomain; the domain is decided later.
+- Docker Compose runs Caddy and two app containers: staging (follows `main`) and production (runs a pinned version tag, REL-1). Each has its own data volume and subdomain; the domain is decided later.
 - Configuration is set through environment variables: the public URL and, if Authentik is used, the OIDC issuer URL, client ID and secret.
 - An uptime monitor checks the `/health` endpoint.
 

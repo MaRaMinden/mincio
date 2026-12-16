@@ -20,9 +20,10 @@ services:
     volumes:
       - staging_data:/data
 
-  # From M3, production runs the latest version tag next to staging:
+  # From M3, production runs a pinned version next to staging (REL-1). Set MINCIO_VERSION
+  # (e.g. 1.0.0) in /opt/mincio/.env; there is deliberately no default and no :latest.
   # app-production:
-  #   image: ghcr.io/maraminden/mincio:latest
+  #   image: ghcr.io/maraminden/mincio:${MINCIO_VERSION:?set MINCIO_VERSION in .env}
   #   restart: unless-stopped
   #   env_file: production.env
   #   volumes:

@@ -31,9 +31,9 @@ cp .env.example .env    # set PUBLIC_URL and BETTER_AUTH_SECRET (openssl rand -b
 docker compose up -d    # http://localhost:3000
 ```
 
-[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:latest` on port 3000 with data in the `mincio_data` volume. On a public server, put an HTTPS reverse proxy in front and set `PUBLIC_URL` to the HTTPS address.
+[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}` on port 3000 with data in the `mincio_data` volume. On a public server, put an HTTPS reverse proxy in front and set `PUBLIC_URL` to the HTTPS address.
 
-Update: `docker compose pull && docker compose up -d`. Pin a version with a tag such as `:v1.0.0`.
+Update: `docker compose pull && docker compose up -d`. `MINCIO_VERSION` in `.env` picks the release: `1` (the default) follows the newest 1.x, `1.2.3` stays exactly there. Releases follow [SemVer](https://semver.org): patch versions fix bugs, minor versions add features (their database changes only add tables and columns), a major version may need manual steps and says so in its [release notes](https://github.com/MaRaMinden/mincio/releases). Prerelease tags such as `1.0.0-rc.1` never move `1` or `latest`. The running version is shown by `/health`.
 
 ### Backups and restore
 
@@ -52,7 +52,7 @@ docker compose run --rm --no-deps --entrypoint sh mincio -c \
 docker compose start mincio
 ```
 
-The backups sit in the same volume as the data, so also copy them to another machine ([docs/deploy.md](docs/deploy.md#backups-and-restore)). To roll back an update, restore its `pre-migration` snapshot and start the previous image tag.
+The backups sit in the same volume as the data, so also copy them to another machine ([docs/deploy.md](docs/deploy.md#backups-and-restore)). To roll back an update, set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration` snapshot and `docker compose up -d`. A version refuses to start on a database a newer version migrated (it names the migration); restoring the snapshot fixes that.
 
 ### Accounts
 

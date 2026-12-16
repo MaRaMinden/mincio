@@ -3,7 +3,7 @@
 # (deploy/docker-compose.yml is the maintainers' VPS setup with Caddy, staging and production.)
 services:
   mincio:
-    image: ghcr.io/maraminden/mincio:latest
+    image: ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}
     restart: unless-stopped
     env_file: .env
     ports:

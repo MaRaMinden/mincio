@@ -14,6 +14,7 @@ import type { DB } from "./db.ts";
 import { readFile, storeFile } from "./files.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { createMcpEndpoint } from "./mcp.ts";
+import { VERSION } from "./version.ts";
 import { pageMarkdown, ReadError, searchBox } from "./read.ts";
 import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
@@ -106,7 +107,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
   });
 
-  app.get("/health", (c) => c.json({ ok: true }));
+  app.get("/health", (c) => c.json({ ok: true, version: VERSION }));
 
   // Sign-in, sign-out and OIDC callbacks are handled by Better Auth.
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));

@@ -1,6 +1,8 @@
 name: Release image
 
-# A version tag (v1.0.0) publishes ghcr.io/maraminden/mincio:<version> and :latest.
+# A version tag (v1.2.3) publishes ghcr.io/maraminden/mincio:1, :1.2, :1.2.3 and :latest.
+# A prerelease tag (v1.0.0-rc.1) publishes only :1.0.0-rc.1, never :latest (REL-1, scripts/release-tags.ts).
+# Afterwards: gh release create <tag> --generate-notes   (add --prerelease for a suffix)
 on:
   push:
     tags: ["v*"]
@@ -14,6 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Image tags from the git tag
+        id: tags
+        run: node scripts/release-tags.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -24,6 +32,5 @@ jobs:
         with:
           context: .
           push: true
-          tags: |
-            ghcr.io/maraminden/mincio:${{ github.ref_name }}
-            ghcr.io/maraminden/mincio:latest
+          build-args: VERSION=${{ steps.tags.outputs.version }}
+          tags: ${{ steps.tags.outputs.tags }}

@@ -1,6 +1,7 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { DB } from "./db.ts";
+import { VERSION } from "./version.ts";
 import { pageMarkdown, queryDatabaseMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
 
 /**
@@ -93,7 +94,7 @@ function tool<S extends z.ZodType>(name: string, schema: S, run: (input: z.infer
 
 function createServer(db: DB) {
   const server = new McpServer(
-    { name: "mincio", version: "0.0.0" },
+    { name: "mincio", version: VERSION },
     { supportedProtocolVersions: PROTOCOL_VERSIONS },
   );
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };

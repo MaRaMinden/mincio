@@ -15,6 +15,29 @@ export function pendingMigrations(db: DB, dir: string): { pending: string[]; app
 }
 
 /**
+ * DS-2, REL-1: refuses to start on a database migrated by a newer version: `schema_migrations` names
+ * a file this build does not have, so an older image would run against a schema it does not know.
+ * `allowUnknown` (MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1) skips the check.
+ */
+export function assertKnownMigrations(db: DB, dir: string, allowUnknown = false): void {
+  if (allowUnknown) return;
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+  if (!table) return;
+  const known = new Set(readdirSync(dir).filter((f) => /^\d{4}_.+\.sql$/.test(f)));
+  const unknown = (db.prepare("SELECT name FROM schema_migrations ORDER BY name").all() as { name: string }[])
+    .map((r) => r.name)
+    .filter((name) => !known.has(name));
+  if (unknown.length) {
+    throw new Error(
+      `The database has migrations this version of mincio does not know: ${unknown.join(", ")}. ` +
+        `It was migrated by a newer version. Start that version again, or roll back by restoring a ` +
+        `pre-migration snapshot from the backups folder (docs/deploy.md). ` +
+        `Set MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1 to start anyway.`,
+    );
+  }
+}
+
+/**
  * DS-2: runs numbered .sql files from `dir` in order, each in its own
  * transaction, and records them in `schema_migrations`. A failing file
  * stops startup with an error that names the file.

@@ -6,13 +6,15 @@ import { createCollab } from "./collab.ts";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db.ts";
 import { scheduleNightly, snapshotBeforeMigrations } from "./backup.ts";
-import { migrate } from "./migrate.ts";
+import { assertKnownMigrations, migrate } from "./migrate.ts";
 
 const root = join(import.meta.dirname, "..", "..");
 const config = loadConfig();
 const db = openDatabase(config.dataDir);
 
 try {
+  // DS-2: a database from a newer version stops here, before the snapshot and the migrations.
+  assertKnownMigrations(db, join(root, "migrations"), config.allowUnknownMigrations);
   // DS-1: copy the data before any pending migration touches it; if that fails, do not migrate.
   const snapshot = await snapshotBeforeMigrations(db, join(root, "migrations"), config.backupDir);
   if (snapshot) console.log(`Snapshot before migrations: ${snapshot}`);
