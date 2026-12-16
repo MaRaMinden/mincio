@@ -5,7 +5,6 @@ test("SE-1: pressing Enter opens the selected hit", async ({ page }) => {
   await signIn(page);
   await createPage(page, "Search target alpha");
   await createPage(page, "Search target beta");
-  await page.getByRole("heading", { name: /^Welcome, / }).waitFor({ state: "detached" }).catch(() => {});
   await page.keyboard.press("ControlOrMeta+k");
   const dialog = page.getByRole("dialog", { name: "Search" });
   await expect(dialog).toBeVisible();
