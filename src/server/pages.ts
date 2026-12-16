@@ -1,7 +1,7 @@
 import { compareTitles, type Mutation, type PageStatus, type TitleHit, type TrashedPage, type TreePage } from "../shared/pages.ts";
 import * as Y from "yjs";
 import { imageIds } from "./collab.ts";
-import type { DB } from "./db.ts";
+import { sortKey, type DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
 import type { Filter, RowResponse, RowsResponse, Sort } from "../shared/databases.ts";
 import { applyViewMutation } from "./views.ts";
@@ -201,16 +201,18 @@ export function listTrash(db: DB): TrashedPage[] {
     .all() as TrashedPage[];
 }
 
-/** PG-4: up to 10 untrashed pages, databases and rows whose title contains `q`; prefix matches first. */
+/**
+ * PG-4, SE-1: up to 10 untrashed pages, databases and rows whose title contains `q` (ignoring case and
+ * accents, so "uber" finds "Übergabe"); titles that start with it first.
+ */
 export function lookupTitles(db: DB, q: string): TitleHit[] {
   const select = `select p.id, p.kind, p.title, parent.title as parentTitle from pages p
     left join pages parent on parent.id = p.parent_id
     where p.deleted_at is null`;
   if (q === "") return db.prepare(`${select} order by p.updated_at desc, p.id desc limit 10`).all() as TitleHit[];
-  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const hits = db.prepare(`${select} and p.title like ? escape '\\'`).all(like) as TitleHit[];
-  const needle = q.toLowerCase();
-  const rank = (h: TitleHit) => (h.title.toLowerCase().startsWith(needle) ? 0 : 1);
+  const needle = sortKey(q);
+  const hits = db.prepare(`${select} and instr(sortkey(p.title), ?) > 0`).all(needle) as TitleHit[];
+  const rank = (h: TitleHit) => (sortKey(h.title).startsWith(needle) ? 0 : 1);
   return hits.sort((a, b) => rank(a) - rank(b) || compareTitles(a, b)).slice(0, 10);
 }
 

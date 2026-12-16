@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { createPage, signIn } from "./helpers.ts";
 
-test("SE-1: pressing Enter opens the selected hit", async ({ page }) => {
+test("SE-1: pressing Enter opens the selected hit", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "creating pages needs the sidebar; the search box is the same at phone width");
   await signIn(page);
   await createPage(page, "Search target alpha");
   await createPage(page, "Search target beta");
