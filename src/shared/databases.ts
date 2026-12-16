@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export type PropertyType = "text" | "number" | "select" | "relation";
 
 /** DB-2: the types a property can be created with. A relation (DB-3) also needs a target and a counterpart. */
@@ -75,5 +77,24 @@ export function propertyNameError(others: { name: string }[], name: string): str
   if (trimmed === "") return "Enter a name";
   if (trimmed.length > MAX_PROPERTY_NAME) return `A name can have at most ${MAX_PROPERTY_NAME} characters`;
   if (others.some((p) => p.name.trim().toLowerCase() === trimmed.toLowerCase())) return `A property named “${trimmed}” already exists`;
+  return null;
+}
+
+/**
+ * DB-5: how a table is sorted. `property` is a property ID, or "title" for the row titles.
+ * DB-6 stores this in the URL and in saved views.
+ */
+export const SortSchema = z.object({ property: z.string().min(1), direction: z.enum(["asc", "desc"]) });
+export type Sort = z.infer<typeof SortSchema>;
+
+/** DB-5: relations cannot be sorted. */
+export const SORTABLE_TYPES: PropertyType[] = ["text", "number", "select"];
+
+/** DB-5: why a database with `properties` cannot be sorted by `sort`, or null if it can. */
+export function sortError(properties: Pick<Property, "id" | "name" | "type">[], sort: Sort): string | null {
+  if (sort.property === "title") return null;
+  const property = properties.find((p) => p.id === sort.property);
+  if (!property) return `Unknown property '${sort.property}'.`;
+  if (!SORTABLE_TYPES.includes(property.type)) return `The ${property.type} property '${property.name}' cannot be sorted.`;
   return null;
 }

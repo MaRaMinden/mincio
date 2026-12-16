@@ -5,6 +5,8 @@ import {
   MAX_PROPERTIES,
   parseCell,
   propertyNameError,
+  sortError,
+  type Sort,
   type CellValue,
   type Property,
   type PropertyType,
@@ -17,7 +19,7 @@ import { MutationError } from "./pages.ts";
 type PropertyRow = { id: string; database_id: string; name: string; type: PropertyType; position: number; options: string };
 type DatabaseMutation = Extract<
   Mutation,
-  { type: "property.create" | "property.rename" | "property.delete" | "cell.set" | "select.renameOption" | "select.deleteOption" }
+  { type: "property.create" | "property.rename" | "property.delete" | "property.move" | "cell.set" | "select.renameOption" | "select.deleteOption" }
 >;
 
 /** The names of a select property's options, in order. Stored as `{"options": [...]}` in `properties.options`. */
@@ -72,6 +74,26 @@ export function loadCells(db: DB, databaseId: string, rowIds?: string[]): Map<st
     cells.set(c.row_id, row);
   }
   return cells;
+}
+
+/**
+ * DB-5: the join and `order by` for a sort. Empty values come last in both directions (the empty flag
+ * is always ascending); ties keep creation order.
+ */
+export function sortSql(db: DB, databaseId: string, sort?: Sort | null): { join: string; order: string; params: string[] } {
+  const tie = "r.created_at, r.id";
+  if (!sort) return { join: "", order: tie, params: [] };
+  const error = sortError(listProperties(db, databaseId), sort);
+  if (error) throw new MutationError(400, error);
+  const dir = sort.direction === "desc" ? "desc" : "asc";
+  if (sort.property === "title") return { join: "", order: `r.title = '' , sortkey(r.title) ${dir}, ${tie}`, params: [] };
+  const type = (db.prepare("select type from properties where id = ?").get(sort.property) as { type: PropertyType }).type;
+  const [empty, key] = type === "number" ? ["s.number_value is null", "s.number_value"] : ["s.text_value is null", "sortkey(s.text_value)"];
+  return {
+    join: "left join cell_values s on s.row_id = r.id and s.property_id = ?",
+    order: `${empty}, ${key} ${dir}, ${tie}`,
+    params: [sort.property],
+  };
 }
 
 function requireProperty(db: DB, id: string): PropertyRow {
@@ -131,6 +153,19 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       db.prepare("delete from cell_values where property_id = ?").run(m.id);
       db.prepare("delete from properties where id = ?").run(m.id);
       return changed(property.database_id);
+    }
+    case "property.move": {
+      const database = db.prepare("select deleted_at from pages where id = ? and kind = 'database'").get(m.databaseId) as { deleted_at: string | null } | undefined;
+      if (!database || database.deleted_at) throw new MutationError(400, "The database does not exist or is in the trash.");
+      const find = db.prepare("select database_id, position from properties where id = ?");
+      const moves = m.positions.map((p) => ({ ...p, current: find.get(p.id) as { database_id: string; position: number } | undefined }));
+      // A property deleted in the meantime is skipped, so a replayed move still works.
+      if (moves.some((p) => p.current && p.current.database_id !== m.databaseId)) throw new MutationError(400, "A property belongs to another database.");
+      const todo = moves.filter((p) => p.current && p.current.position !== p.position);
+      if (todo.length === 0) return none;
+      const update = db.prepare("update properties set position = ? where id = ?");
+      for (const p of todo) update.run(p.position, p.id);
+      return changed(m.databaseId);
     }
     case "cell.set": {
       const property = requireProperty(db, m.propertyId);

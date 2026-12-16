@@ -11,5 +11,9 @@ export function openDatabase(dataDir: string): DB {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
+  // DB-5: the sort key of text: ignores case and accents (ä sorts as a, ß as ss).
+  db.function("sortkey", { deterministic: true }, (s: unknown) =>
+    typeof s === "string" ? s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase() : null,
+  );
   return db;
 }

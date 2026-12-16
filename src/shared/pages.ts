@@ -106,6 +106,8 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("property.create"), id, databaseId: id, name: z.string().max(200), propertyType: z.enum(["text", "number", "select"]) }),
   z.object({ type: z.literal("property.rename"), id, name: z.string().max(200) }),
   z.object({ type: z.literal("property.delete"), id }),
+  // DB-5: moves columns by setting absolute positions (at most one per property), so a replay changes nothing.
+  z.object({ type: z.literal("property.move"), databaseId: id, positions: z.array(z.object({ id, position: z.number().int().min(1).max(1_000_000) })).min(1).max(50) }),
   // `value` is what was typed; the server parses it for the property's type. Empty or null empties the cell.
   z.object({ type: z.literal("cell.set"), rowId: id, propertyId: id, value: z.string().max(20_000).nullable() }),
   z.object({ type: z.literal("select.renameOption"), propertyId: id, from: z.string().max(200), to: z.string().max(200) }),

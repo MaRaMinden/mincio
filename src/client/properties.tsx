@@ -264,7 +264,7 @@ function OptionRow({ property, option }: { property: Property; option: { name: s
 }
 
 /** A column header: the property's name, which opens its menu (rename, options, delete). */
-export function PropertyHeader({ property, properties }: { property: Property; properties: Property[] }) {
+export function PropertyHeader({ property, properties, databaseId }: { property: Property; properties: Property[]; databaseId: string }) {
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "options" | null>(null);
 
@@ -272,6 +272,13 @@ export function PropertyHeader({ property, properties }: { property: Property; p
     if (window.confirm(`Delete the property “${property.name}” and its values in all rows? This cannot be undone.`)) {
       enqueue({ type: "property.delete", id: property.id });
     }
+  }
+
+  // DB-5: swap this column's position with its neighbour's, in one mutation (the title always stays first).
+  const index = properties.findIndex((p) => p.id === property.id);
+  function move(by: -1 | 1) {
+    const other = properties[index + by];
+    if (other) enqueue({ type: "property.move", databaseId, positions: [{ id: property.id, position: other.position }, { id: other.id, position: property.position }] });
   }
 
   return (
@@ -282,6 +289,8 @@ export function PropertyHeader({ property, properties }: { property: Property; p
       {menu && (
         <Menu onClose={() => setMenu(false)}>
           <div className="menu-label muted">{property.name} · {TYPE_NAMES[property.type].toLowerCase()}</div>
+          {index > 0 && <button type="button" role="menuitem" onClick={() => move(-1)}><span aria-hidden>← </span>Move left</button>}
+          {index < properties.length - 1 && <button type="button" role="menuitem" onClick={() => move(1)}>Move right<span aria-hidden> →</span></button>}
           <button type="button" role="menuitem" onClick={() => setDialog("rename")}>Rename</button>
           {property.type === "select" && <button type="button" role="menuitem" onClick={() => setDialog("options")}>Edit options</button>}
           <button type="button" role="menuitem" className="danger" onClick={remove}>Delete property</button>

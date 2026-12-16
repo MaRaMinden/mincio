@@ -31,7 +31,7 @@ async function seed(page: Page, rows: [string, string | null][] = []) {
   return database;
 }
 
-const headers = (page: Page) => page.getByRole("table", { name: "Rows" }).getByRole("columnheader");
+const headers = (page: Page) => page.getByRole("table", { name: "Rows" }).getByRole("columnheader").filter({ hasNotText: "Add property" });
 
 test("DB-5: \"Move right\" on the second column swaps it with the third, and browser B shows the new order within 1 s", async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
@@ -67,8 +67,10 @@ test("DB-5: choosing Sort, Score, Descending orders the rows with empty values l
   await expect(names).toHaveText(["Ann", "Bo", "Cy"]);
   await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Score" }).click();
+  await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Descending" }).click();
   await expect(names).toHaveText(["Cy", "Ann", "Bo"]);
+  await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Ascending" }).click();
   await expect(names).toHaveText(["Ann", "Cy", "Bo"]);
 });
