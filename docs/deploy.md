@@ -76,3 +76,5 @@ cd /opt/mincio && docker compose up -d
 Or re-run the latest "Deploy staging" workflow. Caddy fetches the certificates itself. `https://<domain>/health` answers `{"ok":true}`; point an uptime monitor (e.g. UptimeRobot) at it.
 
 Production updates when a `vX.Y.Z` tag publishes `:latest`: `docker compose pull app-production && docker compose up -d app-production`.
+
+Before enabling Authentik sign-in on staging or production, follow the two Authentik rules in the README (bind the application to a group; turn off self-service email changes). mincio itself links accounts only for a verified email.
