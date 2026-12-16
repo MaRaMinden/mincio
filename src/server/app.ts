@@ -14,7 +14,7 @@ import type { DB } from "./db.ts";
 import { readFile, storeFile } from "./files.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { createMcpEndpoint } from "./mcp.ts";
-import { pageMarkdown, ReadError } from "./read.ts";
+import { pageMarkdown, ReadError, searchBox } from "./read.ts";
 import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -144,6 +144,8 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   app.get("/api/pages", (c) => c.json({ pages: listTree(db) }));
 
   // PG-4: the @-list.
+  // SE-1: the search box. Title hits first, then full-text hits that are not already listed.
+  app.get("/api/search", (c) => c.json(searchBox(db, c.req.query("q") ?? "")));
   app.get("/api/titles", (c) => c.json({ hits: lookupTitles(db, c.req.query("q") ?? "") }));
 
   // PG-4: what a link to a page finds: open, in the trash (with what to restore), or gone.

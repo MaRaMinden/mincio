@@ -37,10 +37,10 @@ export function useCreateDatabase() {
   };
 }
 
-type Props = { open: boolean; currentId: string | undefined; onClose: () => void; onSignOut: () => void };
+type Props = { open: boolean; currentId: string | undefined; onClose: () => void; onSearch: () => void; onSignOut: () => void };
 
 // PG-1: the sidebar shows all pages as a tree, sorted alphabetically.
-export function Sidebar({ open, currentId, onClose, onSignOut }: Props) {
+export function Sidebar({ open, currentId, onClose, onSearch, onSignOut }: Props) {
   const { pages, loaded } = useTree();
   const createPage = useCreatePage();
   const createDatabase = useCreateDatabase();
@@ -113,8 +113,8 @@ export function Sidebar({ open, currentId, onClose, onSignOut }: Props) {
         <NavLink to="/" className="brand brand-link">suction</NavLink>
         <button className="btn sidebar-close" type="button" onClick={onClose}>Close</button>
       </div>
-      {/* UI-1: the search button. The search box itself comes with SE-1 (M3); until then the button only shows where it will be. */}
-      <button type="button" className="sidebar-search" aria-label="Search" title="Search is not available yet" disabled>
+      {/* UI-1, SE-1: the search button opens the same box as Ctrl/Cmd+K. */}
+      <button type="button" className="sidebar-search" aria-label="Search" onClick={onSearch}>
         <span>Search</span>
         <kbd>Ctrl K</kbd>
       </button>

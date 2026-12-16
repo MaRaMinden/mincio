@@ -269,6 +269,7 @@ At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name an
 | Sidebar | Background `#f2f6fc`; border `#dfe6f1`; hover `#e9effa`; open page `#e1eaf8` | Sidebar |
 | Accent | `#3b6fd4`; hover `#2c57ad` | Links, primary button, active tab, app name |
 | Accent tint | `#eef3fc` | Selected search hit, menu hover, @-link highlight, select chips |
+| Highlight | `#fff3a3` | The typed words in search hits |
 | Filter chip | Background `#f0f5fc`; border `#c9d8ee`; text `#2b4a7a` | Filter chips |
 | Table header | Background `#f3f6fb`; text `#3b4a63`; border `#dde4ef` | Table header row |
 | Radius | 6 px for controls; 8 px for tables, menus and dialogs | Corners |

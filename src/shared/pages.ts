@@ -26,6 +26,12 @@ export type TitleHit = {
   parentTitle: string | null;
 };
 
+/** SE-1: a full-text hit of the search box. */
+export type TextHit = TitleHit & { snippet: string };
+
+/** SE-1: what the search box lists: title hits first, then text hits not already listed. */
+export type SearchResult = { titles: TitleHit[]; text: TextHit[] };
+
 /** PG-4: what a link to a page finds there: open, in the trash, and which set to restore. */
 export type PageStatus = {
   id: string;
