@@ -364,7 +364,8 @@ function applyOne(db: DB, m: Mutation, userId: string): ChangeEvent[] {
       case "view.delete":
         return applyViewMutation(db, m);
       case "page.rename": {
-        requirePage(db, m.id);
+        // PG-6: pages in the trash stay as they were deleted; restoring is the way back.
+        if (requirePage(db, m.id).deleted_at) throw new MutationError(400, "Pages in the trash cannot be changed. Restore the page first.");
         const changed = db.prepare("update pages set title = ?, updated_at = ? where id = ? and title != ?").run(m.title, now, m.id, m.title).changes > 0;
         return changed ? changeEvents(db, [m.id]) : none;
       }

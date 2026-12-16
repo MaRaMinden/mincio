@@ -326,6 +326,9 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
         if (row.parent_id !== property.database_id) throw new MutationError(400, "The row belongs to another database.");
         if (other.parent_id !== target) throw new MutationError(400, "Only rows of the linked database can be linked.");
         if (row.deleted_at || other.deleted_at) throw new MutationError(400, "A row in the trash cannot be linked.");
+      } else if (row?.deleted_at || other?.deleted_at) {
+        // PG-6, DB-3: a trashed row's links come back with it, so they cannot be removed meanwhile.
+        throw new MutationError(400, "A row in the trash cannot be unlinked. Restore the row first.");
       }
       // One stored link, whichever side it was edited from.
       const [storedRow, storedProperty, storedTarget] = primary ? [m.rowId, property.id, m.targetRowId] : [m.targetRowId, pair, m.rowId];
@@ -373,8 +376,9 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
     }
     case "cell.set": {
       const property = requireProperty(db, m.propertyId);
-      const row = db.prepare("select parent_id, kind from pages where id = ?").get(m.rowId) as { parent_id: string | null; kind: string } | undefined;
+      const row = db.prepare("select parent_id, kind, deleted_at from pages where id = ?").get(m.rowId) as { parent_id: string | null; kind: string; deleted_at: string | null } | undefined;
       if (!row || row.kind !== "row") throw new MutationError(404, `Row ${m.rowId} does not exist.`);
+      if (row.deleted_at) throw new MutationError(400, "Rows in the trash cannot be changed. Restore the row first.");
       if (row.parent_id !== property.database_id) throw new MutationError(400, "The property belongs to another database.");
       const parsed = parseCell(property.type, m.value ?? "");
       if (!parsed.ok) throw new MutationError(400, parsed.error);
