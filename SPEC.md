@@ -12,7 +12,7 @@ mincio is a small, self-hosted workspace for the AllerLeih team. It has Markdown
 
 - **Occam's razor.** A feature, dependency or service goes in only if v1 cannot do its job without it. Function comes before looks.
 - **Mainstream tech.** Pick what fits the functional and non-functional requirements best and what AI models know best, not what is newest.
-- **One process, one file.** One server process and one SQLite file that holds everything, images included. A backup is a copy of that file.
+- **One process, one file.** One server process and one SQLite file that holds everything, images included. The database runs in WAL mode, so copying the file while the app runs can miss recent writes; backups use SQLite's online backup (DS-1).
 - **Fast.** Few dependencies, filtering on the server and a small first load (targets below).
 - **Portable data.** Every page is readable as Markdown through MCP and over HTTP (AI-3, AI-5), and all data sits in one SQLite file that standard tools can read.
 
@@ -27,7 +27,7 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 | Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (planned right after v1, prepared by CO-4), full offline mode, showing who is editing a cell, chat |
 | Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
 | Search | One search box (Ctrl/Cmd+K) over titles and page text | Search inside database cells, favourites, recent pages |
-| Ops | One Docker image, health endpoint, the VPS provider's backups | In-app backups and restore, metrics, scaling beyond one server |
+| Ops | One Docker image, health endpoint, in-app backups and a snapshot before each migration (DS-1) | Point-in-time restore, metrics, scaling beyond one server |
 | AI access | Built-in read-only MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP | AI writing into the workspace, built-in AI chat, semantic (embedding) search |
 
 ## Functional requirements
@@ -234,9 +234,21 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 **Data safety in v1**
 
-**DS-1 · Backups** (M3). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into mincio.
+**DS-1 · Backups** (M3). The data lives in one SQLite file in WAL mode, so backups use SQLite's online backup, which is consistent while the app runs. Each backup is one self-contained file.
 
-- manual: provider backups are switched on for the VPS.
+- `cli backup <file>` writes a backup on demand.
+- Every night the server writes `nightly-<time>.db` into `BACKUP_DIR` (default: `backups/` inside the data folder) and keeps the newest `BACKUP_KEEP` (default 7).
+- At startup, when migrations are pending on a database that already has data, the server first writes `pre-migration-<time>-to-<last migration>.db` into `BACKUP_DIR`. If that fails, the app does not migrate. Rolling a release back means the previous image tag plus this snapshot.
+- Restoring: stop the app, replace `mincio.db` with a backup (delete `mincio.db-wal` and `mincio.db-shm`), start the app. The steps are in the README and docs/deploy.md.
+- The host copies `BACKUP_DIR` to a second provider (a cron job with restic, in docs/deploy.md). This is documentation only, with no app code.
+
+- unit: a backup opens and holds the data, including writes still in the WAL.
+- unit: `cli backup <file>` writes a backup.
+- unit: nightly backups keep only the newest N.
+- unit: a snapshot is taken before pending migrations, named with the time and the target migration.
+- unit: no snapshot is taken when no migrations are pending, nor for a new database.
+- manual: a restore drill works: take a backup while the app runs, stop, swap the file, start, and the data is there.
+- manual (staging, at the end of M3): provider backups are switched on for the VPS.
 
 **DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails.
 
@@ -341,7 +353,8 @@ SQLite database file: pages, properties, cell values, relations, views,
 Yjs state, images, FTS5 index, sessions, API keys
    |
    v
-VPS provider's daily backups
+nightly backups and pre-migration snapshots (BACKUP_DIR);
+off-site copy by the host; VPS provider's daily backups
 ```
 
 Caddy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Page tree and database edits go through the HTTP API. Each open browser holds one server-sent event (SSE) stream, and each event names what changed (the page tree or a database), so the sidebar or open tables reload.
@@ -431,7 +444,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | Email (SMTP) | Not needed in v1 |
 | Permissions | Every member can read and edit everything |
 | Team size | Up to 10 people working at the same time |
-| Data safety | VPS provider backups while testing; in-app backups before real use |
+| Data safety | In-app nightly backups and pre-migration snapshots, off-site copy by the host (restic), VPS provider backups as a second layer |
 | Licence | AGPL-3.0 |
 | Code hosting | GitHub |
 | Name and domain | mincio; the subdomain is decided later |

@@ -6,3 +6,4 @@ playwright-report
 .git
 .env
 *.db
+backups
