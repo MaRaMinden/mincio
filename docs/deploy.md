@@ -1,115 +1,78 @@
-# Setting up the server
+# Staging and production on a VPS
 
-This sets up staging on one VPS. Production is added in M3 the same way (see the comments in `deploy/docker-compose.yml`). Allow about an hour.
+The maintainers' setup: one VPS runs Caddy, staging (`:main`, redeployed on every merge by `.github/workflows/deploy-staging.yml`) and production (`:latest`), from the files in `deploy/`. For a single instance, use the README instead. Accounts and OIDC sign-in work as described there, with `app-staging` or `app-production` as the service name and `staging.env` or `production.env` as the settings file.
 
-## 1. Rent the VPS
+## 1. VPS and domain
 
-- 2 vCPUs, 4 GB RAM, Ubuntu 24.04 or newer, in a German data centre (for example Hetzner CX23 or Netcup VPS 1000).
+- 2 vCPUs, 4 GB RAM, Ubuntu 24.04+, German data centre (e.g. Hetzner CX23, Netcup VPS 1000), your SSH key added.
 - **Switch on the provider's automatic daily backups** (DS-1).
-- Add your SSH key while ordering.
+- DNS `A` (and `AAAA`) records for the staging and production domains → the VPS.
 
-## 2. Point a domain at it
+## 2. Docker, firewall, deploy user
 
-Create a DNS `A` record (and `AAAA` if the VPS has IPv6), for example `staging.mincio.example.org` → the VPS's IP address.
-
-## 3. Install Docker
-
-Log in as root and run:
+As root:
 
 ```sh
 apt update && apt upgrade -y
 curl -fsSL https://get.docker.com | sh
 ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
-```
-
-## 4. Create a deploy user for GitHub
-
-GitHub Actions logs in as this user to pull the new image and restart staging.
-
-```sh
 adduser --disabled-password --gecos "" deploy
 usermod -aG docker deploy
-mkdir -p /opt/mincio && chown deploy:deploy /opt/mincio
+mkdir -p /opt/mincio /home/deploy/.ssh && chown deploy:deploy /opt/mincio
 ```
 
-On your own computer, make a key pair just for deploys:
+On your computer, make a key for GitHub Actions and put its public half on the server:
 
 ```sh
-ssh-keygen -t ed25519 -f mincio-deploy -N "" -C "github-deploy"
+ssh-keygen -t ed25519 -f mincio-deploy -N "" -C github-deploy
 ```
 
-Put the **public** key on the server:
-
 ```sh
-mkdir -p /home/deploy/.ssh
 echo "<contents of mincio-deploy.pub>" >> /home/deploy/.ssh/authorized_keys
 chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
 ```
 
-## 5. Copy the deploy files
+## 3. Deploy files
 
-As the `deploy` user, put `deploy/docker-compose.yml` and `deploy/Caddyfile` from the repository into `/opt/mincio`, then create the settings:
+As `deploy`:
 
 ```sh
 cd /opt/mincio
-curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy/Caddyfile
-curl -fsSL https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy/staging.env.example -o staging.env
+base=https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy
+curl -fsSLO $base/docker-compose.yml
+curl -fsSLO $base/Caddyfile
+curl -fsSL $base/staging.env.example -o staging.env
 echo "STAGING_DOMAIN=staging.mincio.example.org" > .env
 ```
 
-Edit `staging.env`: set `PUBLIC_URL=https://staging.mincio.example.org` and `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`.
+In `staging.env`, set `PUBLIC_URL=https://staging.mincio.example.org` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`).
 
-## 6. Let the server pull the image
+For production, uncomment `app-production` in `docker-compose.yml` and its block in `Caddyfile`, add `PRODUCTION_DOMAIN=…` to `.env` and `PRODUCTION_DOMAIN: ${PRODUCTION_DOMAIN}` under Caddy's `environment`, and create `production.env` the same way with its own secret.
 
-The image is in the GitHub Container Registry. While the repository is private, the server needs a token to pull it:
+While the image package is private, log the server in to the registry with a classic token that has only `read:packages`:
 
-1. On GitHub: Settings → Developer settings → Personal access tokens → Tokens (classic) → new token with only `read:packages`.
-2. On the server, as `deploy`: `echo <token> | docker login ghcr.io -u <your GitHub username> --password-stdin`
+```sh
+echo <token> | docker login ghcr.io -u <github user> --password-stdin
+```
 
-Once the repository and package are public (M3), this step is no longer needed.
+## 4. GitHub secrets
 
-## 7. Add the secrets on GitHub
-
-In the repository: Settings → Secrets and variables → Actions → New repository secret:
+Repository → Settings → Secrets and variables → Actions:
 
 | Name | Value |
 | --- | --- |
-| `STAGING_HOST` | the VPS's IP address or domain |
+| `STAGING_HOST` | the VPS's IP or domain |
 | `STAGING_USER` | `deploy` |
-| `STAGING_SSH_KEY` | the contents of the **private** key file `mincio-deploy` |
+| `STAGING_SSH_KEY` | the private key `mincio-deploy` |
 
-Then delete the private key from your computer, or keep it in a password manager.
+Then delete the private key locally or move it to a password manager.
 
-## 8. Start it
-
-Re-run the latest "Deploy staging" workflow on GitHub (Actions tab), or on the server:
+## 5. Start and check
 
 ```sh
 cd /opt/mincio && docker compose up -d
 ```
 
-Caddy gets the HTTPS certificate by itself. Check `https://staging.mincio.example.org/health`: it should answer `{"ok":true}`.
+Or re-run the latest "Deploy staging" workflow. Caddy fetches the certificates itself. `https://<domain>/health` answers `{"ok":true}`; point an uptime monitor (e.g. UptimeRobot) at it.
 
-## 9. Create accounts
-
-```sh
-cd /opt/mincio
-docker compose exec app-staging node src/server/cli.ts user add anna@example.org "Anna"
-```
-
-The command prints the password; pass it on safely. Also `user reset-password <email>` and `user remove <email>`.
-
-## 10. Optional: sign-in with Authentik
-
-In Authentik, create an OAuth2/OpenID provider and application:
-
-- Client type: confidential.
-- Redirect URI: `https://staging.mincio.example.org/api/auth/callback/authentik`
-- Scopes: `openid`, `email`, `profile`.
-
-Put the issuer URL (for example `https://auth.example.org/application/o/mincio`), client ID and secret into `staging.env` as `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, then `docker compose up -d`. The sign-in page now shows "Sign in with Authentik". A first sign-in through Authentik creates the account; if an account with the same email already exists (made with `user add`), the two are linked (AC-2). So everyone who can sign in to this Authentik application can get in: limit who may use it in Authentik.
-
-## 11. Uptime monitor
-
-Point a free monitor (for example UptimeRobot or Better Stack) at `https://staging.mincio.example.org/health`.
+Production updates when a `vX.Y.Z` tag publishes `:latest`: `docker compose pull app-production && docker compose up -d app-production`.
