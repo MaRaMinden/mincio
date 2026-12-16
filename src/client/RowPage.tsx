@@ -4,7 +4,7 @@ import { displayTitle, type TreePage } from "../shared/pages.ts";
 import type { Me } from "./api.ts";
 import { useRow } from "./databases.ts";
 import { ancestors } from "./Sidebar.tsx";
-import { AiMarker, TitleInput } from "./PageView.tsx";
+import { AiMarker, OfflineBanner, TitleInput } from "./PageView.tsx";
 import { AddPropertyButton, Cell } from "./properties.tsx";
 
 const Editor = lazy(() => import("./editor/Editor.tsx"));
@@ -30,6 +30,7 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
           <span aria-current="page">{displayTitle(row.title)}</span>
         </nav>
       </header>
+      <OfflineBanner kind="row" />
       <article className="page">
         <TitleInput page={row} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
         <AiMarker name={row.aiEditedBy} />
