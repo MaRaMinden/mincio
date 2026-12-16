@@ -142,8 +142,15 @@ function purgeDatabaseData(db: DB, set: string): string[] {
   return pairDatabases;
 }
 
-/** DB-1: a database's rows in creation order; DB-4: only those matching every filter; DB-5: or sorted. `limit` and `offset` come with DB-7. */
-export function listRows(db: DB, databaseId: string, options: { filters?: Filter[]; sort?: Sort | null } = {}): RowsResponse | null {
+/**
+ * DB-1: a database's rows in creation order; DB-4: only those matching every filter; DB-5: or sorted.
+ * DB-7: `limit` and `offset` return a slice of that (all rows when `limit` is left out); `total` still counts every matching row.
+ */
+export function listRows(
+  db: DB,
+  databaseId: string,
+  options: { filters?: Filter[]; sort?: Sort | null; limit?: number; offset?: number } = {},
+): RowsResponse | null {
   const database = db.prepare("select id, title from pages where id = ? and kind = 'database' and deleted_at is null").get(databaseId) as
     | { id: string; title: string }
     | undefined;
@@ -155,8 +162,10 @@ export function listRows(db: DB, databaseId: string, options: { filters?: Filter
     .all(...sort.params, databaseId, ...where.params) as { id: string; title: string }[];
   const cells = loadCells(db, databaseId);
   const links = loadLinks(db, databaseId);
-  const rows = found.map((r) => ({ ...r, cells: cells.get(r.id) ?? {}, links: links.get(r.id) ?? {} }));
-  return { database, properties: listProperties(db, databaseId), rows, total: rows.length };
+  const start = options.offset ?? 0;
+  const slice = found.slice(start, options.limit === undefined ? undefined : start + options.limit);
+  const rows = slice.map((r) => ({ ...r, cells: cells.get(r.id) ?? {}, links: links.get(r.id) ?? {} }));
+  return { database, properties: listProperties(db, databaseId), rows, total: found.length };
 }
 
 /** DB-1: a row opened as a page. Null for a missing or trashed row, or for anything that is not a row. */
