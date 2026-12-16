@@ -7,7 +7,7 @@ import { openDatabase } from "../src/server/db.ts";
 import { migrate } from "../src/server/migrate.ts";
 
 function tempDirs() {
-  return { data: mkdtempSync(join(tmpdir(), "suction-db-")), migrations: mkdtempSync(join(tmpdir(), "suction-mig-")) };
+  return { data: mkdtempSync(join(tmpdir(), "mincio-db-")), migrations: mkdtempSync(join(tmpdir(), "mincio-mig-")) };
 }
 
 test("DS-2: migrations run in order, once each", () => {

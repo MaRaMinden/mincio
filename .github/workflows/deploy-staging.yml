@@ -30,8 +30,8 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/maraminden/suction:main
-            ghcr.io/maraminden/suction:sha-${{ github.sha }}
+            ghcr.io/maraminden/mincio:main
+            ghcr.io/maraminden/mincio:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -52,4 +52,4 @@ jobs:
           install -m 600 /dev/null key
           printf '%s\n' "$STAGING_SSH_KEY" > key
           ssh -i key -o StrictHostKeyChecking=accept-new "$STAGING_USER@$STAGING_HOST" \
-            'cd /opt/suction && docker compose pull app-staging && docker compose up -d app-staging && docker image prune -f'
+            'cd /opt/mincio && docker compose pull app-staging && docker compose up -d app-staging && docker image prune -f'

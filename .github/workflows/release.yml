@@ -1,6 +1,6 @@
 name: Release image
 
-# A version tag (v1.0.0) publishes ghcr.io/maraminden/suction:<version> and :latest.
+# A version tag (v1.0.0) publishes ghcr.io/maraminden/mincio:<version> and :latest.
 on:
   push:
     tags: ["v*"]
@@ -25,5 +25,5 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/maraminden/suction:${{ github.ref_name }}
-            ghcr.io/maraminden/suction:latest
+            ghcr.io/maraminden/mincio:${{ github.ref_name }}
+            ghcr.io/maraminden/mincio:latest

@@ -9,10 +9,10 @@ export function sortKey(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase();
 }
 
-/** Opens the single SQLite file that holds all of suction's data. */
+/** Opens the single SQLite file that holds all of mincio's data. */
 export function openDatabase(dataDir: string): DB {
   mkdirSync(dataDir, { recursive: true });
-  const db = new Database(join(dataDir, "suction.db"));
+  const db = new Database(join(dataDir, "mincio.db"));
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");

@@ -11,7 +11,7 @@ import type { DB } from "./db.ts";
 
 export const OIDC_PROVIDER_ID = "authentik";
 /** AI-2: every personal API key starts with this, so keys are easy to tell from OAuth tokens. */
-export const API_KEY_PREFIX = "suction_";
+export const API_KEY_PREFIX = "mincio_";
 /** AI-2, SEC-3: OAuth access tokens for AI apps live 15 minutes; apps refresh them. */
 export const ACCESS_TOKEN_SECONDS = 15 * 60;
 

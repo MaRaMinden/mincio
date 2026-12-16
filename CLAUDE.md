@@ -1,6 +1,6 @@
-# CLAUDE.md – working on suction
+# CLAUDE.md – working on mincio
 
-suction is a minimal, fast, self-hosted Notion alternative for a team of up to 10 people.
+mincio is a minimal, fast, self-hosted Notion alternative for a team of up to 10 people.
 Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep this file up to date when conventions change.
 
 ## The contract
@@ -60,7 +60,7 @@ Changes that cannot be seen in the app (tests only, scripts, docs) skip this che
 - TypeScript, strict. The server runs `.ts` files directly with Node's type stripping, so use only erasable syntax: no `enum`, no `namespace`, no parameter properties. Import local files with the `.ts` extension.
 - Server: Hono. Routes under `/api` need a session, except those in `PUBLIC_API_ROUTES` (`src/server/app.ts`); AC-3's test checks every route.
 - Credentials are checked in one place, `authenticate()` in `src/server/app.ts`, for `/api` and `/mcp`. It returns the user and how they proved it (`via`: session, API key or OAuth token). `/api` accepts only sessions, so an AI credential can never reach a route that changes data, with one exception: the read-only `GET /api/pages/<id>.md` (AI-5) also accepts an API key (not an OAuth token), listed in `API_KEY_ROUTES` in `src/server/app.ts` by method and path; `/mcp` accepts all three.
-- AI sign-in (AI-2): personal API keys (`@better-auth/api-key`, prefix `suction_`, hashed) and OAuth for chat apps (`@better-auth/mcp` with the `jwt` plugin, `cimd`). OAuth access tokens are JWTs, so `authenticate()` also checks that the user's `oauthConsent` row still exists: revoking an app in settings works on the next request. Better Auth's own endpoints (`/api/auth/api-key/*`, `/api/auth/oauth2/*`) serve settings and the consent page; they hold auth data, not workspace data, so they don't use the mutation queue. In `npm run dev`, `PUBLIC_URL` is the Vite URL (sign-in and consent pages live there; Vite also forwards `/mcp` and `/.well-known`).
+- AI sign-in (AI-2): personal API keys (`@better-auth/api-key`, prefix `mincio_`, hashed) and OAuth for chat apps (`@better-auth/mcp` with the `jwt` plugin, `cimd`). OAuth access tokens are JWTs, so `authenticate()` also checks that the user's `oauthConsent` row still exists: revoking an app in settings works on the next request. Better Auth's own endpoints (`/api/auth/api-key/*`, `/api/auth/oauth2/*`) serve settings and the consent page; they hold auth data, not workspace data, so they don't use the mutation queue. In `npm run dev`, `PUBLIC_URL` is the Vite URL (sign-in and consent pages live there; Vite also forwards `/mcp` and `/.well-known`).
 - MCP: `src/server/mcp.ts`, official SDK v2 (`@modelcontextprotocol/server`), one stateless server per request for both protocol revisions. Tools only read.
 - Data: SQLite through better-sqlite3, plain SQL, no ORM. Schema changes are new files `migrations/NNNN_name.sql`, run in order at startup (DS-2).
 - Auth: Better Auth. After adding a Better Auth plugin, run `node scripts/generate-auth-migration.ts` and save its output as the next migration.
@@ -91,4 +91,4 @@ deploy/               docker-compose.yml and Caddyfile for the VPS
 
 ## Deploying
 
-Each merge to `main` builds `ghcr.io/maraminden/suction:main` and redeploys staging over SSH (`.github/workflows/deploy-staging.yml`). A tag `vX.Y.Z` publishes `:vX.Y.Z` and `:latest`. Server setup is in `docs/deploy.md`.
+Each merge to `main` builds `ghcr.io/maraminden/mincio:main` and redeploys staging over SSH (`.github/workflows/deploy-staging.yml`). A tag `vX.Y.Z` publishes `:vX.Y.Z` and `:latest`. Server setup is in `docs/deploy.md`.

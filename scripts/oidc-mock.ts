@@ -5,8 +5,8 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 
-export const MOCK_CLIENT_ID = "suction-e2e";
-export const MOCK_CLIENT_SECRET = "suction-e2e-secret";
+export const MOCK_CLIENT_ID = "mincio-e2e";
+export const MOCK_CLIENT_SECRET = "mincio-e2e-secret";
 
 type Person = { email: string; name: string };
 type Grant = Person & { nonce?: string };

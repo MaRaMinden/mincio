@@ -14,9 +14,9 @@ import { addUser } from "../src/server/users.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
 
-/** A fresh, migrated suction instance in a temporary folder. */
+/** A fresh, migrated mincio instance in a temporary folder. */
 export function setup(options: { clientDir?: string } = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), "suction-test-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "mincio-test-"));
   const config = loadConfig({ DATA_DIR: dataDir, PUBLIC_URL: "http://localhost:3000" });
   const db = openDatabase(dataDir);
   migrate(db, join(ROOT, "migrations"));
@@ -39,7 +39,7 @@ export function sessionCookie(response: Response): string {
   return response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 }
 
-/** A running suction server on a free port, with one signed-in user (AI-1, AI-2). */
+/** A running mincio server on a free port, with one signed-in user (AI-1, AI-2). */
 export async function running(email = "ai@example.org") {
   const instance = setup();
   const password = await addUser(instance.auth, email, "Ada");

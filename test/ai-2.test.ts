@@ -6,7 +6,7 @@ import { authApi, createKey, oauthToken, PUBLIC, running, type Running } from ".
 const TOOLS = ["query_database", "read_page", "search"];
 
 async function listTools(s: Running, bearer: string) {
-  const client = new Client({ name: "suction-test", version: "0" });
+  const client = new Client({ name: "mincio-test", version: "0" });
   try {
     await client.connect(new StreamableHTTPClientTransport(s.url, { requestInit: { headers: { authorization: `Bearer ${bearer}` } } }));
     return (await client.listTools()).tools.map((t) => t.name).sort();
@@ -119,7 +119,7 @@ test("AI-2: /mcp without credentials answers 401 and points to the OAuth metadat
 test("AI-2: a made-up bearer token gets status 401", async () => {
   const s = await running();
   try {
-    assert.equal((await mcpPost(s, { authorization: "Bearer suction_nonsense" })).status, 401);
+    assert.equal((await mcpPost(s, { authorization: "Bearer mincio_nonsense" })).status, 401);
     assert.equal((await mcpPost(s, { authorization: "Bearer not.a.jwt" })).status, 401);
   } finally {
     await s.close();

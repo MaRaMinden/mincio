@@ -110,7 +110,7 @@ export function Sidebar({ open, currentId, onClose, onSearch, onSignOut }: Props
   return (
     <nav id="sidebar" className={open ? "sidebar open" : "sidebar"} aria-label="Pages">
       <div className="sidebar-head">
-        <NavLink to="/" className="brand brand-link">suction</NavLink>
+        <NavLink to="/" className="brand brand-link">mincio</NavLink>
         <button className="btn sidebar-close" type="button" onClick={onClose}>Close</button>
       </div>
       {/* UI-1, SE-1: the search button opens the same box as Ctrl/Cmd+K. */}

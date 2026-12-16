@@ -144,7 +144,7 @@ before(async () => {
   s = await running();
   seed(s);
   const { key } = await createKey(s);
-  client = new Client({ name: "suction-test", version: "0" });
+  client = new Client({ name: "mincio-test", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(s.url, { requestInit: { headers: { authorization: `Bearer ${key}` } } }));
 });
 
@@ -209,7 +209,7 @@ test("AI-3: read_page errors: unknown page, page in the trash, bad offset, bad m
     await error("read_page", { id: MISSING }),
     `Page ${MISSING} does not exist; use search or read_page without an id to find pages.`,
   );
-  assert.equal(await error("read_page", { id: OLD_IDEAS }), `Page ${OLD_IDEAS} is in the trash; restore it in suction to read it.`);
+  assert.equal(await error("read_page", { id: OLD_IDEAS }), `Page ${OLD_IDEAS} is in the trash; restore it in mincio to read it.`);
   assert.equal(await error("read_page", { id: 42 }), "id must be the page id from a /p/<id> link; use search to find one.");
   assert.equal(await error("read_page", { id: PROJECTS, offset: -1 }), "offset must be a whole number of 0 or more; leave it out to start at the beginning.");
   const length = pageMarkdown(s.db, PROJECTS).length;
@@ -226,7 +226,7 @@ test("AI-3: an unexpected server error returns one sentence without a stack trac
   applyMutation(s.db, { type: "page.create", id: BROKEN, parentId: NOTES, title: "Broken" }, (s.db.prepare('select id from "user" limit 1').get() as { id: string }).id);
   s.db.prepare("update pages set doc = ? where id = ?").run(Buffer.from([1, 2, 3, 250, 251]), BROKEN);
   try {
-    assert.equal(await error("read_page", { id: BROKEN }), "read_page failed because of an error on the server; try again later or tell the person who runs suction.");
+    assert.equal(await error("read_page", { id: BROKEN }), "read_page failed because of an error on the server; try again later or tell the person who runs mincio.");
   } finally {
     s.db.prepare("delete from pages where id = ?").run(BROKEN);
   }
@@ -278,7 +278,7 @@ test("AI-3: search returns at most limit lines (at most 50), each snippet at mos
     const long = `${"Seedlings need light and water every day. ".repeat(20)}`;
     for (let i = 1; i <= 60; i++) addPage(t, ID(100 + i), ID(100), `Bed ${i}`, `${long}\n\nThe seedling in bed ${i}. ${long}`, "2026-12-01T10:00:00.000Z");
     const { key } = await createKey(t);
-    const c = new Client({ name: "suction-test", version: "0" });
+    const c = new Client({ name: "mincio-test", version: "0" });
     await c.connect(new StreamableHTTPClientTransport(t.url, { requestInit: { headers: { authorization: `Bearer ${key}` } } }));
     try {
       for (const [limit, expected] of [[undefined, 10], [50, 50]] as const) {
@@ -387,7 +387,7 @@ test("AI-3: query_database errors: database_id missing, unknown, not a database,
   for (const id of [MISSING, PROJECTS]) {
     assert.equal(await error("query_database", { database_id: id }), `Database ${id} does not exist; use search to find the database's id.`);
   }
-  assert.equal(await error("query_database", { database_id: TRASHED_DB }), `Database ${TRASHED_DB} is in the trash; restore it in suction to query it.`);
+  assert.equal(await error("query_database", { database_id: TRASHED_DB }), `Database ${TRASHED_DB} is in the trash; restore it in mincio to query it.`);
 });
 
 test("AI-3: query_database errors: unknown property in a filter or the sort lists the properties", async () => {
@@ -466,7 +466,7 @@ test("AI-3: query_database returns 50 rows by default and at most 200, each cell
       m({ type: "cell.set", rowId: ID(1000 + i), propertyId: ID(501), value: `${"long text ".repeat(100)}${i}` });
     }
     const { key } = await createKey(t);
-    const c = new Client({ name: "suction-test", version: "0" });
+    const c = new Client({ name: "mincio-test", version: "0" });
     await c.connect(new StreamableHTTPClientTransport(t.url, { requestInit: { headers: { authorization: `Bearer ${key}` } } }));
     try {
       const run = async (args: Record<string, unknown>) =>
