@@ -82,11 +82,12 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 | --- | --- | --- |
 | Text | Plain text, up to 10,000 characters | Empty allowed |
 | Number | A decimal number | Empty allowed; anything else is rejected in the cell |
-| Select | One option from the property's list | Typing a new value in a cell creates the option. Renaming an option changes every cell that uses it. Deleting an option empties those cells, after a confirmation that says how many |
+| Select | One option from the property's list; an option name has up to 200 characters | Typing a new value in a cell creates the option. Renaming an option changes every cell that uses it. Deleting an option empties those cells, after a confirmation that says how many |
 | Relation | Links to any number of rows of one chosen target database. Only rows of that database can be picked, and each link shows the linked row's title | The target is chosen when the column is created. This also adds a linked column to the target database, which shows for each of its rows the rows that link to it; editing either column changes both (DB-3) |
 
 - unit: a number cell rejects "abc" and accepts "-3.5" and empty.
 - unit: a second property named "status" next to "Status" is rejected.
+- unit: a select option name over 200 characters is rejected; one of 200 can be renamed and deleted.
 - e2e: renaming option "Lead" to "Prospect" changes every cell that showed "Lead".
 
 **DB-3 · Two-sided relations** (M2). Creating a relation property also creates its counterpart in the target database, named after the source database (with a number added, such as "Contacts 2", if the target database already has a property of that name); it can be renamed. Both sides show the same links, and editing either side changes both. A relation may point to its own database (for example "Parent" and "Children"). Deleting either property deletes both and all their links, after a confirmation. A row in the trash disappears from relation cells on both sides and reappears when it is restored.

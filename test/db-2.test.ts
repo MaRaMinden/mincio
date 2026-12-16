@@ -174,7 +174,7 @@ test("DB-2: a select option name keeps up to 200 characters and rejects more, so
   const { d, ids } = await database();
   const p = await property(d, "Status", "select");
   assert.equal((await set(ids[0]!, p, "x".repeat(201))).status, 400);
-  assert.equal((await rows(d)).properties[0]!.options.length, 0, "a refused value creates no option");
+  assert.equal((await rows(d)).properties[0]!.options?.length ?? 0, 0, "a refused value creates no option");
   const longest = "x".repeat(200);
   assert.equal((await set(ids[0]!, p, longest)).status, 200);
   assert.equal((await send({ type: "select.renameOption", propertyId: p, from: longest, to: "Lead" })).status, 200);
