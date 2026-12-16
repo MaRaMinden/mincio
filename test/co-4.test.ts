@@ -38,6 +38,8 @@ function state(db: DB) {
     // DB-2: properties (without their column position: a move of a property that does not exist yet is skipped the first time, and a replay applies it once the property is created) and cells.
     properties: db.prepare("select id, database_id, name, type, options from properties order by id").all(),
     cells: db.prepare("select * from cell_values order by row_id, property_id").all(),
+    // DB-6: saved views.
+    views: db.prepare("select id, database_id, name, filters, sort from views order by id").all(),
     // DB-3: links between rows.
     relations: db.prepare("select * from relations order by property_id, row_id, target_row_id").all(),
     // AI-3: the search index, kept in step with pages by triggers.
@@ -155,6 +157,23 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
   "relation.link": (pick, ids) => ({ type: "relation.link", propertyId: pick(ids), rowId: pick(ids), targetRowId: pick(ids) }),
   "relation.unlink": (pick, ids) => ({ type: "relation.unlink", propertyId: pick(ids), rowId: pick(ids), targetRowId: pick(ids) }),
   "select.deleteOption": (pick, ids) => ({ type: "select.deleteOption", propertyId: pick(ids), name: pick(["Lead", "Customer", "Prospect"]) }),
+  // DB-6: saved views.
+  "view.create": (pick, ids) => ({
+    type: "view.create",
+    id: pick(ids),
+    databaseId: pick(ids),
+    name: pick(["Open", "open", "Won"]),
+    filters: pick([[], [{ property: pick(ids), op: "is_empty" as const }]]),
+    sort: pick([null, { property: "title", direction: "asc" as const }]),
+  }),
+  "view.rename": (pick, ids) => ({ type: "view.rename", id: pick(ids), name: pick(["Open", "Won", "Lost"]) }),
+  "view.update": (pick, ids) => ({
+    type: "view.update",
+    id: pick(ids),
+    filters: pick([[], [{ property: pick(ids), op: "is_not_empty" as const }]]),
+    sort: pick([null, { property: pick(ids), direction: "desc" as const }]),
+  }),
+  "view.delete": (pick, ids) => ({ type: "view.delete", id: pick(ids) }),
 };
 
 /** Applies a mutation as the server does; a refusal is skipped, as the queue skips it (it shows an error). */
@@ -180,7 +199,7 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
   const { db, userId } = await signedIn();
   mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
   t.after(() => mock.timers.reset());
-  const [a, b, c, d, row, prop, other, d2, row2, rel, relPair] = Array.from({ length: 11 }, () => uuidv7());
+  const [a, b, c, d, row, prop, other, d2, row2, rel, relPair, view, view2] = Array.from({ length: 13 }, () => uuidv7());
   const sequence: Mutation[] = [
     { type: "page.create", id: a, parentId: null, title: "Team" },
     { type: "page.create", id: b, parentId: a, title: "Notes" },
@@ -220,6 +239,12 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
     { type: "relation.link", propertyId: rel, rowId: row, targetRowId: row2 },
     { type: "page.delete", id: row2 },
     { type: "page.restore", id: row2 },
+    // DB-6: saved views.
+    { type: "view.create", id: view, databaseId: d, name: "Open", filters: [{ property: prop, op: "is_not_empty" }], sort: { property: "title", direction: "asc" } },
+    { type: "view.create", id: view2, databaseId: d, name: "Other", filters: [], sort: null },
+    { type: "view.rename", id: view2, name: "Won" },
+    { type: "view.update", id: view, filters: [], sort: null },
+    { type: "view.delete", id: view2 },
   ];
   for (const m of sequence) assert.ok(apply(db, m, userId), `${m.type} is accepted the first time`);
   assert.deepEqual(new Set(sequence.map((m) => m.type)), new Set(VARIANTS), "the sequence covers every mutation variant");
