@@ -154,6 +154,7 @@ Users can change their own password in settings; it must have at least 12 charac
 
 - unit: each command does what it says, and a removed user's pages still exist.
 - e2e: a user changes their password in settings; the old one stops working, and a new password under 12 characters is refused.
+- e2e: Settings has a "Source" link to the repository that opens in a new tab (AGPL-3.0 §13).
 
 **AC-2 · Authentik sign-in (OIDC)** (M0). Setting three environment variables (issuer URL, client ID, client secret) adds a "Sign in with Authentik" button. A first sign-in creates an account automatically; if an account with the same email exists and Authentik reports that email as verified (`email_verified: true`), the two are linked; an unverified email is never linked and the sign-in page says so. Two rules in Authentik keep this safe, and the setup docs state them: the mincio application is bound to a group, so only members of that group can sign in at all, and users cannot change their own email address (self-service email changes are off in the user settings flow), so nobody can claim a teammate's address.
 
