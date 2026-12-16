@@ -89,6 +89,7 @@ test("DB-7: typing in \"New row…\" adds the row at the bottom of the table", a
   await expect(page.getByText("4 rows", { exact: true })).toBeVisible();
 
   await page.reload();
+  await expect(table.getByRole("textbox", { name: "Name of Di" })).toBeVisible();
   const titles = await table.locator("tbody tr input[aria-label^='Name of ']").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   expect(titles).toEqual(["Ann", "Bo", "Cy", "Di"]);
 });
