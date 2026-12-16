@@ -24,11 +24,6 @@ async function signInAgain(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-async function openSidebar(page: Page) {
-  const pages = page.getByRole("button", { name: "Pages" });
-  if (await pages.isVisible()) await pages.click();
-}
-
 test("AC-1: after the session ends, opening a page shows sign-in, not \"Page not found\", and sign-in returns to that page", async ({ page }) => {
   await signIn(page);
   await createPage(page, unique("Expiry open"));
@@ -47,21 +42,20 @@ test("AC-1: after the session ends, opening a page shows sign-in, not \"Page not
   expect(new URL(page.url()).pathname).toBe(target);
 });
 
-test("AC-1: after the session ends, \"+ New page\" shows sign-in, and after signing in says the change was not saved", async ({ page }) => {
+test("AC-1: after the session ends, \"+ New page\" shows sign-in, and after signing in returns to the open page with a \"not saved\" notice", async ({ page }) => {
   await signIn(page);
   const title = unique("Expiry new");
   await createPage(page, title);
+  const url = page.url();
   await expireSession(page);
-  await openSidebar(page);
   await page.getByRole("button", { name: "+ New page" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  // The URL is kept: it is the new page the click opened, which the server never saw.
-  const url = page.url();
+  await expect.poll(() => page.url()).toBe(url);
   await signInAgain(page);
+  await expect(page.getByLabel("Page title")).toHaveValue(title);
   await expect(page.getByRole("alert")).toContainText("You were signed out. The change was not saved.");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toHaveCount(0);
   expect(page.url()).toBe(url);
-  await openSidebar(page);
-  await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: title, exact: true })).toBeVisible();
 });
 
 test("AC-1: after the session ends, the @-picker shows sign-in", async ({ page }) => {
