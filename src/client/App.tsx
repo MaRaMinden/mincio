@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes, useLocation, useMatch, useNavigate } from
 import { api, type Me } from "./api.ts";
 import { OAuthConsent } from "./OAuthConsent.tsx";
 import { PageView } from "./PageView.tsx";
+import { Search } from "./Search.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { SignIn } from "./SignIn.tsx";
@@ -39,6 +40,21 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const { error } = useTree();
   // Phone width only: whether the sidebar is open over the page (UI-1).
   const [menuOpen, setMenuOpen] = useState(false);
+  // SE-1: the search box (Ctrl/Cmd+K or the sidebar's button).
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearching(true);
+      }
+    };
+    // Capture phase: the editor must not take the shortcut first.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // PG-1: load the tree and keep it current through change events.
   useEffect(() => {
@@ -70,7 +86,8 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           Pages
         </button>
       </header>
-      <Sidebar open={menuOpen} currentId={currentId} onClose={() => setMenuOpen(false)} onSignOut={signOut} />
+      <Sidebar open={menuOpen} currentId={currentId} onClose={() => setMenuOpen(false)} onSearch={() => setSearching(true)} onSignOut={signOut} />
+      {searching && <Search onClose={() => setSearching(false)} />}
       <main className="content">
         {error && (
           <div className="banner" role="alert">

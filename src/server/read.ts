@@ -3,11 +3,11 @@ import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import { docToMarkdown } from "../shared/markdown.ts";
 import { type Filter, MAX_TEXT, opsFor, type Property, type Sort } from "../shared/databases.ts";
-import { compareTitles, displayTitle } from "../shared/pages.ts";
+import { compareTitles, displayTitle, type SearchResult } from "../shared/pages.ts";
 import { BODY_FIELD } from "./collab.ts";
 import type { DB } from "./db.ts";
 import { listProperties } from "./databases.ts";
-import { getRow, listRows, MutationError } from "./pages.ts";
+import { getRow, listRows, lookupTitles, MutationError } from "./pages.ts";
 
 /**
  * AI-3, AI-5: pages as Markdown for AI apps and scripts, and the text search behind the
@@ -154,12 +154,15 @@ export function sliceText(text: string, offset: number, maxChars: number): strin
 
 const SNIPPET = 200;
 
+/** Lower case without accents, one character per character, so positions in it are positions in the text. */
+const fold = (s: string) => Array.from(s, (c) => c.normalize("NFD").replace(/\p{M}/gu, "").slice(0, 1).toLowerCase() || c).join("");
+
 /** Up to 200 characters of a page's text around the first match, on one line. */
 function snippet(text: string, terms: string[]): string {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= SNIPPET) return flat;
-  const lower = flat.toLowerCase();
-  const found = terms.map((t) => lower.indexOf(t.toLowerCase())).filter((i) => i >= 0);
+  const lower = fold(flat);
+  const found = terms.map((t) => lower.indexOf(fold(t))).filter((i) => i >= 0);
   let start = found.length ? Math.max(0, Math.min(...found) - 60) : 0;
   if (start > 0) {
     const space = flat.indexOf(" ", start);
@@ -176,20 +179,16 @@ function snippet(text: string, terms: string[]): string {
   return lead + part;
 }
 
+export type SearchHit = { id: string; kind: Kind; title: string; parentId: string | null; parentTitle: string | null; snippet: string };
+
 /**
- * AI-3 `search`: full-text hits in titles (weighted higher) and page text, best first (FTS5
- * ranking), as one Markdown line each. Every word of the query must match, also as the start
- * of a longer word. Pages in the trash never appear.
+ * AI-3 `search`, SE-1: full-text hits in titles (weighted higher) and page text, best first (FTS5
+ * ranking). Every word of the query must match, also as the start of a longer word. Pages in the
+ * trash never appear. Hits without text have an empty snippet.
  */
-export function searchMarkdown(db: DB, query: string, limit: number, databaseId?: string): string {
-  if (databaseId !== undefined) {
-    const database = db.prepare("select kind from pages where id = ? and deleted_at is null").get(databaseId) as { kind: Kind } | undefined;
-    if (database?.kind !== "database") {
-      throw new ReadError(404, `Database ${databaseId} does not exist; leave database_id out or find the database with search.`);
-    }
-  }
+export function searchHits(db: DB, query: string, limit: number, databaseId?: string): SearchHit[] {
   const terms = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
-  if (!terms.length) return "No results.";
+  if (!terms.length) return [];
   const match = terms.map((t) => `"${t}"*`).join(" ");
   const hits = db
     .prepare(
@@ -210,12 +209,38 @@ export function searchMarkdown(db: DB, query: string, limit: number, databaseId?
     parent_id: string | null;
     parent_title: string | null;
   }[];
+  return hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, parentId: h.parent_id, parentTitle: h.parent_title, snippet: snippet(h.text, terms) }));
+}
+
+/**
+ * SE-1: the search box. Up to 10 title hits (`lookupTitles`), then up to 10 full-text hits
+ * (`searchHits`) of pages not already listed as a title hit.
+ */
+export function searchBox(db: DB, query: string): SearchResult {
+  if (!query.trim()) return { titles: [], text: [] };
+  const titles = lookupTitles(db, query.trim());
+  const listed = new Set(titles.map((h) => h.id));
+  const text = searchHits(db, query, 10 + titles.length)
+    .filter((h) => !listed.has(h.id))
+    .slice(0, 10)
+    .map((h) => ({ id: h.id, kind: h.kind, title: h.title, parentTitle: h.parentTitle, snippet: h.snippet }));
+  return { titles, text };
+}
+
+/** AI-3 `search`: the hits of `searchHits` as one Markdown line each. */
+export function searchMarkdown(db: DB, query: string, limit: number, databaseId?: string): string {
+  if (databaseId !== undefined) {
+    const database = db.prepare("select kind from pages where id = ? and deleted_at is null").get(databaseId) as { kind: Kind } | undefined;
+    if (database?.kind !== "database") {
+      throw new ReadError(404, `Database ${databaseId} does not exist; leave database_id out or find the database with search.`);
+    }
+  }
+  const hits = searchHits(db, query, limit, databaseId);
   if (!hits.length) return "No results.";
   return hits
     .map((h) => {
-      const where = h.parent_id ? ` · in ${displayTitle(h.parent_title ?? "")}` : "";
-      const text = snippet(h.text, terms);
-      return `- ${pageLink(h.id, h.title)} · ${h.kind}${where}${text ? `: ${text}` : ""}`;
+      const where = h.parentId ? ` · in ${displayTitle(h.parentTitle ?? "")}` : "";
+      return `- ${pageLink(h.id, h.title)} · ${h.kind}${where}${h.snippet ? `: ${h.snippet}` : ""}`;
     })
     .join("\n");
 }
