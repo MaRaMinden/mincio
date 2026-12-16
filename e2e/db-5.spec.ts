@@ -63,14 +63,18 @@ test("DB-5: choosing Sort, Score, Descending orders the rows with empty values l
   await signIn(page);
   const database = await seed(page, [["Ann", "3"], ["Bo", null], ["Cy", "10"]]);
   await page.goto(`/p/${database}`);
-  const names = page.getByRole("table", { name: "Rows" }).getByRole("row").getByRole("link");
-  await expect(names).toHaveText(["Ann", "Bo", "Cy"]);
+  // The titles are inputs (DB-7): read their values.
+  const names = {
+    toHaveText: (expected: string[]) =>
+      expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("textbox", { name: /^Name of / }).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(expected),
+  };
+  await names.toHaveText(["Ann", "Bo", "Cy"]);
   await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Score" }).click();
   await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Descending" }).click();
-  await expect(names).toHaveText(["Cy", "Ann", "Bo"]);
+  await names.toHaveText(["Cy", "Ann", "Bo"]);
   await page.getByRole("button", { name: /^Sort/ }).click();
   await page.getByRole("menuitemradio", { name: "Ascending" }).click();
-  await expect(names).toHaveText(["Ann", "Cy", "Bo"]);
+  await names.toHaveText(["Ann", "Cy", "Bo"]);
 });

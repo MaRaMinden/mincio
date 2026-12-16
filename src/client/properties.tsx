@@ -58,8 +58,8 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
     setError(null);
     if (parsed.value === (server ?? null)) {
       setDraft(null);
-    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft })) {
-      return;
+    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft }, { onError: () => setDraft(null) })) {
+      return; // DB-7: if the server refuses it, the cell goes back to its saved value
     } else {
       setDraft(null); // refused while offline: the old value stays
     }
@@ -119,6 +119,54 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   );
 }
 
+/**
+ * DB-7: the title of a row as a cell of the table: an input like the other cells (Enter or leaving
+ * saves, Escape reverts), and a link that opens the row page.
+ */
+export function TitleCell({ row }: { row: { id: string; title: string } }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // Like a cell (CO-3): another browser's change shows at once, unless something unsaved was typed here.
+  const unsaved = useRef(false);
+  useEffect(() => {
+    if (!unsaved.current) setDraft(null);
+  }, [row.title]);
+  const shown = displayTitle(row.title);
+
+  function commit() {
+    if (draft === null) return;
+    unsaved.current = false;
+    if (draft === row.title) return setDraft(null);
+    if (!enqueue({ type: "page.rename", id: row.id, title: draft }, { onError: () => setDraft(null) })) setDraft(null); // offline: the old title stays
+  }
+
+  return (
+    <span className="cell title-cell">
+      <input
+        className="cell-input"
+        aria-label={`Name of ${shown}`}
+        placeholder="Untitled"
+        maxLength={500}
+        value={draft ?? row.title}
+        onChange={(e) => {
+          unsaved.current = true;
+          setDraft(e.target.value);
+        }}
+        onBlur={() => document.hasFocus() && commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            unsaved.current = false;
+            setDraft(null);
+          }
+        }}
+      />
+      <Link to={`/p/${row.id}`} className="row-open" aria-label={shown} title="Open as page">↗</Link>
+    </span>
+  );
+}
+
 /** DB-3: a relation cell: the linked rows' titles as links, and "Edit links" to pick other rows of the target database. */
 function RelationCell({ property, row, label }: { property: Property; row: CellRow; label: string }) {
   const [picking, setPicking] = useState(false);
@@ -138,6 +186,50 @@ function RelationCell({ property, row, label }: { property: Property; row: CellR
       </span>
       {picking && <LinkPicker property={property} row={row} label={label} links={links} onClose={() => setPicking(false)} />}
     </span>
+  );
+}
+
+/** DB-7: the last line of the table: type a title and press Enter (or leave the field) to add a row at the bottom. */
+export function NewRowInput({ databaseId }: { databaseId: string }) {
+  const [draft, setDraft] = useState("");
+  function add() {
+    const title = draft.trim();
+    setDraft("");
+    if (title !== "") enqueue({ type: "row.create", id: uuidv7(), databaseId, title });
+  }
+  return (
+    <input
+      className="cell-input new-row-input"
+      aria-label="New row"
+      placeholder="New row…"
+      maxLength={500}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={add}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          add();
+        } else if (e.key === "Escape") {
+          setDraft("");
+        }
+      }}
+    />
+  );
+}
+
+/** DB-7: the "⋯" menu of a row in the table (the row page has its own in its page bar). */
+export function RowMenu({ row }: { row: { id: string; title: string } }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="menu-anchor">
+      <button type="button" className="btn-link row-menu-button" aria-label={`Actions for ${displayTitle(row.title)}`} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {open && (
+        <Menu onClose={() => setOpen(false)}>
+          <button type="button" role="menuitem" className="danger" onClick={() => enqueue({ type: "page.delete", id: row.id })}>Delete</button>
+        </Menu>
+      )}
+    </div>
   );
 }
 

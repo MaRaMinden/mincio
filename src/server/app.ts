@@ -163,6 +163,16 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
 
   // DB-1: a database's rows for the table, and a row for its page.
   app.get("/api/databases/:id/rows", (c) => {
+    // DB-7: `limit` (at least 1) and `offset` (at least 0) are whole numbers; the table itself loads all rows.
+    const whole = (name: string, min: number) => {
+      const raw = c.req.query(name);
+      if (raw === undefined) return undefined;
+      return /^\d+$/.test(raw) && Number(raw) >= min ? Number(raw) : null;
+    };
+    const limit = whole("limit", 1);
+    const offset = whole("offset", 0);
+    if (limit === null) return c.json({ error: "limit must be a whole number of at least 1." }, 400);
+    if (offset === null) return c.json({ error: "offset must be a whole number of at least 0." }, 400);
     // DB-4: filters are a read-only query: `?filters=` holds a JSON list of filters.
     let filters: Filter[] = [];
     const raw = c.req.query("filters");
@@ -193,7 +203,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     }
     let rows;
     try {
-      rows = listRows(db, c.req.param("id"), { filters, sort });
+      rows = listRows(db, c.req.param("id"), { filters, sort, limit, offset });
     } catch (e) {
       if (e instanceof MutationError) return c.json({ error: e.message }, 400);
       throw e;

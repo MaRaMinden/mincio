@@ -24,13 +24,20 @@ export function pendingMutations(): readonly Mutation[] {
   return queue;
 }
 
-/** CO-2: while offline, changes are refused, not queued. Returns whether the mutation was accepted. */
-export function enqueue(m: Mutation): boolean {
+/** DB-7: what to do when the server refuses a mutation, such as dropping a cell's unsaved text. */
+const onRefused = new WeakMap<Mutation, () => void>();
+
+/**
+ * CO-2: while offline, changes are refused, not queued. Returns whether the mutation was accepted.
+ * DB-7: `onError` runs if the server later refuses it, so a cell can go back to its saved value.
+ */
+export function enqueue(m: Mutation, options: { onError?: () => void } = {}): boolean {
   if (isOffline()) {
     showError(OFFLINE_MESSAGE);
     return false;
   }
   showMutation(m);
+  if (options.onError) onRefused.set(m, options.onError);
   // While typing a title, an unsent rename of the same page is replaced, so a
   // burst of keystrokes becomes one request per round trip.
   const last = queue.length - 1;
@@ -52,7 +59,8 @@ async function flush() {
       await api("/api/mutations", { method: "POST", body: JSON.stringify(queue[0]) });
       queue.shift();
     } catch (error) {
-      queue.shift();
+      const refused = queue.shift();
+      if (refused) onRefused.get(refused)?.();
       showError(
         error instanceof ApiError
           ? error.status < 500
