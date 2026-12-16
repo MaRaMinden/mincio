@@ -2,7 +2,9 @@
 // `applyDatabaseMutation` and uses `listProperties` and `loadCells` to answer the rows endpoints.
 // DB-3 (relations), DB-4 (filters) and DB-5 (sort and column order) build on these.
 import {
+  filterError,
   MAX_PROPERTIES,
+  type Filter,
   parseCell,
   propertyNameError,
   type CellValue,
@@ -72,6 +74,66 @@ export function loadCells(db: DB, databaseId: string, rowIds?: string[]): Map<st
     cells.set(c.row_id, row);
   }
   return cells;
+}
+
+/**
+ * DB-4: SQL (with its parameters) for a condition on row `r` (a `pages` alias in the outer query)
+ * that holds when `r` has a cell value matching `cond` in this property. An empty cell has no
+ * `cell_values` row, so no comparison ever matches it.
+ */
+function cellExists(propertyId: string, cond: string, ...params: (string | number)[]) {
+  return {
+    sql: `exists (select 1 from cell_values c where c.row_id = r.id and c.property_id = ? and ${cond})`,
+    params: [propertyId, ...params] as (string | number)[],
+  };
+}
+
+/**
+ * DB-4: SQL for "row `r` is linked, through this relation property, to a row not in the trash"
+ * (to `target` only, when given). DB-3 stores each link once, under the primary property;
+ * the counterpart reads it reversed.
+ */
+function linkExists(property: Property & { primary: boolean; pair: string }, target?: string) {
+  const [self, other] = property.primary ? ["row_id", "target_row_id"] : ["target_row_id", "row_id"];
+  const propertyId = property.primary ? property.id : property.pair;
+  return {
+    sql: `exists (select 1 from relations l join pages o on o.id = l.${other} and o.deleted_at is null
+           where l.property_id = ? and l.${self} = r.id ${target === undefined ? "" : `and l.${other} = ?`})`,
+    params: (target === undefined ? [propertyId] : [propertyId, target]) as (string | number)[],
+  };
+}
+
+/** DB-4: the `and …` clauses (with parameters) that keep only the rows of `databaseId` that match every filter. */
+export function filterSql(db: DB, databaseId: string, filters: Filter[]): { sql: string; params: (string | number)[] } {
+  const properties = listProperties(db, databaseId);
+  const raw = new Map(
+    (db.prepare("select id, options from properties where database_id = ?").all(databaseId) as { id: string; options: string }[]).map((p) => [p.id, JSON.parse(p.options) as { pair?: string; primary?: boolean }]),
+  );
+  const clauses: string[] = [];
+  const params: (string | number)[] = [];
+  for (const f of filters) {
+    const error = filterError(properties, f);
+    if (error) throw new MutationError(400, error);
+    const property = properties.find((p) => p.id === f.property)!;
+    const relation = () => ({ ...property, primary: raw.get(property.id)?.primary !== false, pair: raw.get(property.id)?.pair ?? "" });
+    let part: { sql: string; params: (string | number)[] };
+    switch (f.op) {
+      case "contains": part = cellExists(f.property, "instr(casefold(c.text_value), casefold(?)) > 0", f.value); break;
+      case "equals": part = cellExists(f.property, "c.number_value = ?", f.value); break;
+      case "lt": part = cellExists(f.property, "c.number_value < ?", f.value); break;
+      case "gt": part = cellExists(f.property, "c.number_value > ?", f.value); break;
+      case "any_of": part = cellExists(f.property, "c.text_value in (select value from json_each(?))", JSON.stringify(f.value)); break;
+      case "relation_contains": part = linkExists(relation(), f.value); break;
+      case "is_empty":
+      case "is_not_empty": {
+        const has = property.type === "relation" ? linkExists(relation()) : cellExists(f.property, "1");
+        part = { sql: f.op === "is_empty" ? `not ${has.sql}` : has.sql, params: has.params };
+      }
+    }
+    clauses.push(`and ${part.sql}`);
+    params.push(...part.params);
+  }
+  return { sql: clauses.join(" "), params };
 }
 
 function requireProperty(db: DB, id: string): PropertyRow {

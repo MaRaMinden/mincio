@@ -2,6 +2,7 @@
 // change event names their database (CO-3 builds on this). Changes never go through here:
 // they go through the mutation queue (CO-4).
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Filter } from "../shared/databases.ts";
 import type { RowResponse, RowsResponse } from "../shared/databases.ts";
 import { api } from "./api.ts";
 import { settled } from "./mutations.ts";
@@ -14,30 +15,34 @@ export function notifyDatabase(id: string | null) {
 }
 
 /** Loads `path` now and again whenever a database changes. `databaseId` limits reloads to events for it. */
-function useLoaded<T>(path: string | null, databaseId?: string) {
+function useLoaded<T>(path: string | null, databaseId?: string, options: { fallback?: string; keepData?: boolean } = {}) {
+  const { fallback, keepData } = options;
+  const latest = useRef(0);
   const [data, setData] = useState<T | null>(null);
   const [missing, setMissing] = useState(false);
 
-  // CO-3: only the newest request may set the data, so a slow older answer never replaces a newer one.
-  const latest = useRef(0);
-  const load = useCallback(() => {
-    if (path === null) return Promise.resolve();
-    const mine = ++latest.current;
-    return api<T>(path).then(
-      (value) => {
+  const load = useCallback(
+    () => {
+      if (path === null) return Promise.resolve();
+      // An answer to an older request must not replace the answer to a newer one.
+      const mine = ++latest.current;
+      const show = (value: T) => {
         if (mine !== latest.current) return;
         setData(value);
         setMissing(false);
-      },
-      () => {
-        if (mine === latest.current) setMissing(true);
-      },
-    );
-  }, [path]);
+      };
+      return api<T>(path).then(show, () =>
+        // A filter on a property that was just deleted is refused: show the unfiltered rows, whose
+        // properties let the table drop that filter.
+        fallback ? api<T>(fallback).then(show, () => mine === latest.current && setMissing(true)) : setMissing(true),
+      );
+    },
+    [path, fallback],
+  );
 
   useEffect(() => {
     let current = true;
-    setData(null);
+    if (!keepData) setData(null);
     setMissing(false);
     // A row or database created a moment ago may still be in the queue: ask once the server has it.
     void settled().then(() => { if (current) void load(); });
@@ -49,14 +54,19 @@ function useLoaded<T>(path: string | null, databaseId?: string) {
       current = false;
       listeners.delete(onChange);
     };
-  }, [load, databaseId]);
+  }, [load, databaseId, keepData]);
 
   return { data, missing, reload: load };
 }
 
-/** DB-1: the rows of a database, in the order the server lists them. */
-export function useRows(databaseId: string) {
-  return useLoaded<RowsResponse>(`/api/databases/${databaseId}/rows`, databaseId);
+/**
+ * DB-1: the rows of a database, in the order the server lists them; DB-4: only those matching `filters`.
+ * While a changed filter loads, the previous rows stay on screen.
+ */
+export function useRows(databaseId: string, filters: Filter[] = []) {
+  const base = `/api/databases/${databaseId}/rows`;
+  const path = filters.length === 0 ? base : `${base}?filters=${encodeURIComponent(JSON.stringify(filters))}`;
+  return useLoaded<RowsResponse>(path, databaseId, { fallback: filters.length === 0 ? undefined : base, keepData: true });
 }
 
 /** DB-1: a row opened as a page. Reloads when any database changes, since the row's own database is not known before it loads. */
