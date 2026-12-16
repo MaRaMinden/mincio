@@ -178,10 +178,12 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 
 - mcp: an SDK client on each revision lists exactly the three tools below.
 
-**AI-2 · AI sign-in** (M1). AI access is read-only: no tool can create, change or delete anything, so the workspace holds only content written by people. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access on a consent page. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
+**AI-2 · AI sign-in** (M1). AI access is read-only: no tool can create, change or delete anything, so the workspace holds only content written by people. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access on a consent page. Anyone may register an app under any name, so the consent page also shows the host the access is sent to (the host of the app's `client_id` URL for apps identified by a metadata document, otherwise the host of its redirect address), warns to allow only a connection the user just started from their AI app, and marks self-registered apps as unverified. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
 
 - mcp: the tool list contains only `search`, `read_page` and `query_database`, for both OAuth tokens and API keys.
 - mcp: a revoked key gets status 401.
+- e2e: the consent page shows the host the access is sent to, the warning, and “unverified” for a self-registered app.
+- unit: the host shown is the `client_id` URL's host for an app identified by a metadata document, and the redirect address's host otherwise.
 - manual: on staging, connect Claude Desktop through OAuth and Claude Code with a key, then search and read a page from each.
 
 **AI-3 · Tool contract** (M1; `query_database` in M2)

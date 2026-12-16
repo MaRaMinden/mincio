@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { accessHost, isMetadataClient } from "../src/client/oauth.ts";
 import { authApi, createKey, oauthToken, PUBLIC, running, type Running } from "./helpers.ts";
 
 const TOOLS = ["query_database", "read_page", "search"];
@@ -124,4 +125,18 @@ test("AI-2: a made-up bearer token gets status 401", async () => {
   } finally {
     await s.close();
   }
+});
+
+test("AI-2: the consent page names the client_id URL's host for an app identified by a metadata document", () => {
+  const clientId = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+  assert.equal(isMetadataClient(clientId), true);
+  assert.equal(accessHost(clientId, "https://evil.example/callback"), "claude.ai");
+});
+
+test("AI-2: the consent page names the redirect address's host for a self-registered app", () => {
+  assert.equal(isMetadataClient("aBcD1234"), false);
+  assert.equal(accessHost("aBcD1234", "https://evil.example/callback"), "evil.example");
+  assert.equal(accessHost("aBcD1234", "http://localhost:8123/callback"), "localhost:8123");
+  assert.equal(accessHost("aBcD1234", null), null);
+  assert.equal(accessHost("aBcD1234", "not a url"), null);
 });

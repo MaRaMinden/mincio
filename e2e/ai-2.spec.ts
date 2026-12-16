@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { expect, test } from "@playwright/test";
-import { signIn } from "./helpers.ts";
+import { expect, type Page, test } from "@playwright/test";
+import { account, signIn } from "./helpers.ts";
 
 const REDIRECT = "http://localhost:8123/callback";
 
@@ -43,10 +43,12 @@ test("AI-2: a key is created in settings with a name, shown once, and revoked", 
   expect((await call()).status()).toBe(401);
 });
 
-test("AI-2: signing in from an app's authorization request shows the consent page, and Allow returns to the app with a code", async ({ page, baseURL }) => {
+/** Registers an app the way a chat app does (open registration), then starts its authorization request
+ * while signed out: it lands on the sign-in page, then on the consent page. */
+async function openConsent(page: Page, baseURL: string, clientName: string) {
   await page.route(`${REDIRECT}*`, (route) => route.fulfill({ body: "back in the app" }));
   const registration = await page.request.post(`${baseURL}/api/auth/oauth2/register`, {
-    data: { client_name: "Le Test Chat", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", application_type: "native", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+    data: { client_name: clientName, redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", application_type: "native", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
   });
   const { client_id } = await registration.json();
   const verifier = randomBytes(32).toString("base64url");
@@ -60,14 +62,15 @@ test("AI-2: signing in from an app's authorization request shows the consent pag
     code_challenge_method: "S256",
     state: "abc",
   });
-
-  // Not signed in yet: the app's request lands on the sign-in page, then on the consent page.
   await page.goto(`/api/auth/oauth2/authorize?${authorize}`);
-  const { account } = await import("./helpers.ts");
   const { email, password } = account("e2e-ai-account.json");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+test("AI-2: signing in from an app's authorization request shows the consent page, and Allow returns to the app with a code", async ({ page, baseURL }) => {
+  await openConsent(page, baseURL!, "Le Test Chat");
 
   await expect(page.getByRole("heading", { name: "Le Test Chat" })).toBeVisible();
   await expect(page.getByText("read access")).toBeVisible();
@@ -85,4 +88,15 @@ test("AI-2: signing in from an app's authorization request shows the consent pag
   await expect(apps.getByText("Le Test Chat")).toBeVisible();
   await apps.getByRole("button", { name: "Revoke" }).click();
   await expect(apps.getByText("Le Test Chat")).toHaveCount(0);
+});
+
+test("AI-2: the consent page shows the host the access is sent to, a warning, and that a self-registered app is unverified", async ({ page, baseURL }) => {
+  // Anyone can register an app called "Claude"; only the host tells the user where the access goes.
+  await openConsent(page, baseURL!, "Claude");
+  await expect(page.getByRole("heading", { name: "Claude" })).toBeVisible();
+  const target = page.getByText("Access will be sent to");
+  await expect(target).toContainText("localhost:8123");
+  await expect(target.getByRole("strong")).toHaveText("localhost:8123");
+  await expect(page.getByText("Unverified app", { exact: false })).toBeVisible();
+  await expect(page.getByText("Only allow this if you just started it from your AI app.")).toBeVisible();
 });
