@@ -1,4 +1,4 @@
-# Runs on the VPS in /opt/mincio (see docs/deploy.md).
+# Runs on the VPS in /opt/mincio (see docs/deploy-vps.md).
 services:
   caddy:
     image: caddy:2

@@ -9,7 +9,7 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 - Each requirement ID outside the NF table has one GitHub issue, titled `ID · Name` (e.g. `PG-1 · Page tree`), in its GitHub milestone (`M1 · Collaborative pages`, …), with the requirement's text and checks from SPEC.md as the body. A new ID in SPEC.md gets its issue with `gh issue create --milestone`.
 - Work on one issue (one requirement ID) per pull request. If the spec is unclear or wrong, change SPEC.md in the same PR and say so in the PR description; never quietly do something else.
 - Every automated check in SPEC.md becomes a test whose title starts with the ID: `test("DB-3: deleting a row hides its links", …)`.
-- `manual` checks are done by a person, locally until staging exists (SPEC.md, "Local first": no VPS or live Authentik before all of v1 works locally); note them in the PR description.
+- `manual` checks are done by a person, locally or on the team's instance (SPEC.md, "Local first"; there is no staging instance); note them in the PR description.
 - Do not build things the spec lists as out of scope (CSV, Markdown download, callouts, quotes, sign-up page, AI writing to the workspace, …).
 
 ## Tests first
@@ -88,9 +88,9 @@ src/shared/           types and Zod schemas used by both sides
 test/                 unit tests, named by requirement ID
 e2e/                  Playwright tests, named by requirement ID
 scripts/              requirement report, dev runner, e2e server, auth migration helper
-deploy/               docker-compose.yml and Caddyfile for the VPS
+deploy/               docker-compose.yml and Caddyfile for the VPS example
 ```
 
 ## Deploying
 
-Each merge to `main` builds `ghcr.io/maraminden/mincio:main` and redeploys staging over SSH (`.github/workflows/deploy-staging.yml`). A tag `vX.Y.Z` publishes `:X`, `:X.Y`, `:X.Y.Z` and, without a prerelease suffix, `:latest` (REL-1, `scripts/release-tags.ts`); the version comes from the tag into the image's `package.json` (`src/server/version.ts`: `/health`, MCP server info). SemVer: major = manual steps or data an older image cannot read, minor = features, patch = fixes. Production pins `MINCIO_VERSION`. Release with `gh release create vX.Y.Z --generate-notes` after pushing the tag. Rollback is in `docs/deploy.md`. Server setup is in `docs/deploy.md`.
+Each merge to `main` builds `ghcr.io/maraminden/mincio:main` (`.github/workflows/deploy-staging.yml`, which would also redeploy a staging instance over SSH once its secrets exist; there is none: the team's instance runs on a team member's server). A tag `vX.Y.Z` publishes `:X`, `:X.Y`, `:X.Y.Z` and, without a prerelease suffix, `:latest` (REL-1, `scripts/release-tags.ts`); the version comes from the tag into the image's `package.json` (`src/server/version.ts`: `/health`, MCP server info). SemVer: major = manual steps or data an older image cannot read, minor = features, patch = fixes. Instances pin `MINCIO_VERSION`. Release with `gh release create vX.Y.Z --generate-notes` after pushing the tag. Running it on a server, updates and rollback: `docs/deploy.md` (any host); `docs/deploy-vps.md` is the VPS example with Caddy, staging and production.

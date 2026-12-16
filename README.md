@@ -33,7 +33,7 @@ cp .env.example .env    # set PUBLIC_URL and BETTER_AUTH_SECRET (openssl rand -b
 docker compose up -d    # http://localhost:3000
 ```
 
-[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}` on port 3000 with data in the `mincio_data` volume. On a public server, put an HTTPS reverse proxy in front and set `PUBLIC_URL` to the HTTPS address.
+[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}` on port 3000 with data in the `mincio_data` volume. To run it for a team on a server, follow [docs/deploy.md](docs/deploy.md): HTTPS in front, a pinned version, backups off the machine, Authentik. [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
 
 Update: `docker compose pull && docker compose up -d`. `MINCIO_VERSION` in `.env` picks the release: `1` (the default) follows the newest 1.x, `1.2.3` stays exactly there. Releases follow [SemVer](https://semver.org): patch versions fix bugs, minor versions add features (their database changes only add tables and columns), a major version may need manual steps and says so in its [release notes](https://github.com/MaRaMinden/mincio/releases). Prerelease tags such as `1.0.0-rc.1` never move `1` or `latest`. The running version is shown by `/health`.
 
@@ -54,7 +54,7 @@ docker compose run --rm --no-deps --entrypoint sh mincio -c \
 docker compose start mincio
 ```
 
-The backups sit in the same volume as the data, so also copy them to another machine ([docs/deploy.md](docs/deploy.md#backups-and-restore)). To roll back an update, set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration` snapshot and `docker compose up -d`. A version refuses to start on a database a newer version migrated (it names the migration); restoring the snapshot fixes that.
+The backups sit in the same volume as the data, so also copy them to another machine ([docs/deploy.md](docs/deploy.md#backups)). To roll back an update, set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration` snapshot and `docker compose up -d`. A version refuses to start on a database a newer version migrated (it names the migration); restoring the snapshot fixes that.
 
 ### Accounts
 
@@ -95,7 +95,7 @@ npm run dev                           # prints the URL to open
 npm run check                         # typecheck, build, all tests
 ```
 
-[CLAUDE.md](CLAUDE.md) has the working rules, [SPEC.md](SPEC.md) is the source of truth, and [docs/deploy.md](docs/deploy.md) is the maintainers' staging and production setup.
+[CLAUDE.md](CLAUDE.md) has the working rules, [SPEC.md](SPEC.md) is the source of truth, [docs/deploy.md](docs/deploy.md) covers running it on a server, and [docs/deploy-vps.md](docs/deploy-vps.md) is the VPS example with staging and production.
 
 ## Licence
 

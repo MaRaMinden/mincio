@@ -4,7 +4,7 @@ This file is now the only source of truth. Change it through pull requests.
 
 ## Summary
 
-mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
+mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small server, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
 
 **Why build instead of adopt:** Outline and Docmost have no databases, so CRM-style use is impossible. AFFiNE and AppFlowy have databases but are too heavy, and AppFlowy was buggy and slow in testing.
 
@@ -32,7 +32,7 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 
 ## Functional requirements
 
-Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance until staging exists; see “Local first” under Milestones). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`. Behaviour marked was decided while writing the spec and awaits the owner's review.
+Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance or on the team's instance; see “Local first” under Milestones). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`. Behaviour marked was decided while writing the spec and awaits the owner's review.
 
 ### Pages
 
@@ -185,7 +185,7 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 - mcp: a revoked key gets status 401.
 - e2e: the consent page shows the host the access is sent to, the warning, and “unverified” for a self-registered app.
 - unit: the host shown is the `client_id` URL's host for an app identified by a metadata document, and the redirect address's host otherwise.
-- manual: on staging, connect Claude Desktop through OAuth and Claude Code with a key, then search and read a page from each.
+- manual: on the team's instance, connect Claude Desktop through OAuth and Claude Code with a key, then search and read a page from each.
 
 **AI-3 · Tool contract** (M1; `query_database` in M2)
 
@@ -209,13 +209,13 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 ## Non-functional requirements
 
-The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people working at the same time: mincio is built for small, fast-moving teams.
+The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people working at the same time: mincio is built for small, fast-moving teams.
 
 | ID | What | Target | Checked by |
 | --- | --- | --- | --- |
 | NF-1 | First load of the app (JavaScript, gzipped) | ≤ 200 KB; the editor loads separately when a page opens | unit: CI script on the build output |
 | NF-2 | Filtering or sorting a database of 10,000 rows | ≤ 150 ms on the server | unit: seeded database |
-| NF-3 | Opening a page | ≤ 300 ms | manual: on staging |
+| NF-3 | Opening a page | ≤ 300 ms | manual: on the team's instance |
 | NF-4 | An edit appearing for others on the same page | ≤ 1 s | e2e: CO-1 |
 | NF-5 | An AI tool call (search or read) | ≤ 300 ms; at most 8,000 characters (about 2,000 tokens) per result unless more is requested | mcp: seeded workspace |
 
@@ -241,7 +241,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 - Every night the server writes `nightly-<time>.db` into `BACKUP_DIR` (default: `backups/` inside the data folder) and keeps the newest `BACKUP_KEEP` (default 7).
 - At startup, when migrations are pending on a database that already has data, the server first writes `pre-migration-<time>-to-<last migration>.db` into `BACKUP_DIR`. If that fails, the app does not migrate. Rolling a release back means the previous image tag plus this snapshot.
 - Restoring: stop the app, replace `mincio.db` with a backup (delete `mincio.db-wal` and `mincio.db-shm`), start the app. The steps are in the README and docs/deploy.md.
-- The host copies `BACKUP_DIR` to a second provider (a cron job with restic, in docs/deploy.md). This is documentation only, with no app code.
+- The host copies `BACKUP_DIR` off the machine every night (its own backup system, or for example restic to a second provider; docs/deploy.md). This is documentation only, with no app code.
 
 - unit: a backup opens and holds the data, including writes still in the WAL.
 - unit: `cli backup <file>` writes a backup.
@@ -249,7 +249,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 - unit: a snapshot is taken before pending migrations, named with the time and the target migration.
 - unit: no snapshot is taken when no migrations are pending, nor for a new database.
 - manual: a restore drill works: take a backup while the app runs, stop, swap the file, start, and the data is there.
-- manual (staging, at the end of M3): provider backups are switched on for the VPS.
+- manual (at the end of M3): on the team's instance, the host copies `BACKUP_DIR` off the machine every night.
 
 **DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails.
 
@@ -257,11 +257,11 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 - unit: a database whose `schema_migrations` holds a migration this build does not have (it was migrated by a newer version) stops startup with an error that names it and says how to roll back; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` starts anyway. This check runs before the pre-migration snapshot (DS-1).
 - unit: a new database, and one whose migrations are all known, start normally.
 
-**REL-1 · Releases and rollback** (M3). A release is a Git tag `vX.Y.Z` (SemVer: a major version needs manual steps or cannot run on older data, a minor one adds features, a patch fixes bugs; a suffix such as `-rc.1` marks a prerelease). Migrations are additive: a release adds tables and columns and never drops or renames what the previous release still reads, so one version back can run on the data of the new one (expand now, remove in a later major). Tag builds publish the image as `:X`, `:X.Y` and `:X.Y.Z`, and as `:latest` only when the tag has no prerelease suffix; a prerelease publishes only its own full version. Production runs a pinned version (`MINCIO_VERSION` in `deploy/.env`), never `:latest`; the README pins `:1`. The version comes from the tag into the image's `package.json`, and `/health` (`{"ok":true,"version":"1.2.3"}`) and the MCP server info report it; builds of `main` report `0.0.0-main.<short sha>`. Each release gets notes with `gh release create vX.Y.Z --generate-notes` (`--prerelease` for a suffix). Rolling back means the previous tag plus the newest `pre-migration` snapshot (DS-1), as written in docs/deploy.md.
+**REL-1 · Releases and rollback** (M3). A release is a Git tag `vX.Y.Z` (SemVer: a major version needs manual steps or cannot run on older data, a minor one adds features, a patch fixes bugs; a suffix such as `-rc.1` marks a prerelease). Migrations are additive: a release adds tables and columns and never drops or renames what the previous release still reads, so one version back can run on the data of the new one (expand now, remove in a later major). Tag builds publish the image as `:X`, `:X.Y` and `:X.Y.Z`, and as `:latest` only when the tag has no prerelease suffix; a prerelease publishes only its own full version. The team's instance runs a pinned version (`MINCIO_VERSION`), never `:main` or `:latest`; the README pins `:1`. The version comes from the tag into the image's `package.json`, and `/health` (`{"ok":true,"version":"1.2.3"}`) and the MCP server info report it; builds of `main` report `0.0.0-main.<short sha>`. Each release gets notes with `gh release create vX.Y.Z --generate-notes` (`--prerelease` for a suffix). Rolling back means the previous tag plus the newest `pre-migration` snapshot (DS-1), as written in docs/deploy.md.
 
 - unit: `/health` and the MCP server info report the version in `package.json`.
 - unit: tag `v1.2.3` gives the image tags `1`, `1.2`, `1.2.3` and `latest`; `v1.0.0-rc.1` gives only `1.0.0-rc.1`; a tag that is not a version is refused.
-- manual (staging, at the end of M3): roll back drill on staging: update to a newer tag, then restore its snapshot and start the previous tag.
+- manual (at the end of M3): a rollback drill on a copy of the data (locally or on a staging instance): update to a newer tag, then restore its snapshot and start the previous tag.
 
 **Maintainability**
 
@@ -284,7 +284,7 @@ The screens follow a rough design: plain, light and calm, with one blue accent. 
 
 At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name and a **Pages** button that opens the sidebar over the whole screen; Close, Escape or opening a page hides it again.
 
-- manual: at each milestone, every screen that milestone delivers roughly matches its screenshot on staging, at desktop width and at phone width.
+- manual: at each milestone, every screen that milestone delivers roughly matches its screenshot on the team's instance, at desktop width and at phone width.
 - e2e: at phone width the sidebar is hidden until Pages opens it, and Close hides it again; at desktop width the sidebar always shows and there is no Pages button; at tablet width (768 px) the sidebar shows beside the content, not above it.
 - e2e: at phone width the sidebar rows show their ··· menu without hover.
 
@@ -328,7 +328,7 @@ Each part below is needed for a requirement above; anything a few lines of our o
 | Sign-in | Better Auth: built-in email and password, plus its generic OAuth plugin for Authentik | Tested password hashing, sessions and rate limiting |
 | Validation | Zod | Rejects bad API input; the client uses the same schemas |
 | Tests | Node's built-in test runner, Playwright | Unit tests with no extra library; Playwright drives two browsers for the co-editing test |
-| CI and running | GitHub Actions, Docker Compose, Caddy | Checks every pull request; runs the app with automatic HTTPS |
+| CI and running | GitHub Actions, Docker Compose | Checks every pull request; runs the app on any Docker host, behind the host's HTTPS reverse proxy (Caddy in the VPS example) |
 | AI access | Official MCP TypeScript SDK; Better Auth's API Key and MCP (OAuth) plugins | The MCP endpoint, personal API keys and OAuth sign-in for AI apps, all ready-made |
 
 **Alternatives rejected**
@@ -348,7 +348,7 @@ One container serves the app, the API and real-time sync, and keeps all data in 
 Browser (React app)            AI apps (any MCP client, any model)
    | HTTPS, WebSocket, SSE        | MCP over HTTPS (OAuth or API key)
    v                              v
-Caddy (automatic HTTPS)
+Reverse proxy with HTTPS (the host's; Caddy in the VPS example)
    |
    v
 Node.js process (one Docker container)
@@ -363,10 +363,10 @@ Yjs state, images, FTS5 index, sessions, API keys
    |
    v
 nightly backups and pre-migration snapshots (BACKUP_DIR);
-off-site copy by the host; VPS provider's daily backups
+off-site copy by the host
 ```
 
-Caddy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Page tree and database edits go through the HTTP API. Each open browser holds one server-sent event (SSE) stream, and each event names what changed (the page tree or a database), so the sidebar or open tables reload.
+The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Page tree and database edits go through the HTTP API. Each open browser holds one server-sent event (SSE) stream, and each event names what changed (the page tree or a database), so the sidebar or open tables reload.
 
 ### How data syncs
 
@@ -397,7 +397,7 @@ One package:
 - `src/shared`: Zod schemas and types used by both
 - `migrations/`: numbered `.sql` files
 - `e2e/`: Playwright tests
-- `deploy/`: `docker-compose.yml`, `Caddyfile`
+- `deploy/`: `docker-compose.yml`, `Caddyfile` for the VPS example (docs/deploy-vps.md)
 
 ## Milestones, publishing and hosting
 
@@ -405,14 +405,14 @@ The build runs in four milestones. Each ends with something the team could use o
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
-| M0 · Foundation | Repository, CI, Docker image, staging on the VPS, deploy on merge; password sign-in, optional Authentik; `CLAUDE.md` | The team can sign in on staging |
+| M0 · Foundation | Repository, CI, Docker image, deploy on merge (to a staging instance, where one exists); password sign-in, optional Authentik; `CLAUDE.md` | The team can sign in on the team's instance |
 | M1 · Collaborative pages | Page tree, Tiptap editor with Yjs and Hocuspocus, named cursors; @-links, images, trash, Markdown; MCP tools, OAuth and API keys | The team writes docs together in it |
 | M2 · Databases | Properties, two-sided relations, table, filter, sort, change events; saved views, column order, row pages, MCP tools for rows | CRM data entered and in use |
-| M3 · Search and release 1.0 | Search box, README, public repository; version tag, production deploy | v1.0 tagged, production live |
+| M3 · Search and release 1.0 | Search box, README, public repository; version tag, deployment guide | v1.0 tagged, the team's instance runs it |
 
 A milestone starts when the previous one's automated checks pass and its manual checks are done locally.
 
-**Local first.** Until all of v1 is built and tested locally, mincio does not run on the VPS or against a live Authentik instance. Authentik sign-in is tested against a mock OIDC provider (AC-2). Everything that needs the real server is checked together at the end of M3, before v1.0 is tagged: setting up the VPS and staging, provider backups (DS-1), sign-in with the real Authentik, the manual checks that name staging, and the gates in the table above.
+**Local first.** v1 was built and tested locally; Authentik sign-in is tested against a mock OIDC provider (AC-2). Everything that needs a real server is checked together at the end of M3, before v1.0 is tagged, on the team's instance: sign-in with the real Authentik, the off-site copy of the backups (DS-1), the manual checks that name the team's instance, and the gates in the table above.
 
 The editor is collaborative from the first day. Adding Yjs to a finished editor would mean rewriting how pages are stored.
 
@@ -422,8 +422,8 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 2. Each milestone becomes GitHub issues, one per requirement ID tagged with that milestone.
 3. Claude Code implements one issue per pull request, with its tests, and keeps `CLAUDE.md` up to date. Every test names the ID it covers.
 4. GitHub Actions runs type checks and the unit, e2e and mcp tests. A script lists requirement IDs that have no passing test. A failing pull request is not merged.
-5. Each merge to `main` builds the image; once the VPS exists, it also redeploys staging over SSH. You test the running app (locally until then) and file what you find as issues.
-6. A milestone is done when every automated check of its IDs passes and its manual checks are signed off; its gate, and checks that need staging, are met at the end of M3 (Local first).
+5. Each merge to `main` builds the image (`:main`); where a staging instance exists, it is also redeployed over SSH. You test the running app (locally, or on a staging instance) and file what you find as issues.
+6. A milestone is done when every automated check of its IDs passes and its manual checks are signed off; its gate, and checks that need the team's instance, are met at the end of M3 (Local first).
 
 ### Publishing
 
@@ -433,8 +433,9 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 
 ### Hosting
 
-- One VPS in Germany (2 vCPUs, 4 GB RAM) with the provider's daily backups switched on.
-- Docker Compose runs Caddy and two app containers: staging (follows `main`) and production (runs a pinned version tag, REL-1). Each has its own data volume and subdomain; the domain is decided later.
+- mincio runs on any Docker host with HTTPS in front and a persistent volume for its data; docs/deploy.md says what the host needs and must take care of (pinned version, off-site backups, Authentik rules).
+- The team's instance runs on a team member's server, with Authentik sign-in, on a pinned release (REL-1).
+- A staging instance that follows `main` is optional. docs/deploy-vps.md sets one up next to production on a VPS with Caddy; `deploy-staging.yml` redeploys it once its secrets exist.
 - Configuration is set through environment variables: the public URL and, if Authentik is used, the OIDC issuer URL, client ID and secret.
 - An uptime monitor checks the `/health` endpoint.
 
@@ -453,7 +454,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | Email (SMTP) | Not needed in v1 |
 | Permissions | Every member can read and edit everything |
 | Team size | Up to 10 people working at the same time |
-| Data safety | In-app nightly backups and pre-migration snapshots, off-site copy by the host (restic), VPS provider backups as a second layer |
+| Data safety | In-app nightly backups and pre-migration snapshots, off-site copy by the host (its own backup system, or restic) |
 | Licence | AGPL-3.0 |
 | Code hosting | GitHub |
 | Name and domain | mincio; the subdomain is decided later |
