@@ -28,7 +28,8 @@ test("DB-4: a filter chip shows only the matching rows and × removes it", async
   }
   await page.goto(`/p/${database}`);
   const table = page.getByRole("table", { name: "Rows" });
-  await expect(table.getByRole("row")).toHaveCount(5);
+  // The header row, four rows and the "New row…" line (DB-7).
+  await expect(table.getByRole("row")).toHaveCount(6);
 
   await page.getByRole("button", { name: "+ Filter" }).click();
   await page.getByRole("menuitem", { name: "Status" }).click();
@@ -36,11 +37,11 @@ test("DB-4: a filter chip shows only the matching rows and × removes it", async
   await editor.getByLabel("Operator").selectOption("is any of");
   await editor.getByLabel("Lead", { exact: true }).check();
   await expect(page.getByRole("button", { name: "Status is any of: Lead", exact: true })).toBeVisible();
-  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table.getByRole("row")).toHaveCount(4);
   await expect(table.getByRole("link", { name: "Bo" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Remove filter Status is any of: Lead" }).click();
-  await expect(table.getByRole("row")).toHaveCount(5);
+  await expect(table.getByRole("row")).toHaveCount(6);
 });
 
 test("DB-4: a relation filter picks a row of the linked database and shows only the rows linked to it", async ({ page }) => {

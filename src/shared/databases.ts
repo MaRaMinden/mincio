@@ -45,7 +45,7 @@ export type RowSummary = {
   links: Record<string, LinkedRow[]>;
 };
 
-/** DB-1: `GET /api/databases/<id>/rows`. DB-4, DB-5 and DB-7 add filters, sort, `limit` and `offset`; `total` counts all matching rows. */
+/** DB-1: `GET /api/databases/<id>/rows`. DB-7: `limit` and `offset` return a slice; DB-4 and DB-5 add filters and sort. `total` counts all matching rows, not just the slice. */
 export type RowsResponse = {
   database: { id: string; title: string };
   properties: Property[];
@@ -121,5 +121,24 @@ export function filterError(properties: Pick<Property, "id" | "name" | "type">[]
   const property = properties.find((p) => p.id === filter.property);
   if (!property) return `Unknown property '${filter.property}'.`;
   if (!opsFor(property.type).includes(filter.op)) return `The filter '${filter.op}' does not fit the ${property.type} property '${property.name}'.`;
+  return null;
+}
+
+/**
+ * DB-5: how a table is sorted. `property` is a property ID, or "title" for the row titles.
+ * DB-6 stores this in the URL and in saved views.
+ */
+export const SortSchema = z.object({ property: z.string().min(1), direction: z.enum(["asc", "desc"]) });
+export type Sort = z.infer<typeof SortSchema>;
+
+/** DB-5: relations cannot be sorted. */
+export const SORTABLE_TYPES: PropertyType[] = ["text", "number", "select"];
+
+/** DB-5: why a database with `properties` cannot be sorted by `sort`, or null if it can. */
+export function sortError(properties: Pick<Property, "id" | "name" | "type">[], sort: Sort): string | null {
+  if (sort.property === "title") return null;
+  const property = properties.find((p) => p.id === sort.property);
+  if (!property) return `Unknown property '${sort.property}'.`;
+  if (!SORTABLE_TYPES.includes(property.type)) return `The ${property.type} property '${property.name}' cannot be sorted.`;
   return null;
 }

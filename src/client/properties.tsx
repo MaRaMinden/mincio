@@ -41,20 +41,25 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   const [editing, setEditing] = useState(variant === "row");
   const label = `${property.name} of ${displayTitle(row.title)}`;
 
-  // Once the server's value changes, it is what the cell shows.
-  useEffect(() => setDraft(null), [server]);
+  // Once the server's value changes, it is what the cell shows (CO-3), unless the user has typed
+  // something that is not saved yet: that stays, and saving it later wins over the other change.
+  const unsaved = useRef(false);
+  useEffect(() => {
+    if (!unsaved.current) setDraft(null);
+  }, [server]);
 
   if (property.type === "relation") return <RelationCell property={property} row={row} label={label} />;
 
   function commit() {
     if (draft === null) return;
+    unsaved.current = false;
     const parsed = parseCell(property.type, draft);
     if (!parsed.ok) return setError(parsed.error);
     setError(null);
     if (parsed.value === (server ?? null)) {
       setDraft(null);
-    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft })) {
-      return;
+    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft }, { onError: () => setDraft(null) })) {
+      return; // DB-7: if the server refuses it, the cell goes back to its saved value
     } else {
       setDraft(null); // refused while offline: the old value stays
     }
@@ -84,13 +89,18 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         list={property.type === "select" ? listId : undefined}
         autoFocus={property.type === "select" && variant === "table"}
         value={draft ?? show(server)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={finish}
+        onChange={(e) => {
+          unsaved.current = true;
+          setDraft(e.target.value);
+        }}
+        // Switching to another window also blurs the input: that is not leaving the cell, so the draft stays.
+        onBlur={() => document.hasFocus() && finish()}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
             finish();
           } else if (e.key === "Escape") {
+            unsaved.current = false;
             setDraft(null);
             setError(null);
             if (variant === "table") setEditing(false);
@@ -105,6 +115,54 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         </datalist>
       )}
       {error && <span className="cell-error error" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+/**
+ * DB-7: the title of a row as a cell of the table: an input like the other cells (Enter or leaving
+ * saves, Escape reverts), and a link that opens the row page.
+ */
+export function TitleCell({ row }: { row: { id: string; title: string } }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // Like a cell (CO-3): another browser's change shows at once, unless something unsaved was typed here.
+  const unsaved = useRef(false);
+  useEffect(() => {
+    if (!unsaved.current) setDraft(null);
+  }, [row.title]);
+  const shown = displayTitle(row.title);
+
+  function commit() {
+    if (draft === null) return;
+    unsaved.current = false;
+    if (draft === row.title) return setDraft(null);
+    if (!enqueue({ type: "page.rename", id: row.id, title: draft }, { onError: () => setDraft(null) })) setDraft(null); // offline: the old title stays
+  }
+
+  return (
+    <span className="cell title-cell">
+      <input
+        className="cell-input"
+        aria-label={`Name of ${shown}`}
+        placeholder="Untitled"
+        maxLength={500}
+        value={draft ?? row.title}
+        onChange={(e) => {
+          unsaved.current = true;
+          setDraft(e.target.value);
+        }}
+        onBlur={() => document.hasFocus() && commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            unsaved.current = false;
+            setDraft(null);
+          }
+        }}
+      />
+      <Link to={`/p/${row.id}`} className="row-open" aria-label={shown} title="Open as page">↗</Link>
     </span>
   );
 }
@@ -128,6 +186,50 @@ function RelationCell({ property, row, label }: { property: Property; row: CellR
       </span>
       {picking && <LinkPicker property={property} row={row} label={label} links={links} onClose={() => setPicking(false)} />}
     </span>
+  );
+}
+
+/** DB-7: the last line of the table: type a title and press Enter (or leave the field) to add a row at the bottom. */
+export function NewRowInput({ databaseId }: { databaseId: string }) {
+  const [draft, setDraft] = useState("");
+  function add() {
+    const title = draft.trim();
+    setDraft("");
+    if (title !== "") enqueue({ type: "row.create", id: uuidv7(), databaseId, title });
+  }
+  return (
+    <input
+      className="cell-input new-row-input"
+      aria-label="New row"
+      placeholder="New row…"
+      maxLength={500}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={add}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          add();
+        } else if (e.key === "Escape") {
+          setDraft("");
+        }
+      }}
+    />
+  );
+}
+
+/** DB-7: the "⋯" menu of a row in the table (the row page has its own in its page bar). */
+export function RowMenu({ row }: { row: { id: string; title: string } }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="menu-anchor">
+      <button type="button" className="btn-link row-menu-button" aria-label={`Actions for ${displayTitle(row.title)}`} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {open && (
+        <Menu onClose={() => setOpen(false)}>
+          <button type="button" role="menuitem" className="danger" onClick={() => enqueue({ type: "page.delete", id: row.id })}>Delete</button>
+        </Menu>
+      )}
+    </div>
   );
 }
 
@@ -355,7 +457,7 @@ function OptionRow({ property, option }: { property: Property; option: { name: s
 }
 
 /** A column header: the property's name, which opens its menu (rename, options, delete). */
-export function PropertyHeader({ property, properties }: { property: Property; properties: Property[] }) {
+export function PropertyHeader({ property, properties, databaseId }: { property: Property; properties: Property[]; databaseId: string }) {
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "options" | null>(null);
 
@@ -368,6 +470,13 @@ export function PropertyHeader({ property, properties }: { property: Property; p
     }
   }
 
+  // DB-5: swap this column's position with its neighbour's, in one mutation (the title always stays first).
+  const index = properties.findIndex((p) => p.id === property.id);
+  function move(by: -1 | 1) {
+    const other = properties[index + by];
+    if (other) enqueue({ type: "property.move", databaseId, positions: [{ id: property.id, position: other.position }, { id: other.id, position: property.position }] });
+  }
+
   return (
     <div className="menu-anchor">
       <button type="button" className="th-button" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu(!menu)}>
@@ -376,6 +485,8 @@ export function PropertyHeader({ property, properties }: { property: Property; p
       {menu && (
         <Menu onClose={() => setMenu(false)}>
           <div className="menu-label muted">{property.name} · {property.relation ? `relation to ${displayTitle(property.relation.targetTitle)}` : TYPE_NAMES[property.type].toLowerCase()}</div>
+          {index > 0 && <button type="button" role="menuitem" onClick={() => move(-1)}><span aria-hidden>← </span>Move left</button>}
+          {index < properties.length - 1 && <button type="button" role="menuitem" onClick={() => move(1)}>Move right<span aria-hidden> →</span></button>}
           <button type="button" role="menuitem" onClick={() => setDialog("rename")}>Rename</button>
           {property.type === "select" && <button type="button" role="menuitem" onClick={() => setDialog("options")}>Edit options</button>}
           <button type="button" role="menuitem" className="danger" onClick={remove}>Delete property</button>
