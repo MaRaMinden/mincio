@@ -31,7 +31,12 @@ async function seed(page: Page) {
   return database;
 }
 
-const names = (page: Page) => page.getByRole("table", { name: "Rows" }).getByRole("row").getByRole("link");
+/** The row titles in order. DB-7 made the titles inputs. */
+const names = (page: Page) => ({
+  toHaveText: (expected: string[]) =>
+    expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("textbox", { name: /^Name of / }).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(expected),
+  toHaveCount: (n: number) => expect.poll(() => page.getByRole("table", { name: "Rows" }).getByRole("textbox", { name: /^Name of / }).count()).toBe(n),
+});
 
 async function filterLead(page: Page) {
   await page.getByRole("button", { name: "+ Filter" }).click();
@@ -56,7 +61,7 @@ test("DB-6: opening a copied table URL in a new browser session shows the same r
   await page.goto(`/p/${database}`);
   await filterLead(page);
   await sortScoreDescending(page);
-  await expect(names(page)).toHaveText(["Cy", "Dee", "Ann"]);
+  await names(page).toHaveText(["Cy", "Dee", "Ann"]);
   const url = page.url();
   expect(url).toContain("filters=");
   expect(url).toContain("sort=");
@@ -64,7 +69,7 @@ test("DB-6: opening a copied table URL in a new browser session shows the same r
   const other = await (await browser.newContext()).newPage();
   await signIn(other, "e2e-coeditor-account.json");
   await other.goto(url);
-  await expect(names(other)).toHaveText(["Cy", "Dee", "Ann"]);
+  await names(other).toHaveText(["Cy", "Dee", "Ann"]);
   await expect(other.getByRole("button", { name: "Status is any of: Lead", exact: true })).toBeVisible();
 });
 
@@ -89,7 +94,7 @@ test("DB-6: \"Save view\" adds a tab; changing a filter while it is open changes
 
   // A duplicate name (ignoring case) is refused with a message.
   await page.getByRole("tab", { name: "All rows" }).click();
-  await expect(names(page)).toHaveCount(5);
+  await names(page).toHaveCount(5);
   await page.getByRole("button", { name: "+ Save view" }).click();
   await page.getByRole("textbox", { name: "View name" }).fill("open LEADS");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -98,19 +103,19 @@ test("DB-6: \"Save view\" adds a tab; changing a filter while it is open changes
 
   // Open the view, add a sort: only the URL changes.
   await page.getByRole("tab", { name: "Open leads" }).click();
-  await expect(names(page)).toHaveText(["Ann", "Cy", "Dee"]);
+  await names(page).toHaveText(["Ann", "Cy", "Dee"]);
   await sortScoreDescending(page);
-  await expect(names(page)).toHaveText(["Cy", "Dee", "Ann"]);
+  await names(page).toHaveText(["Cy", "Dee", "Ann"]);
   const changed = page.url();
   await page.reload();
-  await expect(names(page)).toHaveText(["Cy", "Dee", "Ann"]);
+  await names(page).toHaveText(["Cy", "Dee", "Ann"]);
   await page.goto(`/p/${database}?view=${new URL(changed).searchParams.get("view")}`);
-  await expect(names(page)).toHaveText(["Ann", "Cy", "Dee"]); // the saved view is unchanged
+  await names(page).toHaveText(["Ann", "Cy", "Dee"]); // the saved view is unchanged
 
   // "Update" stores the change.
   await page.goto(changed);
   await page.getByRole("button", { name: "Save view" }).click();
   await page.getByRole("menuitem", { name: "Update “Open leads”" }).click();
   await page.goto(`/p/${database}?view=${new URL(changed).searchParams.get("view")}`);
-  await expect(names(page)).toHaveText(["Cy", "Dee", "Ann"]);
+  await names(page).toHaveText(["Cy", "Dee", "Ann"]);
 });
