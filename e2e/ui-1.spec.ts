@@ -86,3 +86,35 @@ test("UI-1: a database column is as wide as its widest value and stops at 320 px
   expect(longBox.width).toBeGreaterThan(300);
   expect(longBox.width).toBeLessThanOrEqual(321);
 });
+
+test("UI-1: the last table column (+ Add property) extends to the right edge of the table", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "database table, desktop only");
+  await signIn(page);
+  const id = () => crypto.randomUUID().replace(/^(.{14})4/, "$17");
+  const post = async (m: Record<string, unknown>) => expect((await page.request.post("/api/mutations", { data: m })).ok()).toBe(true);
+  const db = id();
+  await post({ type: "database.create", id: db, parentId: null, title: `Fill ${Math.random().toString(36).slice(2, 8)}` });
+  await post({ type: "row.create", id: id(), databaseId: db, title: "Ann" });
+  await page.goto(`/p/${db}`);
+  const table = page.getByRole("table", { name: "Rows" });
+  const add = (await table.locator("th.th-add").boundingBox())!;
+  const wrap = (await table.boundingBox())!;
+  expect(add.x + add.width).toBeGreaterThanOrEqual(wrap.x + wrap.width - 1);
+  expect(wrap.width).toBeGreaterThan(500);
+});
+
+test("PG-1: a sidebar row's menu is drawn above the page content", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "sidebar hover menu, desktop only");
+  await signIn(page);
+  await page.getByRole("button", { name: "+ New database" }).click();
+  await page.getByLabel("Page title").fill("Layer db");
+  await page.getByLabel("Page title").press("Enter");
+  const row = page.getByRole("navigation", { name: "Pages" }).locator(".tree-row").filter({ has: page.getByRole("link", { name: "Layer db", exact: true }) });
+  await row.hover();
+  await row.getByRole("button", { name: "Page actions for Layer db" }).click();
+  const menu = page.getByRole("menuitem", { name: "Delete" });
+  const box = (await menu.boundingBox())!;
+  // The menu overlaps the Sort button's area only if it is on top of it.
+  const topmost = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("[role=menu]") !== null, [box.x + 4, box.y + 4]);
+  expect(topmost).toBe(true);
+});

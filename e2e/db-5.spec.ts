@@ -87,3 +87,12 @@ test("DB-5: the Sort button sits left of + Filter", async ({ page }) => {
   const filter = (await page.getByRole("button", { name: "+ Filter" }).boundingBox())!;
   expect(sort.x + sort.width).toBeLessThanOrEqual(filter.x);
 });
+
+test("DB-5: the Sort and + Filter buttons have the same height", async ({ page }) => {
+  await signIn(page);
+  const database = await seed(page, [["Ann", "3"]]);
+  await page.goto(`/p/${database}`);
+  const sort = (await page.getByRole("button", { name: /^Sort/ }).boundingBox())!;
+  const filter = (await page.getByRole("button", { name: "+ Filter" }).boundingBox())!;
+  expect(sort.height).toBe(filter.height);
+});

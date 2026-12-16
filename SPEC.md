@@ -104,6 +104,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - unit: sorting puts empty values last in both directions.
 - e2e: "Move right" on the second column swaps it with the third, and browser B shows the new order within 1 s.
 - e2e: the Sort button sits left of "+ Filter".
+- e2e: the Sort and "+ Filter" buttons have the same height.
 
 **DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database (ignoring case, like property names), and appears as a tab above the table. Changing filters while a view is open changes only the URL until "Save view" is clicked. A filter or sort on a deleted property is dropped when the view opens.
 
@@ -284,6 +285,7 @@ At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name an
 | Icons | A few inline stroke SVG icons, no icon library | Menus, search, buttons |
 
 - e2e: a database column is as wide as its widest value and stops at 320 px.
+- e2e: the last column ("+ Add property") extends to the right edge of the table; a sidebar row's ··· menu is drawn above the page content.
 - unit: a CI script finds no colour value outside the tokens file.
 - unit: the built app contains the Inter font file and its licence, and its styles load no font from another site.
 
