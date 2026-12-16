@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, type PageStatus, type TreePage } from "../shared/pages.ts";
-import { api, type Me } from "./api.ts";
+import { api, ApiError, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
 import { enqueue } from "./mutations.ts";
 import { DatabaseTable } from "./DatabaseTable.tsx";
@@ -28,12 +28,17 @@ export function PageView({ me }: { me: Me }) {
  * for good ("Page not found"). Asked again whenever the tree changes, so Restore opens the page.
  */
 function MissingPage({ id, pages, me }: { id: string; pages: TreePage[]; me: Me }) {
-  const [status, setStatus] = useState<PageStatus | "gone" | null>(null);
+  const [status, setStatus] = useState<PageStatus | "gone" | "failed" | null>(null);
   useEffect(() => {
     let current = true;
     api<PageStatus>(`/api/pages/${id}`).then(
       (s) => current && setStatus(s),
-      () => current && setStatus("gone"),
+      (error) => {
+        if (!current) return;
+        // Only a real 404 is "Page not found"; a 401 is handled by the sign-in screen.
+        if (error instanceof ApiError) setStatus(error.status === 404 ? "gone" : error.status === 401 ? null : "failed");
+        else setStatus("failed");
+      },
     );
     return () => {
       current = false;
@@ -41,6 +46,13 @@ function MissingPage({ id, pages, me }: { id: string; pages: TreePage[]; me: Me 
   }, [id, pages]);
 
   if (status === null) return null;
+  if (status === "failed") {
+    return (
+      <article className="page">
+        <p role="alert">This page could not be loaded. Check your connection and try again.</p>
+      </article>
+    );
+  }
   // DB-1: rows are not in the tree; an open row (not in the trash) is a page of its own.
   if (status !== "gone" && status.kind === "row" && !status.deletedAt) return <RowPage id={id} me={me} pages={pages} />;
   if (status === "gone" || !status.deletedAt || !status.restoreId) {

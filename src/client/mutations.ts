@@ -8,6 +8,7 @@ import { isOffline } from "./connection.ts";
 import { reloadTrash, trashListening } from "./trash.ts";
 import { reloadTree, revert, showError, showMutation } from "./tree.ts";
 
+const SIGNED_OUT_MESSAGE = "You were signed out. The change was not saved.";
 const OFFLINE_MESSAGE = "You are offline. The change was not saved.";
 
 const queue: Mutation[] = [];
@@ -63,7 +64,9 @@ async function flush() {
       if (refused) onRefused.get(refused)?.();
       showError(
         error instanceof ApiError
-          ? error.status < 500
+          ? error.status === 401
+            ? SIGNED_OUT_MESSAGE
+            : error.status < 500
             ? error.message
             : "The change could not be saved. Check your connection and try again."
           : OFFLINE_MESSAGE,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation, useMatch, useNavigate } from "react-router";
-import { api, type Me } from "./api.ts";
+import { api, onSessionEnded, type Me } from "./api.ts";
 import { OAuthConsent } from "./OAuthConsent.tsx";
 import { PageView } from "./PageView.tsx";
 import { Search } from "./Search.tsx";
@@ -23,6 +23,15 @@ export function App() {
   }, []);
 
   useEffect(load, [load]);
+
+  // Any 401 means the session is gone: show sign-in at the current URL, which sign-in returns to.
+  useEffect(
+    () =>
+      onSessionEnded(() => {
+        setState((s) => (s.status === "signed-in" ? { status: "signed-out" } : s));
+      }),
+    [],
+  );
 
   if (state.status === "loading") return null;
   if (state.status === "signed-out") return <SignIn onSignedIn={load} />;
