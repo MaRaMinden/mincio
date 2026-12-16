@@ -59,7 +59,7 @@ test("DB-4: a relation filter picks a row of the linked database and shows only 
   await mutate(page, { type: "relation.link", propertyId: company, rowId: contacts.rows.Bo, targetRowId: companies.rows.Zeta });
   await page.goto(`/p/${contacts.id}`);
   const table = page.getByRole("table", { name: "Rows" });
-  await expect(table.getByRole("row")).toHaveCount(4);
+  await expect(table.getByRole("row")).toHaveCount(5); // header, three rows and the "New row…" line (DB-7)
 
   await page.getByRole("button", { name: "+ Filter" }).click();
   await page.getByRole("menuitem", { name: "Company" }).click();
@@ -68,9 +68,9 @@ test("DB-4: a relation filter picks a row of the linked database and shows only 
   await expect(editor.getByRole("combobox", { name: "Row", exact: true }).getByRole("option")).toHaveCount(3); // "Choose a row", Acme, Zeta
   await editor.getByRole("combobox", { name: "Row", exact: true }).selectOption({ label: "Acme" });
   await expect(page.getByRole("button", { name: "Company contains Acme", exact: true })).toBeVisible();
-  await expect(table.getByRole("row")).toHaveCount(2);
-  await expect(table.getByRole("link", { name: "Ann" })).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table.getByRole("textbox", { name: "Name of Ann" })).toBeVisible();
 
   await page.getByRole("button", { name: "Remove filter Company contains Acme" }).click();
-  await expect(table.getByRole("row")).toHaveCount(4);
+  await expect(table.getByRole("row")).toHaveCount(5); // header, three rows and the "New row…" line (DB-7)
 });
