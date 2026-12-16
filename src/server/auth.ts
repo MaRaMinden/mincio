@@ -28,8 +28,10 @@ export function createAuth(db: DB, config: Config) {
     secret: config.authSecret,
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
     account: {
-      // AC-2: a first OIDC sign-in with the email of an existing account links to it.
-      accountLinking: { enabled: true, trustedProviders: [OIDC_PROVIDER_ID] },
+      // AC-2: a first OIDC sign-in with the email of an existing account links to it, but only when
+      // the provider says email_verified: true. Authentik is deliberately not a trusted provider:
+      // trusting it would skip that check and let anyone who can set their email there take over an account.
+      accountLinking: { enabled: true },
     },
     advanced: {
       useSecureCookies: secure,
