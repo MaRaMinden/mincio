@@ -11,6 +11,16 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [oidc, setOidc] = useState(false);
 
   useEffect(() => {
+    // AC-2: Better Auth sends the user back here with ?error=… when an OIDC sign-in is refused.
+    const code = new URLSearchParams(window.location.search).get("error");
+    if (code === "account_not_linked") {
+      setError("Authentik has not verified this email, so it can't be linked to a mincio account.");
+    } else if (code) {
+      setError("Sign-in with Authentik failed.");
+    }
+  }, []);
+
+  useEffect(() => {
     api<{ oidc: boolean }>("/api/config").then((c) => setOidc(c.oidc), () => setOidc(false));
   }, []);
 
@@ -37,7 +47,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     // Better Auth registers OIDC providers as social providers (generic-oauth plugin).
     const { url } = await api<{ url: string }>("/api/auth/sign-in/social", {
       method: "POST",
-      body: JSON.stringify({ provider: "authentik", callbackURL: "/" }),
+      body: JSON.stringify({ provider: "authentik", callbackURL: "/", errorCallbackURL: "/" }),
     });
     window.location.href = url;
   }

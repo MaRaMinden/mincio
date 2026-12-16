@@ -53,7 +53,8 @@ test("AC-2: a sign-in with Authentik for an existing email links to that account
 });
 
 test("AC-2: a sign-in with Authentik for an existing email that Authentik has not verified does not link", async ({ page }) => {
-  const { email } = account();
+  // An account no Authentik sign-in has linked yet (the main one is linked by the test above).
+  const { email } = account("e2e-coeditor-account.json");
   // Someone who set a teammate's email in Authentik without verifying it.
   await signInWithAuthentik(page, email, "Impostor", { verified: false });
   await expect(page.getByRole("alert")).toContainText("not verified");
