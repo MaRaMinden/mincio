@@ -5,7 +5,7 @@ The maintainers' setup: one VPS runs Caddy, staging (`:main`, redeployed on ever
 ## 1. VPS and domain
 
 - 2 vCPUs, 4 GB RAM, Ubuntu 24.04+, German data centre (e.g. Hetzner CX23, Netcup VPS 1000), your SSH key added.
-- **Switch on the provider's automatic daily backups** (DS-1).
+- **Switch on the provider's automatic daily backups** (DS-1). They are a second layer next to the app's own backups below.
 - DNS `A` (and `AAAA`) records for the staging and production domains → the VPS.
 
 ## 2. Docker, firewall, deploy user
@@ -78,3 +78,31 @@ Or re-run the latest "Deploy staging" workflow. Caddy fetches the certificates i
 Production updates when a `vX.Y.Z` tag publishes `:latest`: `docker compose pull app-production && docker compose up -d app-production`.
 
 Before enabling Authentik sign-in on staging or production, follow the two Authentik rules in the README (bind the application to a group; turn off self-service email changes). mincio itself links accounts only for a verified email.
+
+## 6. Backups and restore
+
+The app writes a backup to `/data/backups/` every night (newest `BACKUP_KEEP`, default 7) and a `pre-migration-<time>-to-<migration>.db` snapshot whenever a start would run migrations. On the VPS, the volume is `<project>_staging_data` (`docker volume inspect`). Each file is a complete database.
+
+**Restore** (replace `app-staging` with `app-production` as needed):
+
+```sh
+cd /opt/mincio
+docker compose stop app-staging
+docker compose run --rm --no-deps --entrypoint sh app-staging -c \
+  'rm -f /data/mincio.db-wal /data/mincio.db-shm && cp /data/backups/<file>.db /data/mincio.db'
+docker compose start app-staging
+```
+
+Check that the data is there before deleting anything. **Roll back a release:** set the previous image tag, restore the newest `pre-migration-*` snapshot as above, and `docker compose up -d`. The file name shows the migration it was taken for. Do one drill like this before real work moves in.
+
+**Off-site copy.** The backups share a disk with the data, so copy them to a second provider from the host. With [restic](https://restic.net) to any S3-compatible bucket or SFTP target:
+
+```sh
+# one-time: restic -r <repository> init   (keep the password in a password manager)
+# /etc/cron.d/mincio-offsite, as root, every night after the 03:00 backup:
+30 4 * * * root RESTIC_REPOSITORY=<repository> RESTIC_PASSWORD_FILE=/root/.restic-password \
+  restic backup /var/lib/docker/volumes/mincio_staging_data/_data/backups \
+  && restic forget --keep-daily 14 --keep-weekly 8 --prune
+```
+
+Restore from it with `restic restore latest --target /tmp/restore`, then put a file back as above. Try a restore from the second provider once, too.

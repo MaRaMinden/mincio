@@ -31,9 +31,28 @@ cp .env.example .env    # set PUBLIC_URL and BETTER_AUTH_SECRET (openssl rand -b
 docker compose up -d    # http://localhost:3000
 ```
 
-[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:latest` on port 3000 with data in the `mincio_data` volume. Back up that volume. On a public server, put an HTTPS reverse proxy in front and set `PUBLIC_URL` to the HTTPS address.
+[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:latest` on port 3000 with data in the `mincio_data` volume. On a public server, put an HTTPS reverse proxy in front and set `PUBLIC_URL` to the HTTPS address.
 
 Update: `docker compose pull && docker compose up -d`. Pin a version with a tag such as `:v1.0.0`.
+
+### Backups and restore
+
+The server backs itself up: every night at 03:00 it writes a copy of the database to `/data/backups/` (`BACKUP_DIR`) and keeps the newest 7 (`BACKUP_KEEP`). Before an update runs database migrations it also saves `pre-migration-<time>-to-<migration>.db` there. Take one by hand any time, even while mincio runs (copying the live file is not safe):
+
+```sh
+docker compose exec mincio node src/server/cli.ts backup /data/backups/manual.db
+```
+
+Restore: stop the app, put a backup in place of the database, start it.
+
+```sh
+docker compose stop mincio
+docker compose run --rm --no-deps --entrypoint sh mincio -c \
+  'rm -f /data/mincio.db-wal /data/mincio.db-shm && cp /data/backups/<file>.db /data/mincio.db'
+docker compose start mincio
+```
+
+The backups sit in the same volume as the data, so also copy them to another machine ([docs/deploy.md](docs/deploy.md#backups-and-restore)). To roll back an update, restore its `pre-migration` snapshot and start the previous image tag.
 
 ### Accounts
 
