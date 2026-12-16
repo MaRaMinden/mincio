@@ -15,7 +15,7 @@ export function openDatabase(dataDir: string): DB {
   db.function("casefold", { deterministic: true }, (s: unknown) => (typeof s === "string" ? s.toLocaleLowerCase() : null));
   // DB-5: the sort key of text: ignores case and accents (ä sorts as a, ß as ss).
   db.function("sortkey", { deterministic: true }, (s: unknown) =>
-    typeof s === "string" ? s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase() : null,
+    typeof s !== "string" ? null : /^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase(),
   );
   return db;
 }

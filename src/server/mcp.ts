@@ -43,7 +43,7 @@ const queryDatabaseFields = {
     .object({ property: z.string({ error: SORT }), direction: z.enum(["asc", "desc"], { error: SORT }) }, { error: SORT })
     .optional()
     .describe("Property name (or Name for the title) and direction."),
-  limit: z.number({ error: QUERY_LIMIT }).int({ error: QUERY_LIMIT }).min(1, { error: QUERY_LIMIT }).max(200, { error: QUERY_LIMIT }).default(50),
+  limit: z.number({ error: QUERY_LIMIT }).int({ error: QUERY_LIMIT }).min(1, { error: QUERY_LIMIT }).max(200, { error: QUERY_LIMIT }).optional(),
   offset: z.number({ error: OFFSET }).int({ error: OFFSET }).min(0, { error: OFFSET }).default(0).describe("Rows to skip."),
 };
 
@@ -123,7 +123,7 @@ function createServer(db: DB) {
     "query_database",
     {
       description:
-        "List rows of a database as a Markdown table (id, Name, then the properties), filtered and sorted by property name. Relation cells list the linked titles. The last line says which rows of how many are shown; at most 200 rows per call, 50 by default.",
+        "List rows of a database as a Markdown table (id, Name, then the properties), filtered and sorted by property name. Relation cells list the linked titles. The last line says which rows of how many are shown; at most 200 rows per call; without a limit up to 50 rows, and fewer if the answer would pass 8,000 characters.",
       inputSchema: advertised(queryDatabaseInput),
       annotations: readOnly,
     },
