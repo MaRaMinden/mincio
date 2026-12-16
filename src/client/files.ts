@@ -2,6 +2,7 @@
 // queue, see CO-4 in SPEC.md); the client makes the id, so a repeated upload changes nothing.
 import { IMAGE_LIMIT_MESSAGE, imageType, MAX_IMAGE_BYTES } from "../shared/files.ts";
 import { uuidv7 } from "../shared/uuid.ts";
+import { checkSession } from "./api.ts";
 import { showError } from "./tree.ts";
 
 /**
@@ -21,6 +22,10 @@ export async function uploadImage(file: File): Promise<string | null> {
       credentials: "same-origin",
     });
     if (!response.ok) {
+      if (response.status === 401) {
+        await checkSession();
+        return refuse("You were signed out. The image was not saved.");
+      }
       const body = (await response.json().catch(() => null)) as { error?: string } | null;
       return refuse(response.status < 500 && body?.error ? body.error : "The image could not be saved. Check your connection and try again.");
     }
