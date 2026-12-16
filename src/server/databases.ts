@@ -5,27 +5,40 @@ import {
   filterError,
   MAX_PROPERTIES,
   type Filter,
+  type LinkedRow,
   parseCell,
   propertyNameError,
   type CellValue,
   type Property,
   type PropertyType,
 } from "../shared/databases.ts";
-import type { Mutation } from "../shared/pages.ts";
+import { displayTitle, type Mutation } from "../shared/pages.ts";
 import type { DB } from "./db.ts";
-import type { ChangeEvent } from "./events.ts";
+import { databaseChanged, type ChangeEvent } from "./events.ts";
 import { MutationError } from "./pages.ts";
 
 type PropertyRow = { id: string; database_id: string; name: string; type: PropertyType; position: number; options: string };
 type DatabaseMutation = Extract<
   Mutation,
-  { type: "property.create" | "property.rename" | "property.delete" | "cell.set" | "select.renameOption" | "select.deleteOption" }
+  { type: "property.create" | "relation.create" | "relation.link" | "relation.unlink" | "property.rename" | "property.delete" | "cell.set" | "select.renameOption" | "select.deleteOption" }
 >;
 
 /** The names of a select property's options, in order. Stored as `{"options": [...]}` in `properties.options`. */
 function optionNames(row: Pick<PropertyRow, "options">): string[] {
   const parsed = JSON.parse(row.options) as { options?: unknown };
   return Array.isArray(parsed.options) ? (parsed.options as string[]) : [];
+}
+
+/**
+ * A relation property's `options`: `{"target": <database>, "pair": <the counterpart property>, "primary": bool}`.
+ * The property the user made is the primary one, and each link is stored once under it
+ * (`relations.row_id` is a row of its database, `target_row_id` a row of the target); the counterpart reads it backwards.
+ */
+export type RelationOptions = { target: string; pair: string; primary: boolean };
+
+function relationOptions(row: Pick<PropertyRow, "options" | "type" | "id">): RelationOptions {
+  if (row.type !== "relation") throw new MutationError(400, "Only relation properties hold links.");
+  return JSON.parse(row.options) as RelationOptions;
 }
 
 function setOptions(db: DB, id: string, names: string[]) {
@@ -41,13 +54,68 @@ export function listProperties(db: DB, databaseId: string): Property[] {
     `select count(*) from cell_values c join pages r on r.id = c.row_id
      where c.property_id = ? and c.text_value = ? and r.deleted_at is null`,
   );
-  return rows.map((p) => ({
-    id: p.id,
-    name: p.name,
-    type: p.type,
-    position: p.position,
-    options: p.type === "select" ? optionNames(p).map((name) => ({ name, rows: used.pluck().get(p.id, name) as number })) : null,
-  }));
+  const pairName = db.prepare("select name from properties where id = ?").pluck();
+  const title = db.prepare("select title from pages where id = ?").pluck();
+  return rows.map((p) => {
+    const relation = p.type === "relation" ? (JSON.parse(p.options) as RelationOptions) : null;
+    return {
+      id: p.id,
+      name: p.name,
+      type: p.type,
+      position: p.position,
+      options: p.type === "select" ? optionNames(p).map((name) => ({ name, rows: used.pluck().get(p.id, name) as number })) : null,
+      relation: relation && {
+        targetDatabaseId: relation.target,
+        targetTitle: (title.get(relation.target) as string | undefined) ?? "",
+        pairId: relation.pair,
+        pairName: (pairName.get(relation.pair) as string | undefined) ?? "",
+      },
+    };
+  });
+}
+
+/**
+ * DB-3: the links of the rows of one database (all of them, or the listed ones), by row id and property id.
+ * A row or linked row in the trash is left out, so it disappears from cells on both sides and comes back on restore.
+ */
+export function loadLinks(db: DB, databaseId: string, rowIds?: string[]): Map<string, Record<string, LinkedRow[]>> {
+  const links = new Map<string, Record<string, LinkedRow[]>>();
+  const props = db
+    .prepare("select id, type, options from properties where database_id = ? and type = 'relation'")
+    .all(databaseId) as { id: string; type: "relation"; options: string }[];
+  for (const p of props) {
+    const { pair, primary } = JSON.parse(p.options) as RelationOptions;
+    // Primary: this database's rows are in row_id. Counterpart: they are in target_row_id, and the links sit under the pair.
+    const [own, other] = primary ? ["row_id", "target_row_id"] : ["target_row_id", "row_id"];
+    const found = db
+      .prepare(
+        `select r.${own} as owner, t.id, t.title from relations r
+         join pages t on t.id = r.${other} and t.deleted_at is null
+         join pages o on o.id = r.${own} and o.deleted_at is null
+         where r.property_id = ? ${rowIds ? `and r.${own} in (select value from json_each(?))` : ""}
+         order by t.created_at, t.id`,
+      )
+      .all(...(rowIds ? [primary ? p.id : pair, JSON.stringify(rowIds)] : [primary ? p.id : pair])) as { owner: string; id: string; title: string }[];
+    for (const f of found) {
+      const row = links.get(f.owner) ?? {};
+      (row[p.id] ??= []).push({ id: f.id, title: f.title });
+      links.set(f.owner, row);
+    }
+  }
+  return links;
+}
+
+/** The databases that a row or database's relation properties link to: their cells show this page's title and links. */
+export function relatedDatabases(db: DB, ids: string[]): string[] {
+  return db
+    .prepare(
+      `select distinct json_extract(p.options, '$.target') from properties p
+       where p.type = 'relation' and p.database_id in (
+         select parent_id from pages where kind = 'row' and id in (select value from json_each(?))
+         union select id from pages where kind = 'database' and id in (select value from json_each(?)))`,
+    )
+    .pluck()
+    .all(JSON.stringify(ids), JSON.stringify(ids)) as string[];
 }
 
 /** The cells of some rows of one database, by row id; an empty cell has no entry. */
@@ -153,7 +221,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Applies a property, cell or option mutation. Every one is idempotent (CO-4). */
 export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[] {
   const none: ChangeEvent[] = [];
-  const changed = (databaseId: string): ChangeEvent[] => [{ type: "database", id: databaseId }];
+  const changed = (databaseId: string): ChangeEvent[] => databaseChanged(databaseId);
   switch (m.type) {
     case "property.create": {
       // A deleted property's id is remembered (purged_pages, like a purged page's), so a create that arrives again cannot bring it back (CO-4).
@@ -185,14 +253,80 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       db.prepare("update properties set name = ? where id = ?").run(name, m.id);
       return changed(property.database_id);
     }
+    case "relation.create": {
+      if (db.prepare("select 1 from properties where id = ?").get(m.id) || db.prepare("select 1 from purged_pages where id = ?").get(m.id)) return none;
+      if (m.pairId === m.id || db.prepare("select 1 from properties where id = ?").get(m.pairId) || db.prepare("select 1 from purged_pages where id = ?").get(m.pairId)) {
+        throw new MutationError(400, "The counterpart property already exists.");
+      }
+      const open = (id: string) => db.prepare("select title from pages where id = ? and kind = 'database' and deleted_at is null").get(id) as { title: string } | undefined;
+      const source = open(m.databaseId);
+      const target = open(m.targetDatabaseId);
+      if (!source || !target) throw new MutationError(400, "The database does not exist or is in the trash.");
+      const names = (databaseId: string) => db.prepare("select name, position from properties where database_id = ?").all(databaseId) as { name: string; position: number }[];
+      const own = names(m.databaseId);
+      const others = m.targetDatabaseId === m.databaseId ? own : names(m.targetDatabaseId);
+      const needed = m.targetDatabaseId === m.databaseId ? 2 : 1;
+      if (own.length + needed > MAX_PROPERTIES || others.length + 1 > MAX_PROPERTIES) {
+        throw new MutationError(400, `A database can have at most ${MAX_PROPERTIES} properties besides the title.`);
+      }
+      const error = propertyNameError(own, m.name);
+      if (error) throw new MutationError(400, error);
+      // The counterpart is named after the source database; a name that is taken gets a number.
+      const taken = [...others.map((p) => p.name), ...(m.targetDatabaseId === m.databaseId ? [m.name.trim()] : [])];
+      const base = displayTitle(source.title);
+      let pairName = base;
+      for (let n = 2; taken.some((t) => sameName(t, pairName)); n++) pairName = `${base} ${n}`;
+      const next = (list: { position: number }[]) => list.reduce((max, p) => Math.max(max, p.position), 0) + 1;
+      const insert = db.prepare("insert into properties (id, database_id, name, type, position, options) values (?, ?, ?, 'relation', ?, ?)");
+      insert.run(m.id, m.databaseId, m.name.trim(), next(own), JSON.stringify({ target: m.targetDatabaseId, pair: m.pairId, primary: true }));
+      insert.run(m.pairId, m.targetDatabaseId, pairName, next(m.targetDatabaseId === m.databaseId ? [...own, { position: next(own) }] : others), JSON.stringify({ target: m.databaseId, pair: m.id, primary: false }));
+      return databaseChanged(m.databaseId, m.targetDatabaseId);
+    }
+    case "relation.link":
+    case "relation.unlink": {
+      const property = requireProperty(db, m.propertyId);
+      const { target, pair, primary } = relationOptions(property);
+      const page = (id: string) =>
+        db.prepare("select parent_id, kind, deleted_at from pages where id = ?").get(id) as { parent_id: string | null; kind: string; deleted_at: string | null } | undefined;
+      const row = page(m.rowId);
+      const other = page(m.targetRowId);
+      if (m.type === "relation.link") {
+        if (!row || row.kind !== "row") throw new MutationError(404, `Row ${m.rowId} does not exist.`);
+        if (!other || other.kind !== "row") throw new MutationError(404, `Row ${m.targetRowId} does not exist.`);
+        if (row.parent_id !== property.database_id) throw new MutationError(400, "The row belongs to another database.");
+        if (other.parent_id !== target) throw new MutationError(400, "Only rows of the linked database can be linked.");
+        if (row.deleted_at || other.deleted_at) throw new MutationError(400, "A row in the trash cannot be linked.");
+      }
+      // One stored link, whichever side it was edited from.
+      const [storedRow, storedProperty, storedTarget] = primary ? [m.rowId, property.id, m.targetRowId] : [m.targetRowId, pair, m.rowId];
+      const result =
+        m.type === "relation.link"
+          ? db.prepare("insert into relations (row_id, property_id, target_row_id) values (?, ?, ?) on conflict do nothing").run(storedRow, storedProperty, storedTarget)
+          : db.prepare("delete from relations where row_id = ? and property_id = ? and target_row_id = ?").run(storedRow, storedProperty, storedTarget);
+      return result.changes > 0 ? databaseChanged(property.database_id, target) : none;
+    }
     case "property.delete": {
-      const property = db.prepare("select database_id from properties where id = ?").get(m.id) as { database_id: string } | undefined;
+      const property = db.prepare("select database_id, type, options from properties where id = ?").get(m.id) as
+        | { database_id: string; type: PropertyType; options: string }
+        | undefined;
       db.prepare("insert into purged_pages (id) values (?) on conflict (id) do nothing").run(m.id);
       if (!property) return none;
-      db.prepare("delete from relations where property_id = ?").run(m.id);
-      db.prepare("delete from cell_values where property_id = ?").run(m.id);
-      db.prepare("delete from properties where id = ?").run(m.id);
-      return changed(property.database_id);
+      const doomed = [m.id];
+      const events = [property.database_id];
+      if (property.type === "relation") {
+        // DB-3: both sides go, with every link (stored under the primary property).
+        const { pair } = JSON.parse(property.options) as RelationOptions;
+        const pairDatabase = db.prepare("select database_id from properties where id = ?").pluck().get(pair) as string | undefined;
+        db.prepare("insert into purged_pages (id) values (?) on conflict (id) do nothing").run(pair);
+        doomed.push(pair);
+        if (pairDatabase) events.push(pairDatabase);
+      }
+      for (const id of doomed) {
+        db.prepare("delete from relations where property_id = ?").run(id);
+        db.prepare("delete from cell_values where property_id = ?").run(id);
+        db.prepare("delete from properties where id = ?").run(id);
+      }
+      return databaseChanged(...events);
     }
     case "cell.set": {
       const property = requireProperty(db, m.propertyId);

@@ -1,26 +1,30 @@
 // DB-2: properties in the browser: a cell (in the table and on the row page), the column header with its
 // menu, and the dialogs to add, rename and delete properties and to edit select options.
-// DB-3 adds the relation cell and its dialogs here; DB-5 adds Move left and Move right to the header menu;
+// DB-3 adds the relation cell, its link picker and the relation choice in "Add property"; DB-5 adds Move left and Move right to the header menu;
 // DB-7 refines how and when a cell saves (see `Cell`).
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { displayTitle } from "../shared/pages.ts";
+import { Link } from "react-router";
+import { compareTitles, displayTitle } from "../shared/pages.ts";
 import {
   CREATABLE_TYPES,
   MAX_PROPERTIES,
   parseCell,
   propertyNameError,
   type CellValue,
+  type LinkedRow,
   type Property,
   type PropertyType,
 } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
+import { useRows } from "./databases.ts";
 import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
+import { useTree } from "./tree.ts";
 
 const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation" };
 
 /** What a row looks like to a cell: the row page and the table both have these three things. */
-export type CellRow = { id: string; title: string; cells: Record<string, CellValue> };
+export type CellRow = { id: string; title: string; cells: Record<string, CellValue>; links: Record<string, LinkedRow[]> };
 
 const show = (value: CellValue | undefined) => (value === undefined ? "" : String(value));
 
@@ -40,7 +44,7 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   // Once the server's value changes, it is what the cell shows.
   useEffect(() => setDraft(null), [server]);
 
-  if (property.type === "relation") return <span className="muted cell-readonly" aria-label={label} />; // DB-3
+  if (property.type === "relation") return <RelationCell property={property} row={row} label={label} />;
 
   function commit() {
     if (draft === null) return;
@@ -105,6 +109,70 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   );
 }
 
+/** DB-3: a relation cell: the linked rows' titles as links, and "Edit links" to pick other rows of the target database. */
+function RelationCell({ property, row, label }: { property: Property; row: CellRow; label: string }) {
+  const [picking, setPicking] = useState(false);
+  const links = row.links[property.id] ?? [];
+  return (
+    <span className="cell cell-relation" role="group" aria-label={label}>
+      <span className="relation-links">
+        {links.map((l, i) => (
+          <span key={l.id}>
+            {i > 0 && ", "}
+            <Link to={`/p/${l.id}`}>{displayTitle(l.title)}</Link>
+          </span>
+        ))}
+        <button type="button" className="btn-link relation-edit" aria-label="Edit links" onClick={() => setPicking(true)}>
+          {links.length === 0 ? "+ Link" : "Edit"}
+        </button>
+      </span>
+      {picking && <LinkPicker property={property} row={row} label={label} links={links} onClose={() => setPicking(false)} />}
+    </span>
+  );
+}
+
+/** The rows of the target database, each a checkbox: ticking links the row and unticking removes the link, from either side (DB-3). */
+function LinkPicker({ property, row, label, links, onClose }: { property: Property; row: CellRow; label: string; links: LinkedRow[]; onClose: () => void }) {
+  const target = property.relation!.targetDatabaseId;
+  const { data } = useRows(target);
+  const [filter, setFilter] = useState("");
+  // What was ticked a moment ago shows at once; the server's links replace it when they arrive.
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  useEffect(() => setPending({}), [links]);
+  const linked = new Set(links.map((l) => l.id));
+  const needle = filter.trim().toLowerCase();
+  const rows = [...(data?.rows ?? [])]
+    .filter((r) => displayTitle(r.title).toLowerCase().includes(needle))
+    .sort(compareTitles);
+
+  function toggle(targetRowId: string, on: boolean) {
+    const type = on ? "relation.link" : "relation.unlink";
+    if (enqueue({ type, propertyId: property.id, rowId: row.id, targetRowId })) setPending({ ...pending, [targetRowId]: on });
+  }
+
+  return (
+    <Dialog label={label} onClose={onClose}>
+      <div className="dialog-body">
+        <input className="dialog-filter-input" aria-label="Find a row" placeholder={`Find a row of ${property.relation!.targetTitle || "the linked database"}`} value={filter} autoFocus onChange={(e) => setFilter(e.target.value)} />
+        <ul className="link-list">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <label className="link-option">
+                <input type="checkbox" aria-label={displayTitle(r.title)} checked={pending[r.id] ?? linked.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />
+                {displayTitle(r.title)}
+              </label>
+            </li>
+          ))}
+        </ul>
+        {data && rows.length === 0 && <p className="muted">{needle ? "No row matches." : "This database has no rows yet."}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 /** A dialog with a title, closed by Escape, a click outside and the buttons inside it. */
 function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -135,14 +203,23 @@ export function AddPropertyButton({ databaseId, properties, className }: { datab
 
 function AddPropertyDialog({ databaseId, properties, onClose }: { databaseId: string; properties: Property[]; onClose: () => void }) {
   const [name, setName] = useState("");
-  const [type, setType] = useState<(typeof CREATABLE_TYPES)[number]>("text");
+  const [type, setType] = useState<(typeof CREATABLE_TYPES)[number] | "relation">("text");
+  const [target, setTarget] = useState(databaseId);
   const [error, setError] = useState<string | null>(null);
+  const { pages } = useTree();
+  const databases = pages.filter((p) => p.kind === "database").sort(compareTitles);
+  const source = displayTitle(databases.find((d) => d.id === databaseId)?.title ?? "");
+  const targetTitle = displayTitle(databases.find((d) => d.id === target)?.title ?? "");
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const problem = properties.length >= MAX_PROPERTIES ? `A database can have at most ${MAX_PROPERTIES} properties besides the title.` : propertyNameError(properties, name);
     if (problem) return setError(problem);
-    if (enqueue({ type: "property.create", id: uuidv7(), databaseId, name: name.trim(), propertyType: type })) onClose();
+    const sent =
+      type === "relation"
+        ? enqueue({ type: "relation.create", id: uuidv7(), pairId: uuidv7(), databaseId, targetDatabaseId: target, name: name.trim() })
+        : enqueue({ type: "property.create", id: uuidv7(), databaseId, name: name.trim(), propertyType: type });
+    if (sent) onClose();
   }
 
   return (
@@ -155,12 +232,26 @@ function AddPropertyDialog({ databaseId, properties, onClose }: { databaseId: st
         <label className="field">
           Type
           <select value={type} onChange={(e) => setType(e.target.value as typeof type)}>
-            {CREATABLE_TYPES.map((t) => (
+            {[...CREATABLE_TYPES, "relation" as const].map((t) => (
               <option key={t} value={t}>{TYPE_NAMES[t]}</option>
             ))}
           </select>
         </label>
-        <p className="muted dialog-hint">The type cannot be changed later.</p>
+        {type === "relation" && (
+          <label className="field">
+            Linked database
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              {databases.map((d) => (
+                <option key={d.id} value={d.id}>{displayTitle(d.title)}{d.id === databaseId ? " (this database)" : ""}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="muted dialog-hint">
+          {type === "relation"
+            ? `${targetTitle} gets a column “${source}” that shows the same links. The linked database cannot be changed later.`
+            : "The type cannot be changed later."}
+        </p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
@@ -269,7 +360,10 @@ export function PropertyHeader({ property, properties }: { property: Property; p
   const [dialog, setDialog] = useState<"rename" | "options" | null>(null);
 
   function remove() {
-    if (window.confirm(`Delete the property “${property.name}” and its values in all rows? This cannot be undone.`)) {
+    const message = property.relation
+      ? `Delete the property “${property.name}” and its linked column “${property.relation.pairName}” in ${displayTitle(property.relation.targetTitle)}, with all their links? This cannot be undone.`
+      : `Delete the property “${property.name}” and its values in all rows? This cannot be undone.`;
+    if (window.confirm(message)) {
       enqueue({ type: "property.delete", id: property.id });
     }
   }
@@ -281,7 +375,7 @@ export function PropertyHeader({ property, properties }: { property: Property; p
       </button>
       {menu && (
         <Menu onClose={() => setMenu(false)}>
-          <div className="menu-label muted">{property.name} · {TYPE_NAMES[property.type].toLowerCase()}</div>
+          <div className="menu-label muted">{property.name} · {property.relation ? `relation to ${displayTitle(property.relation.targetTitle)}` : TYPE_NAMES[property.type].toLowerCase()}</div>
           <button type="button" role="menuitem" onClick={() => setDialog("rename")}>Rename</button>
           {property.type === "select" && <button type="button" role="menuitem" onClick={() => setDialog("options")}>Edit options</button>}
           <button type="button" role="menuitem" className="danger" onClick={remove}>Delete property</button>
