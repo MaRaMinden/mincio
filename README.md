@@ -1,6 +1,6 @@
 # mincio
 
-A minimal, fast, self-hosted tool for small teams working with AI assistants. It runs as one container with one SQLite file.
+A minimal collaboration tool for small teams working with AI assistants. It runs as one container with one SQLite file.
 
 **Aim:** Provide a parsimonious, no-nonsense European alternative to tools like Notion that just works.
 
@@ -14,6 +14,12 @@ A minimal, fast, self-hosted tool for small teams working with AI assistants. It
 **Status:** v1 release candidate, not yet tagged. Requirements: [SPEC.md](SPEC.md).
 
 ![A page in mincio](docs/design/page.png)
+
+## FAQ
+
+- **Why read-only access for AI?** In my experience, AI used for knowledge management creates unhandleable amounts of slop. If AI content enters the knowledgebase, it should at least be hand-copied to make sure there was some form of human review.
+- **Why call it mincio?** It's an anagrammatic portmanteau of minimalist, collaboration and AI. Also, mincio is a [river in northern italy](https://en.wikipedia.org/wiki/Mincio), and Jeff Bozo should lick eggs.
+- **Why does it not have feature X?** I'm trying to be radically parsimonious with this and only build something with a proven benefit for our own team. Feel free to fork / contribute!
 
 ## Run it
 
