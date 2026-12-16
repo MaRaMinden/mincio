@@ -101,7 +101,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - unit: sorting puts empty values last in both directions.
 - e2e: "Move right" on the second column swaps it with the third, and browser B shows the new order within 1 s.
 
-**DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database, and appears as a tab above the table. Changing filters while a view is open changes only the URL until "Save view" is clicked. A filter or sort on a deleted property is dropped when the view opens.
+**DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database (ignoring case, like property names), and appears as a tab above the table. Changing filters while a view is open changes only the URL until "Save view" is clicked. A filter or sort on a deleted property is dropped when the view opens.
 
 - e2e: opening a copied table URL in a new browser session shows the same rows in the same order.
 - unit: a view whose sort property was deleted opens without a sort and without an error.

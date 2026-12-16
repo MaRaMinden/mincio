@@ -38,6 +38,11 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
     case "relation.unlink":
     case "select.renameOption":
     case "select.deleteOption":
+    // DB-6: saved views belong to a database's table.
+    case "view.create":
+    case "view.rename":
+    case "view.update":
+    case "view.delete":
       return pages;
     case "page.rename":
       return pages.map((p) => (p.id === m.id ? { ...p, title: m.title } : p));

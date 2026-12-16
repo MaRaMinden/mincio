@@ -7,6 +7,7 @@ import { streamSSE } from "hono/streaming";
 import { IMAGE_LIMIT_MESSAGE, imageType, MAX_IMAGE_BYTES } from "../shared/files.ts";
 import { Mutation } from "../shared/pages.ts";
 import { FiltersSchema, SortSchema, type Filter, type Sort } from "../shared/databases.ts";
+import { listViews } from "./views.ts";
 import { API_KEY_PREFIX, type Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
@@ -209,6 +210,11 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
       throw e;
     }
     return rows ? c.json(rows) : c.json({ error: "Database not found" }, 404);
+  });
+  // DB-6: a database's saved views, without what no longer fits its properties.
+  app.get("/api/databases/:id/views", (c) => {
+    const views = listViews(db, c.req.param("id"));
+    return views ? c.json(views) : c.json({ error: "Database not found" }, 404);
   });
   app.get("/api/rows/:id", (c) => {
     const row = getRow(db, c.req.param("id"));
