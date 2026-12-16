@@ -454,7 +454,7 @@ test("AI-3: query_database errors: too many filters, bad sort, sort by a relatio
 
 // Check 3 (M2): size limits.
 
-test("AI-3: query_database returns 50 rows by default and at most 200, each cell at most 200 characters", async () => {
+test("AI-3: query_database returns up to 50 rows by default (at most 8,000 characters) and at most 200 with a limit, each cell at most 200 characters", async () => {
   const t = await running("rows@example.org");
   try {
     const userId = (t.db.prepare('select id from "user" limit 1').get() as { id: string }).id;
@@ -471,15 +471,19 @@ test("AI-3: query_database returns 50 rows by default and at most 200, each cell
     try {
       const run = async (args: Record<string, unknown>) =>
         ((await c.callTool({ name: "query_database", arguments: { database_id: ID(500), ...args } })) as { content: { text: string }[] }).content[0]!.text;
-      for (const [limit, expected] of [[undefined, 50], [200, 200]] as const) {
+      for (const [limit, expected] of [[undefined, 0], [50, 50], [200, 200]] as const) {
         const text = await run(limit ? { limit } : {});
         const lines = text.split("\n").filter((l) => l.startsWith("| 01900000"));
-        assert.equal(lines.length, expected);
+        // Without a limit: up to 50 rows, as many as fit in 8,000 characters (NF-5).
+        if (limit === undefined) {
+          assert.ok(lines.length >= 1 && lines.length <= 50 && text.length <= 8000, `${lines.length} rows, ${text.length} characters`);
+          assert.ok(text.endsWith(`Rows 1–${lines.length} of 250.`));
+        } else assert.equal(lines.length, expected);
         for (const line of lines) {
           const cell = line.split(" | ")[2]!.replace(/ \|$/, "");
           assert.ok(cell.length <= 200 && cell.endsWith("…"), `cell has ${cell.length} characters`);
         }
-        assert.ok(text.endsWith(`Rows 1–${expected} of 250.`));
+        if (limit !== undefined) assert.ok(text.endsWith(`Rows 1–${expected} of 250.`));
       }
       // read_page shows the long value whole and is cut at max_chars like any page.
       const row = (await c.callTool({ name: "read_page", arguments: { id: ID(1000), max_chars: 500 } })) as { content: { text: string }[] };

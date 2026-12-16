@@ -257,7 +257,11 @@ function cell(text: string): string {
   return (flat.length > MAX_CELL ? `${flat.slice(0, MAX_CELL - 1)}…` : flat).replace(/\|/g, "\\|");
 }
 
-export type QueryInput = { databaseId: string; filters: unknown[]; sort?: { property: string; direction: "asc" | "desc" }; limit: number; offset: number };
+export type QueryInput = { databaseId: string; filters: unknown[]; sort?: { property: string; direction: "asc" | "desc" }; limit?: number; offset: number };
+
+/** NF-5: without an explicit `limit`, a `query_database` answer is cut after this many characters. */
+const DEFAULT_ROWS = 50;
+const MAX_ANSWER = 8_000;
 
 /**
  * AI-3 `query_database`: rows of a database as a Markdown table, through the same filter, sort and
@@ -287,7 +291,7 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
 
   let result;
   try {
-    result = listRows(db, databaseId, { filters, sort, limit: input.limit, offset });
+    result = listRows(db, databaseId, { filters, sort, limit: input.limit ?? DEFAULT_ROWS, offset });
   } catch (error) {
     if (error instanceof MutationError) throw new ReadError(400, error.message);
     throw error;
@@ -299,17 +303,27 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
 
   const head = ["id", "Name", ...result.properties.map((p) => cell(p.name))];
   const lines = [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`];
+  const tail = (shown: number) => {
+    const first = offset + 1;
+    const last = offset + shown;
+    return first === last ? `Row ${first} of ${total}.` : `Rows ${first}–${last} of ${total}.`;
+  };
+  let length = lines.join("\n").length;
+  let shown = 0;
   for (const row of rows) {
     const cells = result.properties.map((p) => {
       if (p.type === "relation") return cell((row.links[p.id] ?? []).map((l) => displayTitle(l.title)).join("; "));
       const value = row.cells[p.id];
       return value === undefined ? "" : cell(String(value));
     });
-    lines.push(`| ${[row.id, cell(displayTitle(row.title)), ...cells].join(" | ")} |`);
+    const line = `| ${[row.id, cell(displayTitle(row.title)), ...cells].join(" | ")} |`;
+    // NF-5: without a limit, stop before the answer passes 8,000 characters (always keeping one row); the last line says where to go on.
+    if (input.limit === undefined && shown > 0 && length + 1 + line.length + 2 + tail(shown + 1).length > MAX_ANSWER) break;
+    lines.push(line);
+    length += 1 + line.length;
+    shown++;
   }
-  const first = offset + 1;
-  const last = offset + rows.length;
-  lines.push("", first === last ? `Row ${first} of ${total}.` : `Rows ${first}–${last} of ${total}.`);
+  lines.push("", tail(shown));
   return lines.join("\n");
 }
 

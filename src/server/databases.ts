@@ -91,17 +91,22 @@ export function loadLinks(db: DB, databaseId: string, rowIds?: string[]): Map<st
     const [own, other] = primary ? ["row_id", "target_row_id"] : ["target_row_id", "row_id"];
     const found = db
       .prepare(
-        `select r.${own} as owner, t.id, t.title from relations r
+        `select r.${own} as owner, t.id, t.title, t.created_at from relations r
          join pages t on t.id = r.${other} and t.deleted_at is null
-         join pages o on o.id = r.${own} and o.deleted_at is null
-         where r.property_id = ? ${rowIds ? `and r.${own} in (select value from json_each(?))` : ""}
-         order by t.created_at, t.id`,
+         where r.property_id = ? ${rowIds ? `and r.${own} in (select value from json_each(?))` : ""}`,
       )
-      .all(...(rowIds ? [primary ? p.id : pair, JSON.stringify(rowIds)] : [primary ? p.id : pair])) as { owner: string; id: string; title: string }[];
+      .all(...(rowIds ? [primary ? p.id : pair, JSON.stringify(rowIds)] : [primary ? p.id : pair])) as { owner: string; id: string; title: string; created_at: string }[];
     for (const f of found) {
       const row = links.get(f.owner) ?? {};
-      (row[p.id] ??= []).push({ id: f.id, title: f.title });
+      (row[p.id] ??= []).push({ id: f.id, title: f.title, created_at: f.created_at } as LinkedRow & { created_at: string });
       links.set(f.owner, row);
+    }
+    // NF-2: each row's links are ordered here, by creation and then id: most rows have none or one, so this is cheaper than SQLite's temporary sort of every link.
+    for (const row of links.values()) {
+      const list = row[p.id] as (LinkedRow & { created_at?: string })[] | undefined;
+      if (!list) continue;
+      if (list.length > 1) list.sort((a, b) => (a.created_at! < b.created_at! ? -1 : a.created_at! > b.created_at! ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const l of list) delete l.created_at;
     }
   }
   return links;
@@ -123,25 +128,26 @@ export function relatedDatabases(db: DB, ids: string[]): string[] {
 /** The cells of some rows of one database, by row id; an empty cell has no entry. */
 export function loadCells(db: DB, databaseId: string, rowIds?: string[]): Map<string, Record<string, CellValue>> {
   const cells = new Map<string, Record<string, CellValue>>();
-  const found = db
-    .prepare(
-      `select c.row_id, c.property_id, p.type, c.text_value, c.number_value
-       from cell_values c join properties p on p.id = c.property_id
-       where p.database_id = ? ${rowIds ? "and c.row_id in (select value from json_each(?))" : ""}`,
-    )
-    .all(...(rowIds ? [databaseId, JSON.stringify(rowIds)] : [databaseId])) as {
-    row_id: string;
-    property_id: string;
-    type: PropertyType;
-    text_value: string | null;
-    number_value: number | null;
-  }[];
-  for (const c of found) {
-    const value = c.type === "number" ? c.number_value : c.text_value;
-    if (value === null) continue;
-    const row = cells.get(c.row_id) ?? {};
-    row[c.property_id] = value;
-    cells.set(c.row_id, row);
+  // NF-2: read plain arrays (no object per cell) and look the property type up in JS.
+  const types = new Map((db.prepare("select id, type from properties where database_id = ?").all(databaseId) as { id: string; type: PropertyType }[]).map((p) => [p.id, p.type]));
+  const found = (
+    rowIds
+      ? db
+          .prepare("select c.row_id, c.property_id, c.text_value, c.number_value from cell_values c where c.row_id in (select value from json_each(?))")
+          .raw()
+          .all(JSON.stringify(rowIds))
+      : db
+          .prepare("select c.row_id, c.property_id, c.text_value, c.number_value from pages r join cell_values c on c.row_id = r.id where r.parent_id = ? and r.kind = 'row'")
+          .raw()
+          .all(databaseId)
+  ) as [string, string, string | null, number | null][];
+  for (const [rowId, propertyId, text, number] of found) {
+    const type = types.get(propertyId);
+    const value = type === "number" ? number : text;
+    if (type === undefined || value === null) continue;
+    let row = cells.get(rowId);
+    if (!row) cells.set(rowId, (row = {}));
+    row[propertyId] = value;
   }
   return cells;
 }
@@ -150,10 +156,10 @@ export function loadCells(db: DB, databaseId: string, rowIds?: string[]): Map<st
  * DB-5: the join and `order by` for a sort. Empty values come last in both directions (the empty flag
  * is always ascending); ties keep creation order.
  */
-export function sortSql(db: DB, databaseId: string, sort?: Sort | null): { join: string; order: string; params: string[] } {
+export function sortSql(db: DB, databaseId: string, sort?: Sort | null, properties?: Property[]): { join: string; order: string; params: string[] } {
   const tie = "r.created_at, r.id";
   if (!sort) return { join: "", order: tie, params: [] };
-  const error = sortError(listProperties(db, databaseId), sort);
+  const error = sortError(properties ?? listProperties(db, databaseId), sort);
   if (error) throw new MutationError(400, error);
   const dir = sort.direction === "desc" ? "desc" : "asc";
   if (sort.property === "title") return { join: "", order: `r.title = '' , sortkey(r.title) ${dir}, ${tie}`, params: [] };
@@ -170,6 +176,8 @@ export function sortSql(db: DB, databaseId: string, sort?: Sort | null): { join:
  * DB-4: SQL (with its parameters) for a condition on row `r` (a `pages` alias in the outer query)
  * that holds when `r` has a cell value matching `cond` in this property. An empty cell has no
  * `cell_values` row, so no comparison ever matches it.
+ * NF-2: the lookup is always by primary key (row, property); comparisons on `+c.column` keep SQLite from
+ * choosing the value indexes, which would scan every cell of the property once per row.
  */
 function cellExists(propertyId: string, cond: string, ...params: (string | number)[]) {
   return {
@@ -194,8 +202,8 @@ function linkExists(property: Property & { primary: boolean; pair: string }, tar
 }
 
 /** DB-4: the `and …` clauses (with parameters) that keep only the rows of `databaseId` that match every filter. */
-export function filterSql(db: DB, databaseId: string, filters: Filter[]): { sql: string; params: (string | number)[] } {
-  const properties = listProperties(db, databaseId);
+export function filterSql(db: DB, databaseId: string, filters: Filter[], known?: Property[]): { sql: string; params: (string | number)[] } {
+  const properties = known ?? listProperties(db, databaseId);
   const raw = new Map(
     (db.prepare("select id, options from properties where database_id = ?").all(databaseId) as { id: string; options: string }[]).map((p) => [p.id, JSON.parse(p.options) as { pair?: string; primary?: boolean }]),
   );
@@ -209,10 +217,10 @@ export function filterSql(db: DB, databaseId: string, filters: Filter[]): { sql:
     let part: { sql: string; params: (string | number)[] };
     switch (f.op) {
       case "contains": part = cellExists(f.property, "instr(casefold(c.text_value), casefold(?)) > 0", f.value); break;
-      case "equals": part = cellExists(f.property, "c.number_value = ?", f.value); break;
-      case "lt": part = cellExists(f.property, "c.number_value < ?", f.value); break;
-      case "gt": part = cellExists(f.property, "c.number_value > ?", f.value); break;
-      case "any_of": part = cellExists(f.property, "c.text_value in (select value from json_each(?))", JSON.stringify(f.value)); break;
+      case "equals": part = cellExists(f.property, "+c.number_value = ?", f.value); break;
+      case "lt": part = cellExists(f.property, "+c.number_value < ?", f.value); break;
+      case "gt": part = cellExists(f.property, "+c.number_value > ?", f.value); break;
+      case "any_of": part = cellExists(f.property, "+c.text_value in (select value from json_each(?))", JSON.stringify(f.value)); break;
       case "relation_contains": part = linkExists(relation(), f.value); break;
       case "is_empty":
       case "is_not_empty": {
