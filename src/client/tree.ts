@@ -31,7 +31,11 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
     case "property.create":
     case "property.rename":
     case "property.delete":
+    case "property.move":
     case "cell.set":
+    case "relation.create":
+    case "relation.link":
+    case "relation.unlink":
     case "select.renameOption":
     case "select.deleteOption":
       return pages;
