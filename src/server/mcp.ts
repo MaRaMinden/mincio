@@ -1,7 +1,7 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { DB } from "./db.ts";
-import { pageMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
+import { pageMarkdown, queryDatabaseMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
 
 /**
  * AI-1: protocol revisions served at /mcp, newest first. Remove 2025-11-25 once
@@ -32,14 +32,36 @@ const readPageInput = z.object({
   max_chars: z.number({ error: MAX_CHARS }).int({ error: MAX_CHARS }).min(100, { error: MAX_CHARS }).max(32_000, { error: MAX_CHARS }).default(8_000),
 });
 
+const QUERY_DATABASE_ID = "database_id must be the id of a database from a /p/<id> link; use search to find one.";
+const FILTERS = "filters must be a list of at most 20 {property, op, value} objects; send fewer filters.";
+const SORT = "sort must be {property, direction} with direction asc or desc.";
+const QUERY_LIMIT = "limit must be a whole number from 1 to 200; leave it out to get 50 rows.";
+
+const queryDatabaseFields = {
+  database_id: z.string({ error: QUERY_DATABASE_ID }).describe("The database's id, from a /p/<id> link."),
+  sort: z
+    .object({ property: z.string({ error: SORT }), direction: z.enum(["asc", "desc"], { error: SORT }) }, { error: SORT })
+    .optional()
+    .describe("Property name (or Name for the title) and direction."),
+  limit: z.number({ error: QUERY_LIMIT }).int({ error: QUERY_LIMIT }).min(1, { error: QUERY_LIMIT }).max(200, { error: QUERY_LIMIT }).default(50),
+  offset: z.number({ error: OFFSET }).int({ error: OFFSET }).min(0, { error: OFFSET }).default(0).describe("Rows to skip."),
+};
+
+/** What the tool list shows AI apps: each filter spelled out. */
 const queryDatabaseInput = z.object({
-  database_id: z.string(),
+  ...queryDatabaseFields,
   filters: z
     .array(z.object({ property: z.string(), op: z.enum(FILTER_OPS), value: z.unknown().optional() }))
-    .default([]),
-  sort: z.object({ property: z.string(), direction: z.enum(["asc", "desc"]) }).optional(),
-  limit: z.number().int().min(1).max(200).default(50),
-  offset: z.number().int().min(0).default(0),
+    .default([])
+    .describe(
+      "All must match. Property is a property name. contains: text; equals, lt, gt: number; any_of: list of option names; relation_contains: a row id; is_empty, is_not_empty: no value.",
+    ),
+});
+
+/** What the tool checks; the filters are checked one by one in read.ts, with their own messages. */
+const queryDatabaseCheck = z.object({
+  ...queryDatabaseFields,
+  filters: z.array(z.unknown(), { error: FILTERS }).max(20, { error: FILTERS }).default([]),
 });
 
 /**
@@ -99,9 +121,15 @@ function createServer(db: DB) {
   );
   server.registerTool(
     "query_database",
-    { description: "List rows of a database as a Markdown table.", inputSchema: advertised(queryDatabaseInput), annotations: readOnly },
-    // M2: databases do not exist yet.
-    () => toolError("query_database is not available yet because suction has no databases yet; use search and read_page instead."),
+    {
+      description:
+        "List rows of a database as a Markdown table (id, Name, then the properties), filtered and sorted by property name. Relation cells list the linked titles. The last line says which rows of how many are shown; at most 200 rows per call, 50 by default.",
+      inputSchema: advertised(queryDatabaseInput),
+      annotations: readOnly,
+    },
+    tool("query_database", queryDatabaseCheck, ({ database_id, filters, sort, limit, offset }) =>
+      queryDatabaseMarkdown(db, { databaseId: database_id, filters, sort, limit, offset }),
+    ),
   );
   return server;
 }

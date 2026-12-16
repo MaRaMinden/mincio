@@ -2,9 +2,12 @@ import type { JSONContent } from "@tiptap/core";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import { docToMarkdown } from "../shared/markdown.ts";
+import { type Filter, MAX_TEXT, opsFor, type Property, type Sort } from "../shared/databases.ts";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
 import { BODY_FIELD } from "./collab.ts";
 import type { DB } from "./db.ts";
+import { listProperties } from "./databases.ts";
+import { getRow, listRows, MutationError } from "./pages.ts";
 
 /**
  * AI-3, AI-5: pages as Markdown for AI apps and scripts, and the text search behind the
@@ -79,7 +82,7 @@ export function pageMarkdown(db: DB, id: string): string {
     `kind: ${page.kind}`,
     `parent: ${page.parent_id ? JSON.stringify(pageLink(page.parent_id, page.parent_title ?? "")) : "null"}`,
     `updated: ${page.updated_at}`,
-    // M2: a row's properties, and a database's properties with types and options and its row count, go here.
+    ...(page.kind === "row" ? rowFrontMatter(db, page.id) : page.kind === "database" ? databaseFrontMatter(db, page.id) : []),
     "---",
   ].join("\n");
   const parts = [front];
@@ -88,6 +91,40 @@ export function pageMarkdown(db: DB, id: string): string {
   const subPages = children(db, page.id);
   if (subPages.length) parts.push(`Sub-pages:\n\n${subPages.map(linkLine).join("\n")}`);
   return parts.join("\n\n");
+}
+
+const q = JSON.stringify;
+
+/** AI-3: a row's property values as front matter lines (text and select as strings, number as a number or empty, relation as links). */
+function rowFrontMatter(db: DB, id: string): string[] {
+  const row = getRow(db, id);
+  if (!row || !row.properties.length) return ["properties: {}"];
+  const lines = ["properties:"];
+  for (const p of row.properties) {
+    const key = `  ${q(p.name)}:`;
+    const value = row.cells[p.id];
+    if (p.type === "relation") {
+      const links = row.links[p.id] ?? [];
+      if (!links.length) lines.push(`${key} []`);
+      else lines.push(key, ...links.map((l) => `    - ${q(pageLink(l.id, l.title))}`));
+    } else if (p.type === "number") lines.push(typeof value === "number" ? `${key} ${value}` : key);
+    else lines.push(`${key} ${q(typeof value === "string" ? value : "")}`);
+  }
+  return lines;
+}
+
+/** AI-3: a database's properties with types and options, and the number of rows not in the trash. */
+function databaseFrontMatter(db: DB, id: string): string[] {
+  const properties = listProperties(db, id);
+  const lines = properties.length ? ["properties:"] : ["properties: {}"];
+  for (const p of properties) {
+    lines.push(`  ${q(p.name)}:`, `    type: ${p.type}`);
+    if (p.options) lines.push(`    options: [${p.options.map((o) => q(o.name)).join(", ")}]`);
+    if (p.relation) lines.push(`    target: ${q(pageLink(p.relation.targetDatabaseId, p.relation.targetTitle))}`);
+  }
+  const rows = db.prepare("select count(*) from pages where parent_id = ? and kind = 'row' and deleted_at is null").pluck().get(id) as number;
+  lines.push(`rows: ${rows}`);
+  return lines;
 }
 
 /** AI-3 `read_page` without an id: the top-level pages as links. */
@@ -181,4 +218,138 @@ export function searchMarkdown(db: DB, query: string, limit: number, databaseId?
       return `- ${pageLink(h.id, h.title)} · ${h.kind}${where}${text ? `: ${text}` : ""}`;
     })
     .join("\n");
+}
+
+const MAX_CELL = 200;
+const FILTER_OPS = ["contains", "equals", "lt", "gt", "any_of", "relation_contains", "is_empty", "is_not_empty"];
+
+/** "a, b or c" */
+const orList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}` : (items[0] ?? ""));
+
+/** A table cell: one line, `|` escaped, at most 200 characters (cut off with "…"). */
+function cell(text: string): string {
+  const flat = text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+  return (flat.length > MAX_CELL ? `${flat.slice(0, MAX_CELL - 1)}…` : flat).replace(/\|/g, "\\|");
+}
+
+export type QueryInput = { databaseId: string; filters: unknown[]; sort?: { property: string; direction: "asc" | "desc" }; limit: number; offset: number };
+
+/**
+ * AI-3 `query_database`: rows of a database as a Markdown table, through the same filter, sort and
+ * paging code as the app (`listRows`). Property names are resolved to ids; every mistake is a ReadError.
+ */
+export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
+  const { databaseId, offset } = input;
+  const database = db.prepare("select kind, deleted_at from pages where id = ?").get(databaseId) as { kind: Kind; deleted_at: string | null } | undefined;
+  if (database?.kind !== "database") throw new ReadError(404, `Database ${databaseId} does not exist; use search to find the database's id.`);
+  if (database.deleted_at) throw new ReadError(404, `Database ${databaseId} is in the trash; restore it in suction to query it.`);
+  const properties = listProperties(db, databaseId);
+  const byName = (name: string) => properties.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const unknown = (name: string) => new ReadError(400, `Unknown property '${name}'. Properties: ${["Name", ...properties.map((p) => p.name)].join(", ")}.`);
+
+  const filters: Filter[] = input.filters.map((raw) => filterFor(db, byName, unknown, raw));
+
+  let sort: Sort | undefined;
+  if (input.sort) {
+    const property = byName(input.sort.property);
+    if (property?.type === "relation") {
+      throw new ReadError(400, `The relation property '${property.name}' cannot be sorted; sort by Name or a text, number or select property.`);
+    }
+    if (property) sort = { property: property.id, direction: input.sort.direction };
+    else if (input.sort.property.trim().toLowerCase() === "name") sort = { property: "title", direction: input.sort.direction };
+    else throw unknown(input.sort.property);
+  }
+
+  let result;
+  try {
+    result = listRows(db, databaseId, { filters, sort, limit: input.limit, offset });
+  } catch (error) {
+    if (error instanceof MutationError) throw new ReadError(400, error.message);
+    throw error;
+  }
+  if (!result) throw new ReadError(404, `Database ${databaseId} does not exist; use search to find the database's id.`);
+  const { rows, total } = result;
+  if (total === 0) return filters.length ? "No rows match the filters." : "The database has no rows.";
+  if (offset >= total) throw new ReadError(400, `offset ${offset} is past the last row, which is row ${total}; use a smaller offset.`);
+
+  const head = ["id", "Name", ...result.properties.map((p) => cell(p.name))];
+  const lines = [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`];
+  for (const row of rows) {
+    const cells = result.properties.map((p) => {
+      if (p.type === "relation") return cell((row.links[p.id] ?? []).map((l) => displayTitle(l.title)).join("; "));
+      const value = row.cells[p.id];
+      return value === undefined ? "" : cell(String(value));
+    });
+    lines.push(`| ${[row.id, cell(displayTitle(row.title)), ...cells].join(" | ")} |`);
+  }
+  const first = offset + 1;
+  const last = offset + rows.length;
+  lines.push("", first === last ? `Row ${first} of ${total}.` : `Rows ${first}–${last} of ${total}.`);
+  return lines.join("\n");
+}
+
+/** One filter of `query_database`, with the property name and option names resolved; throws a ReadError saying what is wrong. */
+function filterFor(
+  db: DB,
+  byName: (name: string) => Property | undefined,
+  unknown: (name: string) => ReadError,
+  raw: unknown,
+): Filter {
+  const f = raw as { property?: unknown; op?: unknown; value?: unknown } | null;
+  if (typeof raw !== "object" || raw === null || typeof f?.property !== "string" || f.property === "" || typeof f.op !== "string") {
+    throw new ReadError(400, "Each filter must be {property, op, value}; property is a property name.");
+  }
+  if (!FILTER_OPS.includes(f.op)) throw new ReadError(400, `op must be one of ${FILTER_OPS.join(", ")}.`);
+  const op = f.op as Filter["op"];
+  const property = byName(f.property);
+  if (!property) {
+    if (f.property.trim().toLowerCase() === "name") {
+      throw new ReadError(400, "Name is the title and cannot be filtered; use search with database_id to find rows by title.");
+    }
+    throw unknown(f.property);
+  }
+  const ops = opsFor(property.type);
+  if (!ops.includes(op)) {
+    throw new ReadError(400, `The filter '${op}' does not fit the ${property.type} property '${property.name}'; use ${orList(ops)}.`);
+  }
+  const on = `The filter '${op}' on '${property.name}'`;
+  const { value } = f;
+  switch (op) {
+    case "is_empty":
+    case "is_not_empty":
+      return { property: property.id, op };
+    case "contains":
+      if (typeof value !== "string" || value === "" || value.length > MAX_TEXT) {
+        throw new ReadError(400, `${on} needs text of 1 to ${MAX_TEXT} characters as its value.`);
+      }
+      return { property: property.id, op, value };
+    case "equals":
+    case "lt":
+    case "gt":
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new ReadError(400, `${on} needs a number as its value.`);
+      return { property: property.id, op, value };
+    case "any_of": {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 100 || value.some((v) => typeof v !== "string")) {
+        throw new ReadError(400, `${on} needs a list of 1 to 100 option names as its value.`);
+      }
+      const names = (property.options ?? []).map((o) => o.name);
+      const resolved = (value as string[]).map((v) => {
+        const name = names.find((n) => n.toLowerCase() === v.trim().toLowerCase());
+        if (name === undefined) throw new ReadError(400, `Unknown option '${v}' of '${property.name}'. Options: ${names.join(", ")}.`);
+        return name;
+      });
+      return { property: property.id, op, value: resolved };
+    }
+    case "relation_contains": {
+      const target = property.relation!;
+      if (typeof value !== "string" || value === "") {
+        throw new ReadError(400, `${on} needs the id of a row of ${target.targetTitle} as its value.`);
+      }
+      const isRow = db.prepare("select 1 from pages where id = ? and kind = 'row' and parent_id = ?").get(value, target.targetDatabaseId);
+      if (!isRow) {
+        throw new ReadError(400, `Row ${value} is not a row of ${target.targetTitle}; use query_database on ${target.targetTitle} to find its id.`);
+      }
+      return { property: property.id, op, value };
+    }
+  }
 }

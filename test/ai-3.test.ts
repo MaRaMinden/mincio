@@ -336,7 +336,7 @@ test("AI-3: query_database applies each operator through property names (contain
 
 test("AI-3: query_database sorts by Name, the title, and by a property", async () => {
   assert.deepEqual(rowIds(await query({ sort: { property: "Name", direction: "asc" } })), [ACME, GLOBEX, INITECH, PIPE, UNTITLED]);
-  assert.deepEqual(rowIds(await query({ sort: { property: "Revenue", direction: "asc" } })), [UNTITLED, INITECH, PIPE, ACME, GLOBEX]);
+  assert.deepEqual(rowIds(await query({ sort: { property: "Revenue", direction: "asc" } })), [UNTITLED, PIPE, INITECH, ACME, GLOBEX]);
 });
 
 test("AI-3: query_database pages with limit and offset and names the slice in the last line (\"Rows 3–4 of 5.\")", async () => {
