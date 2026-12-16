@@ -1,4 +1,4 @@
-// Starts a throwaway suction instance for the Playwright tests: a fresh data
+// Starts a throwaway mincio instance for the Playwright tests: a fresh data
 // folder, three test accounts, the built client (run `npm run build` first), and a
 // mock OIDC provider (scripts/oidc-mock.ts) so "Sign in with Authentik" works.
 // Their credentials go to test-results/e2e-account.json, e2e-settings-account.json and e2e-coeditor-account.json.
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "suction-e2e-"));
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mincio-e2e-"));
 process.env.PORT ??= "3100";
 process.env.PUBLIC_URL ??= `http://localhost:${process.env.PORT}`;
 

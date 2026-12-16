@@ -47,7 +47,7 @@ export function OAuthConsent() {
     <article className="page consent">
       <h1>{appName ?? "…"}</h1>
       <p>
-        wants <strong>read access</strong> to everything you can see in suction: it can search and read pages and
+        wants <strong>read access</strong> to everything you can see in mincio: it can search and read pages and
         databases. It cannot change anything.
       </p>
       <p className="muted hint">You can end this access any time under Settings, Connected apps.</p>

@@ -14,7 +14,7 @@ const MAX_LINK_TEXT = 500;
 
 /**
  * PG-4: @-links. Typing @ opens a list of pages; picking one inserts an ordinary link
- * (text: the title now, URL: /p/<id>). Pasting a suction page URL inserts such a link too,
+ * (text: the title now, URL: /p/<id>). Pasting a mincio page URL inserts such a link too,
  * and a click on a /p/ link opens the page inside the app. There is no special node or mark.
  */
 export const PageLinks = Extension.create<PageLinksOptions>({

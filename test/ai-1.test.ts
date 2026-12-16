@@ -7,7 +7,7 @@ const TOOLS = ["query_database", "read_page", "search"];
 
 async function listToolNames(mode: VersionNegotiationMode) {
   const { url, cookie, close } = await running();
-  const client = new Client({ name: "suction-test", version: "0" }, { versionNegotiation: { mode } });
+  const client = new Client({ name: "mincio-test", version: "0" }, { versionNegotiation: { mode } });
   try {
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { cookie } } }));
     const { tools } = await client.listTools();

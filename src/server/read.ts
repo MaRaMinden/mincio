@@ -72,7 +72,7 @@ export function pageMarkdown(db: DB, id: string): string {
     )
     .get(id) as PageRecord | undefined;
   if (!page) throw new ReadError(404, `Page ${id} does not exist; use search or read_page without an id to find pages.`);
-  if (page.deleted_at) throw new ReadError(404, `Page ${id} is in the trash; restore it in suction to read it.`);
+  if (page.deleted_at) throw new ReadError(404, `Page ${id} is in the trash; restore it in mincio to read it.`);
 
   // JSON strings are valid YAML double-quoted strings, so any title is safe here.
   const front = [
@@ -271,7 +271,7 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
   const { databaseId, offset } = input;
   const database = db.prepare("select kind, deleted_at from pages where id = ?").get(databaseId) as { kind: Kind; deleted_at: string | null } | undefined;
   if (database?.kind !== "database") throw new ReadError(404, `Database ${databaseId} does not exist; use search to find the database's id.`);
-  if (database.deleted_at) throw new ReadError(404, `Database ${databaseId} is in the trash; restore it in suction to query it.`);
+  if (database.deleted_at) throw new ReadError(404, `Database ${databaseId} is in the trash; restore it in mincio to query it.`);
   const properties = listProperties(db, databaseId);
   const byName = (name: string) => properties.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
   const unknown = (name: string) => new ReadError(400, `Unknown property '${name}'. Properties: ${["Name", ...properties.map((p) => p.name)].join(", ")}.`);

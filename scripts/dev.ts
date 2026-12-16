@@ -16,15 +16,15 @@ const env = {
   PORT: String(serverPort),
   // AI apps open the sign-in and consent pages at PUBLIC_URL (AI-2), and Vite serves those, so it is the Vite URL.
   PUBLIC_URL: `http://localhost:${vitePort}`,
-  SUCTION_SERVER_PORT: String(serverPort),
-  SUCTION_VITE_PORT: String(vitePort),
+  MINCIO_SERVER_PORT: String(serverPort),
+  MINCIO_VITE_PORT: String(vitePort),
 };
 const children = [
   spawn("node", ["--watch", "src/server/main.ts"], { stdio: "inherit", env }),
   // Vite runs directly, not through npx, so stopping dev stops Vite too.
   spawn("node", [join(root, "node_modules", "vite", "bin", "vite.js")], { stdio: "inherit", env }),
 ];
-console.log(`\nsuction dev: open http://localhost:${vitePort} (server on ${serverPort})\n`);
+console.log(`\nmincio dev: open http://localhost:${vitePort} (server on ${serverPort})\n`);
 const stop = () => {
   for (const child of children) child.kill("SIGTERM");
   process.exit();

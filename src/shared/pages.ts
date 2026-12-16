@@ -45,7 +45,7 @@ export type PageStatus = {
 const PAGE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 /**
- * PG-4: the page ID in a pasted text that is exactly one suction page URL
+ * PG-4: the page ID in a pasted text that is exactly one mincio page URL
  * (`/p/<id>` or `<this origin>/p/<id>`); anything else gives null.
  */
 export function pageIdFromUrl(text: string, origin: string): string | null {

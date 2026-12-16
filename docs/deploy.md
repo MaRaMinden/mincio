@@ -10,7 +10,7 @@ This sets up staging on one VPS. Production is added in M3 the same way (see the
 
 ## 2. Point a domain at it
 
-Create a DNS `A` record (and `AAAA` if the VPS has IPv6), for example `staging.suction.example.org` → the VPS's IP address.
+Create a DNS `A` record (and `AAAA` if the VPS has IPv6), for example `staging.mincio.example.org` → the VPS's IP address.
 
 ## 3. Install Docker
 
@@ -29,36 +29,36 @@ GitHub Actions logs in as this user to pull the new image and restart staging.
 ```sh
 adduser --disabled-password --gecos "" deploy
 usermod -aG docker deploy
-mkdir -p /opt/suction && chown deploy:deploy /opt/suction
+mkdir -p /opt/mincio && chown deploy:deploy /opt/mincio
 ```
 
 On your own computer, make a key pair just for deploys:
 
 ```sh
-ssh-keygen -t ed25519 -f suction-deploy -N "" -C "github-deploy"
+ssh-keygen -t ed25519 -f mincio-deploy -N "" -C "github-deploy"
 ```
 
 Put the **public** key on the server:
 
 ```sh
 mkdir -p /home/deploy/.ssh
-echo "<contents of suction-deploy.pub>" >> /home/deploy/.ssh/authorized_keys
+echo "<contents of mincio-deploy.pub>" >> /home/deploy/.ssh/authorized_keys
 chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
 ```
 
 ## 5. Copy the deploy files
 
-As the `deploy` user, put `deploy/docker-compose.yml` and `deploy/Caddyfile` from the repository into `/opt/suction`, then create the settings:
+As the `deploy` user, put `deploy/docker-compose.yml` and `deploy/Caddyfile` from the repository into `/opt/mincio`, then create the settings:
 
 ```sh
-cd /opt/suction
-curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/suction/main/deploy/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/suction/main/deploy/Caddyfile
-curl -fsSL https://raw.githubusercontent.com/MaRaMinden/suction/main/deploy/staging.env.example -o staging.env
-echo "STAGING_DOMAIN=staging.suction.example.org" > .env
+cd /opt/mincio
+curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy/Caddyfile
+curl -fsSL https://raw.githubusercontent.com/MaRaMinden/mincio/main/deploy/staging.env.example -o staging.env
+echo "STAGING_DOMAIN=staging.mincio.example.org" > .env
 ```
 
-Edit `staging.env`: set `PUBLIC_URL=https://staging.suction.example.org` and `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`.
+Edit `staging.env`: set `PUBLIC_URL=https://staging.mincio.example.org` and `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`.
 
 ## 6. Let the server pull the image
 
@@ -77,7 +77,7 @@ In the repository: Settings → Secrets and variables → Actions → New reposi
 | --- | --- |
 | `STAGING_HOST` | the VPS's IP address or domain |
 | `STAGING_USER` | `deploy` |
-| `STAGING_SSH_KEY` | the contents of the **private** key file `suction-deploy` |
+| `STAGING_SSH_KEY` | the contents of the **private** key file `mincio-deploy` |
 
 Then delete the private key from your computer, or keep it in a password manager.
 
@@ -86,15 +86,15 @@ Then delete the private key from your computer, or keep it in a password manager
 Re-run the latest "Deploy staging" workflow on GitHub (Actions tab), or on the server:
 
 ```sh
-cd /opt/suction && docker compose up -d
+cd /opt/mincio && docker compose up -d
 ```
 
-Caddy gets the HTTPS certificate by itself. Check `https://staging.suction.example.org/health`: it should answer `{"ok":true}`.
+Caddy gets the HTTPS certificate by itself. Check `https://staging.mincio.example.org/health`: it should answer `{"ok":true}`.
 
 ## 9. Create accounts
 
 ```sh
-cd /opt/suction
+cd /opt/mincio
 docker compose exec app-staging node src/server/cli.ts user add anna@example.org "Anna"
 ```
 
@@ -105,11 +105,11 @@ The command prints the password; pass it on safely. Also `user reset-password <e
 In Authentik, create an OAuth2/OpenID provider and application:
 
 - Client type: confidential.
-- Redirect URI: `https://staging.suction.example.org/api/auth/callback/authentik`
+- Redirect URI: `https://staging.mincio.example.org/api/auth/callback/authentik`
 - Scopes: `openid`, `email`, `profile`.
 
-Put the issuer URL (for example `https://auth.example.org/application/o/suction`), client ID and secret into `staging.env` as `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, then `docker compose up -d`. The sign-in page now shows "Sign in with Authentik". A first sign-in through Authentik creates the account; if an account with the same email already exists (made with `user add`), the two are linked (AC-2). So everyone who can sign in to this Authentik application can get in: limit who may use it in Authentik.
+Put the issuer URL (for example `https://auth.example.org/application/o/mincio`), client ID and secret into `staging.env` as `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, then `docker compose up -d`. The sign-in page now shows "Sign in with Authentik". A first sign-in through Authentik creates the account; if an account with the same email already exists (made with `user add`), the two are linked (AC-2). So everyone who can sign in to this Authentik application can get in: limit who may use it in Authentik.
 
 ## 11. Uptime monitor
 
-Point a free monitor (for example UptimeRobot or Better Stack) at `https://staging.suction.example.org/health`.
+Point a free monitor (for example UptimeRobot or Better Stack) at `https://staging.mincio.example.org/health`.

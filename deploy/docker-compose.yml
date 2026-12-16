@@ -1,4 +1,4 @@
-# Runs on the VPS in /opt/suction (see docs/deploy.md).
+# Runs on the VPS in /opt/mincio (see docs/deploy.md).
 services:
   caddy:
     image: caddy:2
@@ -14,7 +14,7 @@ services:
       - caddy_config:/config
 
   app-staging:
-    image: ghcr.io/maraminden/suction:main
+    image: ghcr.io/maraminden/mincio:main
     restart: unless-stopped
     env_file: staging.env
     volumes:
@@ -22,7 +22,7 @@ services:
 
   # From M3, production runs the latest version tag next to staging:
   # app-production:
-  #   image: ghcr.io/maraminden/suction:latest
+  #   image: ghcr.io/maraminden/mincio:latest
   #   restart: unless-stopped
   #   env_file: production.env
   #   volumes:

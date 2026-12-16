@@ -39,7 +39,7 @@ before(async () => {
   applyMutation(s.db, { type: "page.delete", id: TRASHED }, userId);
   addPage(s, LONG, null, "Handbook", Array.from({ length: 900 }, (_, i) => `Paragraph ${i + 1} of the handbook explains one small rule.`).join("\n\n"));
   key = (await createKey(s)).key;
-  client = new Client({ name: "suction-test", version: "0" });
+  client = new Client({ name: "mincio-test", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(s.url, { requestInit: { headers: { authorization: `Bearer ${key}` } } }));
 });
 
@@ -90,7 +90,7 @@ test("AI-5: it works with an API key", async () => {
 });
 
 test("AI-5: it returns 401 without credentials, or with a wrong key or an OAuth token", async () => {
-  for (const headers of [{} as Record<string, string>, { authorization: "Bearer suction_nonsense" }, { authorization: `Bearer ${(await oauthToken(s)).accessToken}` }]) {
+  for (const headers of [{} as Record<string, string>, { authorization: "Bearer mincio_nonsense" }, { authorization: `Bearer ${(await oauthToken(s)).accessToken}` }]) {
     const response = await get(PROJECTS, headers);
     assert.equal(response.status, 401);
     assert.deepEqual(Object.keys(await response.json()), ["error"]);

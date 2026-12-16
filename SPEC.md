@@ -1,10 +1,10 @@
-# suction (working title) – v1 spec and architecture
+# mincio – v1 spec and architecture
 
 Owner: Matteo Ramin. Moved from the planning doc on 2026-12-15; this file is now the only source of truth. Change it through pull requests.
 
 ## Summary
 
-suction is a small, self-hosted workspace for the AllerLeih team. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
+mincio is a small, self-hosted workspace for the AllerLeih team. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
 
 **Why build instead of adopt:** Outline and Docmost have no databases, so CRM-style use is impossible. AFFiNE and AppFlowy have databases but are too heavy, and AppFlowy was buggy and slow in testing.
 
@@ -18,7 +18,7 @@ suction is a small, self-hosted workspace for the AllerLeih team. It has Markdow
 
 ## Scope of v1
 
-v1 is done when the team runs its CRM and its working docs in suction without falling back to another tool. Everything in the right-hand column waits until real use shows it is needed.
+v1 is done when the team runs its CRM and its working docs in mincio without falling back to another tool. Everything in the right-hand column waits until real use shows it is needed.
 
 | Area | In v1 | Out of v1 |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: each shortcut produces its element.
 - unit: a Markdown file using every supported element converts to the editor format and back to identical Markdown.
 
-**PG-4 · @-links** (M1). Typing `@` opens a list of up to 10 pages and rows whose titles match the characters typed after it. Picking one inserts an ordinary link: its text is the target's title at that moment, and its URL is `/p/<id>`. There is no special link type, so the text stays as it was if the target is renamed later, while the URL keeps working because it uses the ID. Pasting a suction page URL also inserts such a link, with the target's title as its text. A link to a page in the trash opens a notice with a Restore button; a link to a permanently deleted page opens a "Page not found" notice.
+**PG-4 · @-links** (M1). Typing `@` opens a list of up to 10 pages and rows whose titles match the characters typed after it. Picking one inserts an ordinary link: its text is the target's title at that moment, and its URL is `/p/<id>`. There is no special link type, so the text stays as it was if the target is renamed later, while the URL keeps working because it uses the ID. Pasting a mincio page URL also inserts such a link, with the target's title as its text. A link to a page in the trash opens a notice with a Restore button; a link to a permanently deleted page opens a "Page not found" notice.
 
 - e2e: picking a page inserts a link whose text is the title and whose URL is `/p/<id>`; `read_page` shows it as `[Title](/p/<id>)`.
 - e2e: after the target is renamed, the existing link still opens it.
@@ -166,13 +166,13 @@ Users can change their own password in settings; it must have at least 12 charac
 
 ### AI access
 
-The tools are few and return Markdown, so they cost few tokens; their behaviour is fixed by the contract below, so any model can rely on them. suction has no built-in AI chat.
+The tools are few and return Markdown, so they cost few tokens; their behaviour is fixed by the contract below, so any model can rely on them. mincio has no built-in AI chat.
 
-**AI-1 · MCP endpoint** (M1). suction serves MCP over Streamable HTTP at `/mcp`, using the official TypeScript SDK. It supports the current protocol revision (2026-07-28) and the previous one (2025-11-25). Support for 2025-11-25 is dropped once every AI app the team uses speaks 2026-07-28.
+**AI-1 · MCP endpoint** (M1). mincio serves MCP over Streamable HTTP at `/mcp`, using the official TypeScript SDK. It supports the current protocol revision (2026-07-28) and the previous one (2025-11-25). Support for 2025-11-25 is dropped once every AI app the team uses speaks 2026-07-28.
 
 - mcp: an SDK client on each revision lists exactly the three tools below.
 
-**AI-2 · AI sign-in** (M1). AI access is read-only: no tool can create, change or delete anything, so the workspace holds only content written by people. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to suction and approves read access on a consent page. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
+**AI-2 · AI sign-in** (M1). AI access is read-only: no tool can create, change or delete anything, so the workspace holds only content written by people. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access on a consent page. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
 
 - mcp: the tool list contains only `search`, `read_page` and `query_database`, for both OAuth tokens and API keys.
 - mcp: a revoked key gets status 401.
@@ -200,7 +200,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 ## Non-functional requirements
 
-The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people working at the same time: suction is built for small, fast-moving teams.
+The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people working at the same time: mincio is built for small, fast-moving teams.
 
 | ID | What | Target | Checked by |
 | --- | --- | --- | --- |
@@ -226,7 +226,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 **Data safety in v1**
 
-**DS-1 · Backups** (M3). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into suction.
+**DS-1 · Backups** (M3). v1 is for testing features and usability. It relies on the VPS provider's automatic daily backups and has no backup code of its own. In-app backups with a tested restore come before the team moves real work into mincio.
 
 - manual: provider backups are switched on for the VPS.
 
@@ -242,7 +242,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 ## User interface
 
-The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design lives on the canvas [suction – v1 screens](https://claude.ai/artifact/DDqLX3ktXkCptEMpbcPgfs); at the start of M0 its four screens are exported as screenshots into `docs/design/` in the repository, because the implementer cannot open the canvas.
+The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design lives on the canvas [mincio – v1 screens](https://claude.ai/artifact/DDqLX3ktXkCptEMpbcPgfs); at the start of M0 its four screens are exported as screenshots into `docs/design/` in the repository, because the implementer cannot open the canvas.
 
 **UI-1 · Screens** (M1–M3). Each screen is built to match its screenshot roughly.
 
@@ -379,7 +379,7 @@ The build runs in four milestones. Each ends with something the team could use o
 
 A milestone starts when the previous one's automated checks pass and its manual checks are done locally.
 
-**Local first.** Until all of v1 is built and tested locally, suction does not run on the VPS or against a live Authentik instance. Authentik sign-in is tested against a mock OIDC provider (AC-2). Everything that needs the real server is checked together at the end of M3, before v1.0 is tagged: setting up the VPS and staging, provider backups (DS-1), sign-in with the real Authentik, the manual checks that name staging, and the gates in the table above.
+**Local first.** Until all of v1 is built and tested locally, mincio does not run on the VPS or against a live Authentik instance. Authentik sign-in is tested against a mock OIDC provider (AC-2). Everything that needs the real server is checked together at the end of M3, before v1.0 is tagged: setting up the VPS and staging, provider backups (DS-1), sign-in with the real Authentik, the manual checks that name staging, and the gates in the table above.
 
 The editor is collaborative from the first day. Adding Yjs to a finished editor would mean rewriting how pages are stored.
 
@@ -394,7 +394,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 
 ### Publishing
 
-- A public GitHub repository under AGPL-3.0, with a README covering what suction is, a screenshot and setup with `docker compose up`.
+- A public GitHub repository under AGPL-3.0, with a README covering what mincio is, a screenshot and setup with `docker compose up`.
 - Each version tag builds a Docker image and publishes it to the GitHub Container Registry.
 - The repository includes an example `docker-compose.yml` and `.env.example`.
 
@@ -423,8 +423,8 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | Data safety | VPS provider backups while testing; in-app backups before real use |
 | Licence | AGPL-3.0 |
 | Code hosting | GitHub |
-| Name and domain | suction (working title); the subdomain is decided later |
-| AI access | MCP server built into suction, read-only, usable with any MCP client and any model; AI never writes into the workspace; no built-in AI chat |
+| Name and domain | mincio; the subdomain is decided later |
+| AI access | MCP server built into mincio, read-only, usable with any MCP client and any model; AI never writes into the workspace; no built-in AI chat |
 | AI authentication | OAuth sign-in for chat apps (Claude apps, Le Chat); personal API keys for Claude Code, local models and scripts |
 | AI search | Keyword search (FTS5) in v1; semantic search with embeddings later, if keyword search proves too weak |
 | Spec location | This doc until M0 starts; then SPEC.md in the repository is the only source, changed through pull requests |

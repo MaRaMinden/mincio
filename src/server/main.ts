@@ -25,7 +25,7 @@ const auth = createAuth(db, config);
 const app = createApp(db, auth, config, join(root, "dist", "client"));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
-  console.log(`suction listening on http://localhost:${info.port}`);
+  console.log(`mincio listening on http://localhost:${info.port}`);
 });
 
 // CO-1: page bodies sync over a WebSocket on the same port.

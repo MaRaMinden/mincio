@@ -86,14 +86,14 @@ function tool<S extends z.ZodType>(name: string, schema: S, run: (input: z.infer
       if (error instanceof ReadError) return toolError(error.message);
       // Never a stack trace to the AI app (AI-3); the server log has it.
       console.error(error);
-      return toolError(`${name} failed because of an error on the server; try again later or tell the person who runs suction.`);
+      return toolError(`${name} failed because of an error on the server; try again later or tell the person who runs mincio.`);
     }
   };
 }
 
 function createServer(db: DB) {
   const server = new McpServer(
-    { name: "suction", version: "0.0.0" },
+    { name: "mincio", version: "0.0.0" },
     { supportedProtocolVersions: PROTOCOL_VERSIONS },
   );
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };

@@ -81,7 +81,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   return (
     <div className="shell">
       <header className="topbar">
-        <span className="brand">suction</span>
+        <span className="brand">mincio</span>
         <button className="btn" type="button" aria-expanded={menuOpen} aria-controls="sidebar" onClick={() => setMenuOpen(true)}>
           Pages
         </button>

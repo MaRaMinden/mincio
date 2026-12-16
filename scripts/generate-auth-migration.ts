@@ -12,7 +12,7 @@ import { loadConfig } from "../src/server/config.ts";
 import { openDatabase } from "../src/server/db.ts";
 import { migrate } from "../src/server/migrate.ts";
 
-const db = openDatabase(mkdtempSync(join(tmpdir(), "suction-gen-")));
+const db = openDatabase(mkdtempSync(join(tmpdir(), "mincio-gen-")));
 migrate(db, join(import.meta.dirname, "..", "migrations"));
 // The OIDC plugin adds no tables, so it can stay off here.
 const config = loadConfig({});

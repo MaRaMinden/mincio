@@ -45,7 +45,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <main className="signin">
       <form className="signin-box" onSubmit={submit}>
-        <span className="brand">suction</span>
+        <span className="brand">mincio</span>
         <h1>Sign in</h1>
         <div className="field">
           <label htmlFor="email">Email</label>
