@@ -17,10 +17,11 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 Each issue's tests are written from its SPEC.md checks before the code:
 
 1. The plan lists the test titles (one or more per check, each starting with the ID) and, for e2e tests, the roles and labels the UI will use.
-2. The first commit holds only these tests. Run them once and make sure they fail for the right reason (the feature is missing), not because of a typo or setup error.
-3. Then implement until the local checks pass: `npm run typecheck`, `npm test`, and the e2e specs of the IDs the change touches (`npx playwright test e2e/<id>`). The full e2e suite runs in CI. Run all of it locally (`npm run check`) only when the change touches shared test helpers or moves UI that many specs rely on.
-4. Never change a test just to make it pass. If a test was wrong, fix it and say why in the PR description.
-5. Before pushing, the owner tests the change by hand (see "Local check before pushing").
+2. The first commit holds only these tests. Run only the new tests once (`npx playwright test e2e/<id>.spec.ts -g "<ID>"`, `node --test --test-name-pattern "<ID>" test/<id>.test.ts`) and make sure they fail for the right reason (the feature is missing), not because of a typo or setup error.
+3. Then implement until the local checks pass: `npm run typecheck`, `npm test`, and the e2e specs of the IDs the change touches, desktop only (`npx playwright test e2e/<id> --project=desktop`; add the phone project only when the change touches phone layout). The full e2e suite, both projects, runs in CI. Run all of it locally (`npm run check`) only when the change touches shared test helpers or moves UI that many specs rely on.
+4. Start runs longer than about a minute in the background and wait for the completion notice; don't poll them with `sleep`.
+5. Never change a test just to make it pass. If a test was wrong, fix it and say why in the PR description.
+6. Before pushing, the owner tests the change by hand (see "Local check before pushing").
 
 ## Local check before pushing
 
@@ -30,7 +31,7 @@ Every change that runs in the app is tried by hand on a hot-reloading dev instan
 2. Create the accounts the change needs with `npm run user -- add <email> [name]` (two for anything collaborative or live, such as co-editing or change events). These are local test accounts: print each email and password in chat.
 3. Create the data that shows the change, including its edge cases: through the app's API or a small seed script, not by editing the database by hand where the app can do it. Then open the URL in the browser pane and sign in to check the setup works.
 4. Give the owner the URL, the accounts with their passwords, and step-by-step instructions for each check of the issue plus anything that changed in the plan: where to click, what to type and what should happen (for two-browser checks, say to use a second browser or a private window). Then wait. Fix what they report in the running instance (it reloads on save), re-run the affected tests, and ask again.
-5. Push and open the PR only after the owner says it works. Then stop the dev server.
+5. Push and open the PR only after the owner says it works. Merge `origin/main` first: if it brought no code (only docs or other non-code files), push without re-running anything; otherwise run typecheck, `npm test` and the affected e2e specs again. Then stop the dev server.
 
 Changes that cannot be seen in the app (tests only, scripts, docs) skip this check; say so when asking to push.
 
