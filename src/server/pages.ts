@@ -3,8 +3,8 @@ import * as Y from "yjs";
 import { imageIds } from "./collab.ts";
 import type { DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
-import type { Filter, RowResponse, RowsResponse } from "../shared/databases.ts";
-import { applyDatabaseMutation, filterSql, listProperties, loadCells, loadLinks, relatedDatabases } from "./databases.ts";
+import type { Filter, RowResponse, RowsResponse, Sort } from "../shared/databases.ts";
+import { applyDatabaseMutation, filterSql, listProperties, loadCells, loadLinks, relatedDatabases, sortSql } from "./databases.ts";
 
 /** A mutation the server refuses, with a sentence that says why. */
 export class MutationError extends Error {
@@ -141,16 +141,17 @@ function purgeDatabaseData(db: DB, set: string): string[] {
   return pairDatabases;
 }
 
-/** DB-1: a database's rows in creation order; DB-4: only those matching every filter. Sort, `limit` and `offset` come with DB-5 and DB-7. */
-export function listRows(db: DB, databaseId: string, filters: Filter[] = []): RowsResponse | null {
+/** DB-1: a database's rows in creation order; DB-4: only those matching every filter; DB-5: or sorted. `limit` and `offset` come with DB-7. */
+export function listRows(db: DB, databaseId: string, options: { filters?: Filter[]; sort?: Sort | null } = {}): RowsResponse | null {
   const database = db.prepare("select id, title from pages where id = ? and kind = 'database' and deleted_at is null").get(databaseId) as
     | { id: string; title: string }
     | undefined;
   if (!database) return null;
-  const where = filterSql(db, databaseId, filters);
+  const where = filterSql(db, databaseId, options.filters ?? []);
+  const sort = sortSql(db, databaseId, options.sort);
   const found = db
-    .prepare(`select r.id, r.title from pages r where r.parent_id = ? and r.kind = 'row' and r.deleted_at is null ${where.sql} order by r.created_at, r.id`)
-    .all(databaseId, ...where.params) as { id: string; title: string }[];
+    .prepare(`select r.id, r.title from pages r ${sort.join} where r.parent_id = ? and r.kind = 'row' and r.deleted_at is null ${where.sql} order by ${sort.order}`)
+    .all(...sort.params, databaseId, ...where.params) as { id: string; title: string }[];
   const cells = loadCells(db, databaseId);
   const links = loadLinks(db, databaseId);
   const rows = found.map((r) => ({ ...r, cells: cells.get(r.id) ?? {}, links: links.get(r.id) ?? {} }));
@@ -296,6 +297,7 @@ export function applyMutation(db: DB, m: Mutation, userId: string): ChangeEvent[
       case "relation.link":
       case "relation.unlink":
       case "property.rename":
+      case "property.move":
       case "property.delete":
       case "cell.set":
       case "select.renameOption":

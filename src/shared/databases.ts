@@ -123,3 +123,22 @@ export function filterError(properties: Pick<Property, "id" | "name" | "type">[]
   if (!opsFor(property.type).includes(filter.op)) return `The filter '${filter.op}' does not fit the ${property.type} property '${property.name}'.`;
   return null;
 }
+
+/**
+ * DB-5: how a table is sorted. `property` is a property ID, or "title" for the row titles.
+ * DB-6 stores this in the URL and in saved views.
+ */
+export const SortSchema = z.object({ property: z.string().min(1), direction: z.enum(["asc", "desc"]) });
+export type Sort = z.infer<typeof SortSchema>;
+
+/** DB-5: relations cannot be sorted. */
+export const SORTABLE_TYPES: PropertyType[] = ["text", "number", "select"];
+
+/** DB-5: why a database with `properties` cannot be sorted by `sort`, or null if it can. */
+export function sortError(properties: Pick<Property, "id" | "name" | "type">[], sort: Sort): string | null {
+  if (sort.property === "title") return null;
+  const property = properties.find((p) => p.id === sort.property);
+  if (!property) return `Unknown property '${sort.property}'.`;
+  if (!SORTABLE_TYPES.includes(property.type)) return `The ${property.type} property '${property.name}' cannot be sorted.`;
+  return null;
+}
