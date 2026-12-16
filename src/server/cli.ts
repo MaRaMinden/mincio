@@ -2,8 +2,10 @@
 //   node src/server/cli.ts user add <email> [name]
 //   node src/server/cli.ts user reset-password <email>
 //   node src/server/cli.ts user remove <email>
+//   node src/server/cli.ts backup <file>      (DS-1: consistent copy of the database, safe while the app runs)
 // In Docker: docker compose exec app-staging node src/server/cli.ts user add <email>
 import { join } from "node:path";
+import { backupTo, snapshotBeforeMigrations } from "./backup.ts";
 import { createAuth } from "./auth.ts";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db.ts";
@@ -11,7 +13,20 @@ import { migrate } from "./migrate.ts";
 import { addUser, removeUser, resetPassword } from "./users.ts";
 
 const [group, command, email, name] = process.argv.slice(2);
-const usage = "Usage: user add <email> [name] | user reset-password <email> | user remove <email>";
+const usage = "Usage: user add <email> [name] | user reset-password <email> | user remove <email> | backup <file>";
+
+if (group === "backup" && command) {
+  const config = loadConfig();
+  const db = openDatabase(config.dataDir);
+  try {
+    await backupTo(db, command);
+    console.log(`Backup written to ${command}`);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 
 if (group !== "user" || !command || !email) {
   console.error(usage);
@@ -20,7 +35,9 @@ if (group !== "user" || !command || !email) {
 
 const config = loadConfig();
 const db = openDatabase(config.dataDir);
-migrate(db, join(import.meta.dirname, "..", "..", "migrations"));
+const migrations = join(import.meta.dirname, "..", "..", "migrations");
+await snapshotBeforeMigrations(db, migrations, config.backupDir); // DS-1
+migrate(db, migrations);
 const auth = createAuth(db, config);
 
 try {

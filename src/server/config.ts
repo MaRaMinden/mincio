@@ -1,8 +1,12 @@
+import { join } from "node:path";
+
 // All configuration comes from environment variables (see .env.example).
 
 export type Config = {
   port: number;
   dataDir: string;
+  backupDir: string;
+  backupKeep: number;
   publicUrl: string;
   authSecret: string;
   oidc: { issuer: string; clientId: string; clientSecret: string } | null;
@@ -19,9 +23,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     OIDC_ISSUER && OIDC_CLIENT_ID && OIDC_CLIENT_SECRET
       ? { issuer: OIDC_ISSUER.replace(/\/$/, ""), clientId: OIDC_CLIENT_ID, clientSecret: OIDC_CLIENT_SECRET }
       : null;
+  const dataDir = env.DATA_DIR ?? "./data";
   return {
+    backupDir: env.BACKUP_DIR ?? join(dataDir, "backups"),
+    backupKeep: Math.max(1, Number(env.BACKUP_KEEP ?? 7) || 7),
     port: Number(env.PORT ?? 3000),
-    dataDir: env.DATA_DIR ?? "./data",
+    dataDir,
     publicUrl,
     authSecret: authSecret || "dev-secret-change-me-dev-secret-change-me",
     oidc,
