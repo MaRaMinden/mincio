@@ -11,6 +11,8 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 - **Search** with Ctrl/Cmd+K over titles and page text.
 - **Read-only AI access.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. AI never writes into the workspace.
 
+**Scope:** built for one team of up to 10 under [SPEC.md](SPEC.md); features outside it are declined; forks welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 **Status:** v1 release candidate, not yet tagged. Requirements: [SPEC.md](SPEC.md).
 
 ![A page in mincio](docs/design/page.png)

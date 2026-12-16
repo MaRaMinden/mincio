@@ -4,7 +4,7 @@ Owner: Matteo Ramin. Moved from the planning doc on 2026-12-15; this file is now
 
 ## Summary
 
-mincio is a small, self-hosted workspace for the AllerLeih team. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
+mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown pages that several people can edit at once, and simple databases that can link to each other (a CRM is the first use case). Any AI app that supports MCP, an open standard, can search and read both, whatever model it runs on; AI never writes into the workspace. It runs as one container with one SQLite file on a small VPS, AI writes and maintains it, and it is published on GitHub under AGPL-3.0.
 
 **Why build instead of adopt:** Outline and Docmost have no databases, so CRM-style use is impossible. AFFiNE and AppFlowy have databases but are too heavy, and AppFlowy was buggy and slow in testing.
 
@@ -263,7 +263,7 @@ The targets assume a VPS with 2 vCPUs and 4 GB of RAM and up to 10 people workin
 
 ## User interface
 
-The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design lives on the canvas [mincio – v1 screens](https://claude.ai/artifact/DDqLX3ktXkCptEMpbcPgfs); at the start of M0 its four screens are exported as screenshots into `docs/design/` in the repository, because the implementer cannot open the canvas.
+The screens follow a rough design: plain, light and calm, with one blue accent. The requirements above win wherever the design and a requirement differ, and nothing is meant to be pixel-exact. The design is the screenshots in `docs/design/`.
 
 **UI-1 · Screens** (M1–M3). Each screen is built to match its screenshot roughly.
 

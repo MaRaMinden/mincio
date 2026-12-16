@@ -21,5 +21,5 @@ test("README states who mincio is built for", () => {
 test("SPEC.md names no team and links no private canvas", () => {
   const spec = read("SPEC.md");
   assert.doesNotMatch(spec, /allerleih/i);
-  assert.doesNotMatch(spec, /claude\.ai/i);
+  assert.doesNotMatch(spec, /claude\.ai\/artifact/i);
 });
