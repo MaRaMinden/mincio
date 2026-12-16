@@ -116,3 +116,19 @@ test("CO-3: a cell change reaches another user's event stream as a database even
   controller.abort();
   await reader.cancel().catch(() => {});
 });
+
+test("CO-3: moving a column and creating, linking and unlinking a relation emit events for every database they change", async () => {
+  const { apply, d, row, note, status } = await instance();
+  const other = uuidv7();
+  const otherRow = uuidv7();
+  apply({ type: "database.create", id: other, parentId: null, title: "Deals" });
+  apply({ type: "row.create", id: otherRow, databaseId: other, title: "Deal" });
+  const names = (events: ChangeEvent[]) => events.map((e) => (e.type === "database" ? e.id : e.type)).sort();
+  assert.deepEqual(apply({ type: "property.move", databaseId: d, positions: [{ id: note, position: 2 }, { id: status, position: 1 }] }), only(d));
+
+  const [rel, pair] = [uuidv7(), uuidv7()];
+  assert.deepEqual(names(apply({ type: "relation.create", id: rel, pairId: pair, databaseId: d, targetDatabaseId: other, name: "Deals" })), [d, other].sort());
+  assert.deepEqual(names(apply({ type: "relation.link", propertyId: rel, rowId: row, targetRowId: otherRow })), [d, other].sort());
+  assert.deepEqual(names(apply({ type: "relation.unlink", propertyId: rel, rowId: row, targetRowId: otherRow })), [d, other].sort());
+  assert.deepEqual(apply({ type: "relation.unlink", propertyId: rel, rowId: row, targetRowId: otherRow }), [], "a repeat changes nothing");
+});
