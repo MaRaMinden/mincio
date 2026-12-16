@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export type PropertyType = "text" | "number" | "select" | "relation";
 
-/** DB-2: the types a property can be created with. A relation (DB-3) also needs a target and a counterpart. */
+/** DB-2: the types `property.create` makes. A relation (DB-3) has its own mutation: it needs a target and a counterpart. */
 export const CREATABLE_TYPES = ["text", "number", "select"] as const;
 
 /** DB-2: a database has its title plus at most this many properties. */
@@ -15,8 +15,8 @@ export type SelectOption = { name: string; rows: number };
 
 /**
  * DB-2: a column of a database. The title is not a property: every row has a title of its own.
- * `options` lists the options of a select property (with `rows`); it is `null` for other types
- * until DB-3 gives a relation its target and counterpart.
+ * `options` lists the options of a select property (with `rows`); it is `null` for other types.
+ * `relation` (DB-3) says which database a relation property links to and which property is its counterpart there.
  */
 export type Property = {
   id: string;
@@ -24,7 +24,14 @@ export type Property = {
   type: PropertyType;
   position: number;
   options: SelectOption[] | null;
+  relation: RelationInfo | null;
 };
+
+/** DB-3: the target database of a relation property and its counterpart there (which may be in the same database). */
+export type RelationInfo = { targetDatabaseId: string; targetTitle: string; pairId: string; pairName: string };
+
+/** DB-3: a row a relation cell links to. Rows in the trash are never listed. */
+export type LinkedRow = { id: string; title: string };
 
 /** DB-2: a cell's value; an empty cell has no entry in `cells`. */
 export type CellValue = string | number;
@@ -34,6 +41,8 @@ export type RowSummary = {
   id: string;
   title: string;
   cells: Record<string, CellValue>;
+  /** DB-3: the links of each relation property that has any, by property ID. */
+  links: Record<string, LinkedRow[]>;
 };
 
 /** DB-1: `GET /api/databases/<id>/rows`. DB-4, DB-5 and DB-7 add filters, sort, `limit` and `offset`; `total` counts all matching rows. */
@@ -51,6 +60,7 @@ export type RowResponse = {
   database: { id: string; title: string; parentId: string | null };
   properties: Property[];
   cells: Record<string, CellValue>;
+  links: Record<string, LinkedRow[]>;
 };
 
 /** DB-2: what typing `input` into a cell of `type` means: the value to store (null for empty), or why it is refused. */

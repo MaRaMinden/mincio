@@ -102,7 +102,7 @@ export const Mutation = z.discriminatedUnion("type", [
   // DB-1: a database is a page that holds rows; a row is a page in a database.
   z.object({ type: z.literal("database.create"), id, parentId: id.nullable(), title }),
   z.object({ type: z.literal("row.create"), id, databaseId: id, title }),
-  // DB-2: properties and cells. A relation property (DB-3) has its own create mutation; the type of a property never changes.
+  // DB-2: properties and cells. A relation property (DB-3) has its own create mutation below; the type of a property never changes.
   z.object({ type: z.literal("property.create"), id, databaseId: id, name: z.string().max(200), propertyType: z.enum(["text", "number", "select"]) }),
   z.object({ type: z.literal("property.rename"), id, name: z.string().max(200) }),
   z.object({ type: z.literal("property.delete"), id }),
@@ -110,6 +110,11 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("property.move"), databaseId: id, positions: z.array(z.object({ id, position: z.number().int().min(1).max(1_000_000) })).min(1).max(50) }),
   // `value` is what was typed; the server parses it for the property's type. Empty or null empties the cell.
   z.object({ type: z.literal("cell.set"), rowId: id, propertyId: id, value: z.string().max(20_000).nullable() }),
+  // DB-3: a relation is created with its counterpart in the target database (which may be the same database).
+  // `id` is the property in `databaseId`, `pairId` its counterpart. A link is one fact, set from either side.
+  z.object({ type: z.literal("relation.create"), id, pairId: id, databaseId: id, targetDatabaseId: id, name: z.string().max(200) }),
+  z.object({ type: z.literal("relation.link"), propertyId: id, rowId: id, targetRowId: id }),
+  z.object({ type: z.literal("relation.unlink"), propertyId: id, rowId: id, targetRowId: id }),
   z.object({ type: z.literal("select.renameOption"), propertyId: id, from: z.string().max(200), to: z.string().max(200) }),
   z.object({ type: z.literal("select.deleteOption"), propertyId: id, name: z.string().max(200) }),
 ]);

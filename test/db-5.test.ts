@@ -88,13 +88,17 @@ test("DB-5: without a sort rows appear in creation order, and ties keep creation
   assert.deepEqual(await titles(d, { property: p, direction: "desc" }), ["third", "first", "second"]);
 });
 
-test("DB-5: the rows endpoint refuses malformed or unknown sorts", async () => {
-  const { database, property, sorted } = await signedIn();
+test("DB-5: the rows endpoint refuses malformed or unknown sorts, and a sort on a relation", async () => {
+  const { database, property, sorted, send } = await signedIn();
   const d = await database();
   const p = await property(d, "Note", "text");
   assert.equal((await sorted(d, "not json")).status, 400);
   assert.equal((await sorted(d, { property: p, direction: "sideways" } as unknown as Sort)).status, 400);
   assert.equal((await sorted(d, { property: uuidv7(), direction: "asc" })).status, 400);
+  const other = await database();
+  const rel = uuidv7();
+  assert.equal((await send({ type: "relation.create", id: rel, pairId: uuidv7(), databaseId: d, targetDatabaseId: other, name: "Link" })).status, 200);
+  assert.equal((await sorted(d, { property: rel, direction: "asc" })).status, 400);
   assert.equal((await sorted(d, { property: p, direction: "asc" })).status, 200);
 });
 

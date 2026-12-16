@@ -86,7 +86,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - unit: a second property named "status" next to "Status" is rejected.
 - e2e: renaming option "Lead" to "Prospect" changes every cell that showed "Lead".
 
-**DB-3 · Two-sided relations** (M2). Creating a relation property also creates its counterpart in the target database, named after the source database; it can be renamed. Both sides show the same links, and editing either side changes both. A relation may point to its own database (for example "Parent" and "Children"). Deleting either property deletes both and all their links, after a confirmation. A row in the trash disappears from relation cells on both sides and reappears when it is restored.
+**DB-3 · Two-sided relations** (M2). Creating a relation property also creates its counterpart in the target database, named after the source database (with a number added, such as "Contacts 2", if the target database already has a property of that name); it can be renamed. Both sides show the same links, and editing either side changes both. A relation may point to its own database (for example "Parent" and "Children"). Deleting either property deletes both and all their links, after a confirmation. A row in the trash disappears from relation cells on both sides and reappears when it is restored.
 
 - e2e: linking contact A to company X on A's row shows A in X's Contacts cell; removing it on X's row empties A's Company cell.
 - e2e: trashing X empties A's Company cell; restoring X brings the link back.

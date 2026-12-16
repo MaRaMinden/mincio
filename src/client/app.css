@@ -203,6 +203,12 @@ button { font: inherit; }
 .chip { display: inline-block; background: var(--accent-tint); color: var(--chip-text); border-radius: var(--radius-control); padding: 0 var(--space-2); font-size: var(--size-small); }
 .property-row { display: grid; grid-template-columns: 160px 1fr; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; min-height: 36px; }
 .property-row .cell-input { margin: 0; }
+.cell-relation { flex-direction: row; flex-wrap: wrap; align-items: baseline; }
+.relation-links { display: flex; flex-wrap: wrap; align-items: baseline; }
+.relation-edit { padding: 0 var(--space-2); font-size: var(--size-small); }
+.dialog-filter-input { font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); }
+.link-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.link-option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; cursor: pointer; }
 .dialog-form { padding: var(--space-4); max-height: none; }
 .dialog-title { font-size: var(--size-heading-3); margin: 0 0 var(--space-3); }
 .dialog-body { display: flex; flex-direction: column; gap: var(--space-3); }
