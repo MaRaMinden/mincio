@@ -35,7 +35,7 @@ function state(db: DB) {
     // together (PG-6). Sorted by id: the trash's order comes from deletion times, which a replay renews.
     trash: listTrash(db).map((p) => p.id).sort(),
     files: db.prepare("select id from files order by id").all(),
-    // DB-2: properties (without their column position, which a replay may renumber) and cells.
+    // DB-2: properties (without their column position: a move of a property that does not exist yet is skipped the first time, and a replay applies it once the property is created) and cells.
     properties: db.prepare("select id, database_id, name, type, options from properties order by id").all(),
     cells: db.prepare("select * from cell_values order by row_id, property_id").all(),
     // DB-3: links between rows.
@@ -137,6 +137,11 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
   }),
   "property.rename": (pick, ids) => ({ type: "property.rename", id: pick(ids), name: pick(["Status", "Score", "Other"]) }),
   "property.delete": (pick, ids) => ({ type: "property.delete", id: pick(ids) }),
+  "property.move": (pick, ids) => ({
+    type: "property.move",
+    databaseId: pick(ids),
+    positions: [{ id: pick(ids), position: pick([1, 2, 3]) }, { id: pick(ids), position: pick([1, 2, 3]) }],
+  }),
   "cell.set": (pick, ids) => ({ type: "cell.set", rowId: pick(ids), propertyId: pick(ids), value: pick(["Lead", "lead", "Customer", "4", "-3.5", "abc", "", null]) }),
   "select.renameOption": (pick, ids) => ({ type: "select.renameOption", propertyId: pick(ids), from: pick(["Lead", "Customer"]), to: pick(["Prospect", "Lead", "Customer"]) }),
   "relation.create": (pick, ids) => ({
@@ -198,6 +203,7 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
     { type: "property.create", id: prop, databaseId: d, name: "Status", propertyType: "select" },
     { type: "property.create", id: other, databaseId: d, name: "Score", propertyType: "number" },
     { type: "property.rename", id: other, name: "Points" },
+    { type: "property.move", databaseId: d, positions: [{ id: prop, position: 2 }, { id: other, position: 1 }] },
     { type: "cell.set", rowId: row, propertyId: prop, value: "Lead" },
     { type: "cell.set", rowId: row, propertyId: other, value: "4" },
     { type: "select.renameOption", propertyId: prop, from: "Lead", to: "Prospect" },

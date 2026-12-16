@@ -2,8 +2,7 @@
 // change event names their database (CO-3 builds on this). Changes never go through here:
 // they go through the mutation queue (CO-4).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Filter } from "../shared/databases.ts";
-import type { RowResponse, RowsResponse } from "../shared/databases.ts";
+import type { Filter, RowResponse, RowsResponse, Sort } from "../shared/databases.ts";
 import { api } from "./api.ts";
 import { settled } from "./mutations.ts";
 
@@ -60,13 +59,14 @@ function useLoaded<T>(path: string | null, databaseId?: string, options: { fallb
 }
 
 /**
- * DB-1: the rows of a database, in the order the server lists them; DB-4: only those matching `filters`.
- * While a changed filter loads, the previous rows stay on screen.
+ * DB-1: the rows of a database, in the order the server lists them; DB-4: only those matching `filters`;
+ * DB-5: sorted by `sort`. While a changed filter or sort loads, the previous rows stay on screen.
  */
-export function useRows(databaseId: string, filters: Filter[] = []) {
+export function useRows(databaseId: string, filters: Filter[] = [], sort: Sort | null = null) {
   const base = `/api/databases/${databaseId}/rows`;
-  const path = filters.length === 0 ? base : `${base}?filters=${encodeURIComponent(JSON.stringify(filters))}`;
-  return useLoaded<RowsResponse>(path, databaseId, { fallback: filters.length === 0 ? undefined : base, keepData: true });
+  const query = [filters.length > 0 && `filters=${encodeURIComponent(JSON.stringify(filters))}`, sort && `sort=${encodeURIComponent(JSON.stringify(sort))}`].filter(Boolean).join("&");
+  // A filter or sort on a property that was just deleted is refused: show the unfiltered, unsorted rows, whose properties let the table drop it.
+  return useLoaded<RowsResponse>(query ? `${base}?${query}` : base, databaseId, { fallback: query ? base : undefined, keepData: true });
 }
 
 /** DB-1: a row opened as a page. Reloads when any database changes, since the row's own database is not known before it loads. */

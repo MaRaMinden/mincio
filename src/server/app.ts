@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { IMAGE_LIMIT_MESSAGE, imageType, MAX_IMAGE_BYTES } from "../shared/files.ts";
 import { Mutation } from "../shared/pages.ts";
-import { FiltersSchema, type Filter } from "../shared/databases.ts";
+import { FiltersSchema, SortSchema, type Filter, type Sort } from "../shared/databases.ts";
 import { API_KEY_PREFIX, type Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
@@ -177,9 +177,23 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
       if (!parsed.success) return c.json({ error: "The filters are not a list of {property, op, value}." }, 400);
       filters = parsed.data;
     }
+    // DB-5: `?sort=` holds one JSON {property, direction}.
+    let sort: Sort | null = null;
+    const rawSort = c.req.query("sort");
+    if (rawSort !== undefined) {
+      let json: unknown;
+      try {
+        json = JSON.parse(rawSort);
+      } catch {
+        return c.json({ error: "The sort is not valid JSON." }, 400);
+      }
+      const parsed = SortSchema.safeParse(json);
+      if (!parsed.success) return c.json({ error: "The sort is not {property, direction: asc|desc}." }, 400);
+      sort = parsed.data;
+    }
     let rows;
     try {
-      rows = listRows(db, c.req.param("id"), filters);
+      rows = listRows(db, c.req.param("id"), { filters, sort });
     } catch (e) {
       if (e instanceof MutationError) return c.json({ error: e.message }, 400);
       throw e;

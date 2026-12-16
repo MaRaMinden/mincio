@@ -157,6 +157,8 @@ button { font: inherit; }
 .page-database { max-width: none; }
 .page-database .page-title { font-size: var(--size-title-database); }
 .table-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-3); }
+.table-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+.menu-separator { height: 1px; background: var(--border); margin: var(--space-1) 0; }
 .filter-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .filter-chip { display: inline-flex; align-items: center; background: var(--chip-bg); border: 1px solid var(--chip-border); border-radius: var(--radius-box); color: var(--chip-text); }
 .filter-chip button, .filter-add { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
