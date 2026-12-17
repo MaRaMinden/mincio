@@ -125,10 +125,11 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - e2e: two browsers type into the same paragraph at the same time; within 1 s both browsers show both texts.
 
-**CO-2 · Short disconnects** (M1). If the connection drops, the page stays editable and a banner says "Offline – changes will sync". Edits sync once the connection is back. Database edits need a connection: while offline they fail with a message and are not queued.
+**CO-2 · Short disconnects** (M1). If the connection drops, the text of pages and rows stays editable and syncs once the connection is back. Titles, the page tree and database edits need a connection: while offline they fail with a message and are not queued (CO-4). A banner says which applies: "Offline – page text will sync; other changes need a connection" on pages and rows, "Offline – changes need a connection" on databases.
 
 - e2e: with the network cut for 10 s, text typed in browser A reaches browser B after the network returns.
-- e2e: editing a cell while offline shows an error and keeps the old value.
+- e2e: renaming a page or editing a cell while offline shows an error and keeps the old value; a database page's banner promises no syncing.
+- e2e: a row page shows the offline banner.
 
 **CO-3 · Live database updates** (M2). When anyone changes a database's rows, cells or properties, every open table and row page of that database reloads within 1 s. If two people save the same cell, the later save wins, without a warning.
 
