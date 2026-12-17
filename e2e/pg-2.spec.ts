@@ -171,3 +171,47 @@ test("PG-2: a task's checkbox is vertically centred on its first line of text", 
   });
   expect(Math.abs(box.y + box.height / 2 - (text.y + text.height / 2))).toBeLessThanOrEqual(1);
 });
+
+/**
+ * A backspace as Android keyboards send it: no Backspace key, only a `beforeinput` of type
+ * `deleteContentBackward`. Unless the editor cancels it, the browser then edits the page itself;
+ * `firefox` replays what Firefox does in an empty list item (it takes the paragraph out of the
+ * item), otherwise nothing changes, as in Chrome when the keyboard aims at a checkbox's label.
+ */
+async function phoneBackspace(page: Page, { firefox }: { firefox: boolean }) {
+  await body(page).evaluate((editor, firefox) => {
+    const event = new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true });
+    editor.dispatchEvent(event);
+    if (event.defaultPrevented || !firefox) return;
+    const paragraph = getSelection()?.anchorNode?.parentElement?.closest("p") ?? (getSelection()?.anchorNode as Element | null)?.closest?.("p");
+    if (!paragraph) throw new Error("no paragraph at the caret");
+    const item = paragraph.parentElement!;
+    paragraph.remove();
+    item.append(document.createElement("br"));
+    editor.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward", bubbles: true }));
+  }, firefox);
+}
+
+const lists = [
+  { name: "bullet", shortcut: "Control+Shift+8", items: "ul:not([data-type]) > li" },
+  { name: "numbered", shortcut: "Control+Shift+7", items: "ol > li" },
+  { name: "task", shortcut: "Control+Shift+9", items: 'ul[data-type="taskList"] > li' },
+];
+
+for (const firefox of [true, false]) {
+  for (const list of lists) {
+    test(`PG-2: a phone keyboard's backspace (${firefox ? "Firefox" : "Chrome"}) turns an empty ${list.name} item into a paragraph`, async ({ page }) => {
+      await newPage(page, `Phone backspace ${list.name}`);
+      await page.keyboard.press(list.shortcut);
+      await page.keyboard.type("first item");
+      await page.keyboard.press("Enter");
+      await expect(body(page).locator(list.items)).toHaveCount(2);
+      await phoneBackspace(page, { firefox });
+      await expect(body(page).locator(list.items)).toHaveCount(1);
+      await expect(body(page).locator(list.items)).toHaveText("first item");
+      await page.keyboard.type("after the list");
+      await expect(body(page).locator("p", { hasText: "after the list" })).toHaveCount(1);
+      await expect(body(page).locator(list.items)).toHaveText("first item");
+    });
+  }
+}
