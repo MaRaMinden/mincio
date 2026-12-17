@@ -65,10 +65,11 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - e2e: a 4 MB PNG appears and is still there after a reload; a 6 MB PNG and an SVG are rejected with the message.
 
-**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages in the trash cannot be moved. Deleting permanently removes the set and its images. Nothing leaves the trash automatically.
+**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages and rows in the trash cannot be moved or changed (title, cells, links) until they are restored, so a restore brings them back exactly as they were deleted. Deleting permanently removes the set and its images. Nothing leaves the trash automatically.
 
 - e2e: deleting a page with two sub-pages removes all three from the tree and from search; restoring brings all three back.
 - unit: permanent deletion leaves no records of the set in `pages`, `cell_values`, `relations` or `files`.
+- unit: a page or row in the trash cannot be renamed, and its cells and links cannot be changed.
 
 ### Databases
 

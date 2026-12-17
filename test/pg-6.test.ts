@@ -201,3 +201,41 @@ test("PG-6: restore and permanent deletion are idempotent and refuse pages that 
   assert.equal(exists(page), false);
   assert.deepEqual(await trash(), []);
 });
+
+test("PG-6: a page or row in the trash cannot be renamed, and its cells and links cannot be changed", async () => {
+  const { send, create, db } = await signedIn();
+  const page = await create("Trashed page", null);
+  const [database, note, link, pair, a, b] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+  for (const m of [
+    { type: "database.create", id: database, parentId: null, title: "People" },
+    { type: "property.create", id: note, databaseId: database, name: "Note", propertyType: "text" },
+    { type: "relation.create", id: link, pairId: pair, databaseId: database, targetDatabaseId: database, name: "Knows" },
+    { type: "row.create", id: a, databaseId: database, title: "Ann" },
+    { type: "row.create", id: b, databaseId: database, title: "Ben" },
+    { type: "cell.set", rowId: a, propertyId: note, value: "before" },
+    { type: "relation.link", propertyId: link, rowId: a, targetRowId: b },
+    { type: "page.delete", id: page },
+    { type: "page.delete", id: a },
+  ]) {
+    assert.equal((await send(m)).status, 200, `${m.type} is accepted`);
+  }
+
+  for (const m of [
+    { type: "page.rename", id: page, title: "Changed" },
+    { type: "page.rename", id: a, title: "Changed" },
+    { type: "cell.set", rowId: a, propertyId: note, value: "after" },
+    { type: "relation.unlink", propertyId: link, rowId: a, targetRowId: b },
+    { type: "relation.unlink", propertyId: pair, rowId: b, targetRowId: a },
+  ]) {
+    const response = await send(m);
+    assert.equal(response.status, 400, `${m.type} on a trashed page is refused`);
+    assert.match(((await response.json()) as { error: string }).error, /trash/);
+  }
+
+  const title = (id: string) => (db.prepare("select title from pages where id = ?").get(id) as { title: string }).title;
+  assert.equal(title(page), "Trashed page");
+  assert.equal(title(a), "Ann");
+  assert.equal((db.prepare("select text_value from cell_values where row_id = ? and property_id = ?").get(a, note) as { text_value: string }).text_value, "before");
+  assert.equal((await send({ type: "page.restore", id: a })).status, 200);
+  assert.ok(db.prepare("select 1 from relations where row_id = ? and target_row_id = ?").get(a, b), "the link comes back with the restored row");
+});
