@@ -309,3 +309,40 @@ test("AI-6: a person's body edit clears the AI marker", async () => {
     await done();
   }
 });
+
+test("AI-6: an AI link marks both linked rows; a person's unlink, option rename, option delete or property delete clears the marker of every row whose cells it changed", async () => {
+  const { s, mcp, done } = await writer();
+  try {
+    const ids = await seedDatabase(s);
+    const marker = async (id: string) => (await row(s, id)).aiEditedBy;
+    const send = async (m: Parameters<Running["send"]>[0]) => assert.equal((await s.send(m)).status, 200, JSON.stringify(m));
+
+    // DB-3: a link changes the relation cells on both sides.
+    await mcp.call("update_row", { id: ids.acme, cells: { Contacts: [ids.ada] } });
+    assert.deepEqual([await marker(ids.acme), await marker(ids.ada)], ["Helper", "Helper"]);
+    await send({ type: "relation.unlink", propertyId: ids.pair, rowId: ids.ada, targetRowId: ids.acme });
+    assert.deepEqual([await marker(ids.acme), await marker(ids.ada)], [null, null], "unlinking clears both rows");
+
+    await mcp.call("update_row", { id: ids.acme, cells: { Status: "Lead" } });
+    assert.equal(await marker(ids.acme), "Helper");
+    await send({ type: "select.renameOption", propertyId: ids.status, from: "Lead", to: "Prospect" });
+    assert.equal(await marker(ids.acme), null, "renaming an option changes the cells that use it");
+
+    await mcp.call("update_row", { id: ids.acme, cells: { Status: "Won" } });
+    assert.equal(await marker(ids.acme), "Helper");
+    await send({ type: "select.deleteOption", propertyId: ids.status, name: "Won" });
+    assert.equal(await marker(ids.acme), null, "deleting an option empties the cells that use it");
+
+    await mcp.call("update_row", { id: ids.acme, cells: { Website: "acme.ai" } });
+    assert.equal(await marker(ids.acme), "Helper");
+    await send({ type: "property.delete", id: ids.website });
+    assert.equal(await marker(ids.acme), null, "deleting a property deletes its values");
+
+    await mcp.call("update_row", { id: ids.acme, cells: { Contacts: [ids.bob] } });
+    assert.deepEqual([await marker(ids.acme), await marker(ids.bob)], ["Helper", "Helper"]);
+    await send({ type: "property.delete", id: ids.contacts });
+    assert.deepEqual([await marker(ids.acme), await marker(ids.bob)], [null, null], "deleting a relation deletes the links on both sides");
+  } finally {
+    await done();
+  }
+});

@@ -274,20 +274,39 @@ function changeEvents(db: DB, ids: string[]): ChangeEvent[] {
   return [...(tree ? [TREE] : []), ...databaseChanged(...databases, ...relatedDatabases(db, ids))];
 }
 
-/** AI-6: the page whose title or cells a mutation changes (a create counts), or null for anything else. */
-function contentTarget(m: Mutation): string | null {
+/**
+ * AI-6: the pages whose title or cells a mutation changes (a create counts), read before it is applied.
+ * A link changes the cells on both sides (DB-3); renaming or deleting an option changes every cell that
+ * holds it, and deleting a property removes its values and, for a relation, the links on both sides.
+ */
+function contentTargets(db: DB, m: Mutation): string[] {
+  const ids = (sql: string, ...params: string[]) => (db.prepare(sql).all(...params) as { id: string }[]).map((r) => r.id);
   switch (m.type) {
     case "page.create":
     case "database.create":
     case "row.create":
     case "page.rename":
-      return m.id;
+      return [m.id];
     case "cell.set":
+      return [m.rowId];
     case "relation.link":
     case "relation.unlink":
-      return m.rowId;
+      return [m.rowId, m.targetRowId];
+    case "select.renameOption":
+      return ids("select row_id as id from cell_values where property_id = ? and text_value = ?", m.propertyId, m.from);
+    case "select.deleteOption":
+      return ids("select row_id as id from cell_values where property_id = ? and text_value = ?", m.propertyId, m.name);
+    case "property.delete": {
+      const pair = (db.prepare("select json_extract(options, '$.pair') as pair from properties where id = ? and type = 'relation'").get(m.id) as { pair: string | null } | undefined)?.pair ?? m.id;
+      return ids(
+        `select row_id as id from cell_values where property_id = ?
+         union select row_id from relations where property_id in (?, ?)
+         union select target_row_id from relations where property_id in (?, ?)`,
+        m.id, m.id, pair, m.id, pair,
+      );
+    }
     default:
-      return null;
+      return [];
   }
 }
 
@@ -304,9 +323,9 @@ export function setAiMark(db: DB, id: string, aiName: string | null): boolean {
  */
 export function applyMutation(db: DB, m: Mutation, userId: string, aiName: string | null = null): ChangeEvent[] {
   return db.transaction((): ChangeEvent[] => {
+    const targets = contentTargets(db, m);
     const events = applyOne(db, m, userId);
-    const target = contentTarget(m);
-    if (target && events.length > 0) setAiMark(db, target, aiName);
+    if (events.length > 0) for (const id of targets) setAiMark(db, id, aiName);
     return events;
   })();
 }
