@@ -75,7 +75,7 @@ Changes that cannot be seen in the app (tests only, scripts, docs) skip this che
 - Change events: one SSE stream per browser (`GET /api/events`). After a change the server emits an event naming what changed (`{type: "tree"}`, later a database), and the client reloads that data instead of patching it.
 - Routing: React Router. Pages live at `/p/<id>`.
 - Keep dependencies few. Adding one needs a sentence in the PR description saying why.
-- AI-written content enters the workspace only through a key or app the user allowed to write (AI-6). It is marked: `pages.ai_edited_by` holds the key's or app's name after an AI change of a title, body or cells, and any change by a person (a mutation without `aiName`, or a body edit without the AI context) sets it back to null. Keep it that way when adding mutations: pass the name through for AI writes and list content changes in `contentTarget()` (`src/server/pages.ts`).
+- AI-written content enters the workspace only through a key or app the user allowed to write (AI-6). It is marked: `pages.ai_edited_by` holds the key's or app's name after an AI change of a title, body or cells, and any change by a person (a mutation without `aiName`, or a body edit without the AI context) sets it back to null. Keep it that way when adding mutations: pass the name through for AI writes and list every page whose title or cells a mutation changes in `contentTargets()` (`src/server/pages.ts`), both sides of a link included.
 
 ## Layout
 

@@ -65,10 +65,11 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - e2e: a 4 MB PNG appears and is still there after a reload; a 6 MB PNG and an SVG are rejected with the message.
 
-**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages in the trash cannot be moved. Deleting permanently asks for confirmation and removes the set and its images; an image that a page outside the set still shows stays. Nothing leaves the trash automatically.
+**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages and rows in the trash cannot be moved or changed (title, cells, links) until they are restored, so a restore brings them back exactly as they were deleted. Deleting permanently asks for confirmation and removes the set and its images; an image that a page outside the set still shows stays. Nothing leaves the trash automatically.
 
 - e2e: deleting a page with two sub-pages removes all three from the tree and from search; restoring brings all three back.
 - unit: permanent deletion leaves no records of the set in `pages`, `cell_values`, `relations` or `files`.
+- unit: a page or row in the trash cannot be renamed, and its cells and links cannot be changed.
 
 ### Databases
 
@@ -82,11 +83,12 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 | --- | --- | --- |
 | Text | Plain text, up to 10,000 characters | Empty allowed |
 | Number | A decimal number | Empty allowed; anything else is rejected in the cell |
-| Select | One option from the property's list | Typing a new value in a cell creates the option; a value that matches an option ignoring case uses that option. Renaming an option changes every cell that uses it; renaming it to another option's name (ignoring case) merges the two. Deleting an option empties those cells, after a confirmation that says how many |
+| Select | One option from the property's list; an option name has up to 200 characters | Typing a new value in a cell creates the option; a value that matches an option ignoring case uses that option. Renaming an option changes every cell that uses it; renaming it to another option's name (ignoring case) merges the two. Deleting an option empties those cells, after a confirmation that says how many |
 | Relation | Links to any number of rows of one chosen target database. Only rows of that database can be picked, and each link shows the linked row's title | The target is chosen when the column is created. This also adds a linked column to the target database, which shows for each of its rows the rows that link to it; editing either column changes both (DB-3) |
 
 - unit: a number cell rejects "abc" and accepts "-3.5" and empty.
 - unit: a second property named "status" next to "Status" is rejected.
+- unit: a select option name over 200 characters is rejected; one of 200 can be renamed and deleted.
 - e2e: renaming option "Lead" to "Prospect" changes every cell that showed "Lead".
 
 **DB-3 · Two-sided relations** (M2). Creating a relation property also creates its counterpart in the target database, named after the source database (with a number added, such as "Contacts 2", if the target database already has a property of that name); it can be renamed. Both sides show the same links, and editing either side changes both. A relation may point to its own database (for example "Parent" and "Children"). Deleting either property deletes both and all their links, after a confirmation. A row in the trash disappears from relation cells on both sides and reappears when it is restored.
@@ -123,10 +125,11 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - e2e: two browsers type into the same paragraph at the same time; within 1 s both browsers show both texts.
 
-**CO-2 · Short disconnects** (M1). If the connection drops, the page stays editable and a banner says "Offline – changes will sync". Edits sync once the connection is back. Database edits need a connection: while offline they fail with a message and are not queued.
+**CO-2 · Short disconnects** (M1). If the connection drops, the text of pages and rows stays editable and syncs once the connection is back. Titles, the page tree and database edits need a connection: while offline they fail with a message and are not queued (CO-4). A banner says which applies: "Offline – page text will sync; other changes need a connection" on pages and rows, "Offline – changes need a connection" on databases.
 
 - e2e: with the network cut for 10 s, text typed in browser A reaches browser B after the network returns.
-- e2e: editing a cell while offline shows an error and keeps the old value.
+- e2e: renaming a page or editing a cell while offline shows an error and keeps the old value; a database page's banner promises no syncing.
+- e2e: a row page shows the offline banner.
 
 **CO-3 · Live database updates** (M2). When anyone changes a database's rows, cells or properties, every open table and row page of that database reloads within 1 s. If two people save the same cell, the later save wins, without a warning.
 
@@ -208,7 +211,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 - unit: the response is identical to the complete `read_page` output for the same page.
 
-**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the seven tools below as well as the three of AI-3. Read-only ones, and a browser session at `/mcp`, see only the three of AI-3, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
+**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the seven tools below as well as the three of AI-3. Read-only ones, and a browser session at `/mcp`, see only the three of AI-3, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. Cells count wherever they change: a link changes the relation cells of both rows (DB-3), and renaming or deleting an option or deleting a property changes every cell that held a value. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
 
 | Tool | Input | Output |
 | --- | --- | --- |
@@ -227,6 +230,7 @@ Cell values: text as a string; number as a number or a numeric string; select as
 - mcp: `create_row` and `update_row` set text, number, select (creating a new option) and relation cells by property name; `update_row` leaves properties it does not name unchanged; an unknown property, a bad number and a row of another database return their one-sentence errors.
 - mcp: `rename_page`, `move_page` and `trash_page` change the title, the place and the trash state; moving a page under itself is refused; the trashed page comes back with Restore, and no tool deletes permanently.
 - unit: an AI write records the credential's user as `created_by`, sends the same change events as the same change made in the app, and sets the AI marker; a person's rename, cell edit or body edit clears it.
+- unit: an AI link marks both linked rows; a person's unlink, option rename, option delete or property delete clears the marker of every row whose cells it changed.
 - e2e: text added with `edit_page` shows within 1 s in a browser that has the page open, together with "Edited by AI (<key name>)".
 - e2e: a key created in settings with "Allow writing" is listed as "can write"; the consent page of an app that asks for `write` shows an unticked "Also allow changes" box, and Allow without ticking it gives a token without `write`.
 - manual: on a local instance, connect Claude Code with a write key, let it create a page and a row; both show the AI marker, and the page can be trashed and restored.

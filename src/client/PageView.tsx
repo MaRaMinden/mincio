@@ -82,7 +82,6 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
   const location = useLocation();
   const isDatabase = page.kind === "database";
   const path = ancestors(pages, page.id).reverse();
-  const offline = useOffline();
 
   return (
     <>
@@ -96,11 +95,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
           <span aria-current="page">{displayTitle(page.title)}</span>
         </nav>
       </header>
-      {offline && (
-        <div className="banner offline" role="status">
-          Offline – changes will sync
-        </div>
-      )}
+      <OfflineBanner kind={page.kind} />
       <article className={isDatabase ? "page page-database" : "page"}>
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
         <AiMarker name={page.aiEditedBy} />
@@ -147,5 +142,19 @@ export function TitleInput({ page, autoFocus }: { page: { id: string; title: str
         if (enqueue({ type: "page.rename", id: page.id, title: e.target.value })) setDraft(e.target.value);
       }}
     />
+  );
+}
+
+/**
+ * CO-2: while offline, page text keeps working and syncs later; titles, the page tree and
+ * database edits need a connection. The banner says which applies to the open page.
+ */
+export function OfflineBanner({ kind }: { kind: "page" | "database" | "row" }) {
+  const offline = useOffline();
+  if (!offline) return null;
+  return (
+    <div className="banner offline" role="status">
+      {kind === "database" ? "Offline – changes need a connection" : "Offline – page text will sync; other changes need a connection"}
+    </div>
   );
 }
