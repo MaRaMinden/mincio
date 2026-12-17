@@ -36,7 +36,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 ### Pages
 
-**PG-1 · Page tree** (M1). The sidebar shows all pages as a tree, sorted alphabetically and case-insensitively. Database rows are not in the tree. Users create, rename and delete pages, and move a page or database under another page or to the top level with a "Move to…" picker. These actions sit in a ··· menu on each page's row in the sidebar (shown on hover, always on phones and touch screens): New sub-page, New sub-database, Move to… and Delete; pages and rows have no ··· menu of their own. An empty title shows as "Untitled". Tree changes reach other open browsers through change events.
+**PG-1 · Page tree** (M1). The sidebar shows all pages as a tree, sorted alphabetically and case-insensitively. Database rows are not in the tree. Users create, rename and delete pages, and move a page or database under another page or to the top level with a "Move to…" picker. These actions sit in a ··· menu on each page's row in the sidebar (shown on hover, always on phones and touch screens): New sub-page, New sub-database, Move to… and Delete; pages and rows have no ··· menu of their own. Below the tree, the sidebar has "+ New page", "+ New database", Trash, Settings and "Sign out". An empty title shows as "Untitled". Tree changes reach other open browsers through change events.
 
 - e2e: creating "beta", "Alpha" and "gamma" at the top level shows Alpha, beta, gamma.
 - e2e: the "Move to…" picker never offers the page itself or its sub-pages.
@@ -65,7 +65,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - e2e: a 4 MB PNG appears and is still there after a reload; a 6 MB PNG and an SVG are rejected with the message.
 
-**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages and rows in the trash cannot be moved or changed (title, cells, links) until they are restored, so a restore brings them back exactly as they were deleted. Deleting permanently removes the set and its images. Nothing leaves the trash automatically.
+**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages and rows in the trash cannot be moved or changed (title, cells, links) until they are restored, so a restore brings them back exactly as they were deleted. Deleting permanently asks for confirmation and removes the set and its images; an image that a page outside the set still shows stays. Nothing leaves the trash automatically.
 
 - e2e: deleting a page with two sub-pages removes all three from the tree and from search; restoring brings all three back.
 - unit: permanent deletion leaves no records of the set in `pages`, `cell_values`, `relations` or `files`.
@@ -73,17 +73,17 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 ### Databases
 
-**DB-1 · Databases and rows** (M2). A database is a page that holds rows and shows them as a table. Each row is also a page: opening it shows its properties at the top and a normal page body below.
+**DB-1 · Databases and rows** (M2). A database is a page that holds rows and shows them as a table. Each row is also a page: opening it shows its properties at the top, with "+ Add property", and a normal page body below.
 
 - e2e: create a database, add a row, open it and write in its body; after a reload the body is there and the row's title matches the table.
 
-**DB-2 · Property types** (M2). Every database has a title property plus up to 50 other properties. Property names are unique within a database, ignoring case. The type is chosen when a property is created and cannot be changed later. Deleting a property asks for confirmation and deletes its values.
+**DB-2 · Property types** (M2). Every database has a title property plus up to 50 other properties. Property names have up to 100 characters and are unique within a database, ignoring case. Each column's menu has Rename, "Edit options" (select only), "Delete property", Move left and Move right (DB-5). The type is chosen when a property is created and cannot be changed later. Deleting a property asks for confirmation and deletes its values.
 
 | Type | Value | Rules |
 | --- | --- | --- |
 | Text | Plain text, up to 10,000 characters | Empty allowed |
 | Number | A decimal number | Empty allowed; anything else is rejected in the cell |
-| Select | One option from the property's list; an option name has up to 200 characters | Typing a new value in a cell creates the option. Renaming an option changes every cell that uses it. Deleting an option empties those cells, after a confirmation that says how many |
+| Select | One option from the property's list; an option name has up to 200 characters | Typing a new value in a cell creates the option; a value that matches an option ignoring case uses that option. Renaming an option changes every cell that uses it; renaming it to another option's name (ignoring case) merges the two. Deleting an option empties those cells, after a confirmation that says how many |
 | Relation | Links to any number of rows of one chosen target database. Only rows of that database can be picked, and each link shows the linked row's title | The target is chosen when the column is created. This also adds a linked column to the target database, which shows for each of its rows the rows that link to it; editing either column changes both (DB-3) |
 
 - unit: a number cell rejects "abc" and accepts "-3.5" and empty.
@@ -97,18 +97,18 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: trashing X empties A's Company cell; restoring X brings the link back.
 - unit: deleting the relation property removes both properties and all their links.
 
-**DB-4 · Filters** (M2). Text: contains, ignoring case. Number: equals, less than, greater than. Select: is any of. Relation: contains a given row. All types: is empty, is not empty. A row is shown only if it matches all filters. Number comparisons never match empty cells.
+**DB-4 · Filters** (M2). Text: contains, ignoring case. Number: equals, less than, greater than. Select: is any of. Relation: contains a given row. All types: is empty, is not empty. A row is shown only if it matches all filters; there are at most 20 filters, and "is any of" takes up to 100 options. Number comparisons never match empty cells.
 
 - unit: each operator on a seeded database returns exactly the expected rows.
 
-**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number or select property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order. Columns move with "Move left" and "Move right"; the title column always stays first. In the toolbar, Sort sits left of the filter chips and "+ Filter".
+**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number or select property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order; "Remove sort" in the Sort menu goes back to it. Columns move with "Move left" and "Move right"; the title column always stays first. In the toolbar, Sort sits left of the filter chips and "+ Filter".
 
 - unit: sorting puts empty values last in both directions.
 - e2e: "Move right" on the second column swaps it with the third, and browser B shows the new order within 1 s.
 - e2e: the Sort button sits left of "+ Filter".
 - e2e: the Sort and "+ Filter" buttons have the same height.
 
-**DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database (ignoring case, like property names), and appears as a tab above the table. Changing filters while a view is open changes only the URL until "Save view" is clicked. A filter or sort on a deleted property is dropped when the view opens.
+**DB-6 · URL state and saved views** (M2). The current filters and sort are part of the URL; opening that URL shows the same rows in the same order. A saved view stores filters and sort under a name that is unique within the database (ignoring case, like property names), and appears as a tab above the table, after an "All rows" tab that shows the table without a view. A database has at most 50 views, with names of up to 100 characters; "View options" renames or deletes the open view. Changing filters while a view is open changes only the URL until it is saved: "+ Save view" names a new view, and with unsaved changes in an open view, "Save view" offers "Update “<name>”" and "Save as new view". A filter or sort on a deleted property is dropped when the view opens.
 
 - e2e: opening a copied table URL in a new browser session shows the same rows in the same order.
 - unit: a view whose sort property was deleted opens without a sort and without an error.
@@ -153,10 +153,11 @@ Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, 
 - `user reset-password <email>` prints a new password and ends that user's sessions.
 - `user remove <email>` deletes the account, its sessions and its API keys; the user's pages stay.
 
-Users can change their own password in settings; it must have at least 12 characters.
+Users can change their own password in settings; it must have at least 12 characters, and their other browsers and devices are signed out. "Sign out" is in the sidebar. When a session ends (it expired, or `reset-password` ended it), the next request shows the sign-in page instead of the app, and signing in returns to the same address; a change refused that way says "You were signed out. The change was not saved."
 
 - unit: each command does what it says, and a removed user's pages still exist.
 - e2e: a user changes their password in settings; the old one stops working, and a new password under 12 characters is refused.
+- e2e: when the session ends, the app shows the sign-in page and keeps the address, a refused change says it was not saved, and signing in returns to the page.
 - e2e: Settings has a "Source" link to the repository that opens in a new tab (AGPL-3.0 §13).
 
 **AC-2 · Authentik sign-in (OIDC)** (M0). Setting three environment variables (issuer URL, client ID, client secret) adds a "Sign in with Authentik" button. A first sign-in creates an account automatically; if an account with the same email exists and Authentik reports that email as verified (`email_verified: true`), the two are linked; an unverified email is never linked and the sign-in page says so. Two rules in Authentik keep this safe, and the setup docs state them: the mincio application is bound to a group, so only members of that group can sign in at all, and users cannot change their own email address (self-service email changes are off in the user settings flow), so nobody can claim a teammate's address.
@@ -196,7 +197,7 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 | --- | --- | --- |
 | `search` | `query` (1–200 characters); `limit` (1–50, default 10); `database_id` (optional: only rows of that database) | One line per hit, best first: `- [Title](/p/<id>) · page, row or database · in <parent title>: <snippet of up to 200 characters>`. "No results." when nothing matches |
 | `read_page` | `id` (optional); `offset` in characters (default 0); `max_chars` (default 8,000, at least 100, at most 32,000) | YAML front matter with `id`, `title`, `kind`, `parent`, `updated`; for a row its properties; for a database its properties with types and options, and its row count. Then the body as Markdown, then the sub-pages as links. If the body is cut off, a last line names the `offset` to continue from. Without `id`: the top-level pages as links |
-| `query_database` | `database_id`; `filters`: list of `{property, op, value}` with `op` one of `contains`, `equals`, `lt`, `gt`, `any_of`, `relation_contains`, `is_empty`, `is_not_empty`; `sort`: `{property, direction}`; `limit` (at most 200; without it up to 50 rows, fewer if the answer would pass 8,000 characters, NF-5); `offset` | A Markdown table with `id`, the title and the properties in column order; relation cells list linked titles separated by "; ". A last line such as "Rows 1–50 of 312." |
+| `query_database` | `database_id`; `filters`: list of `{property, op, value}` with `op` one of `contains`, `equals`, `lt`, `gt`, `any_of`, `relation_contains`, `is_empty`, `is_not_empty`; `sort`: `{property, direction}`; `limit` (at most 200; without it up to 50 rows, fewer if the answer would pass 8,000 characters, NF-5, but always at least one); at most 20 filters, and `any_of` takes up to 100 values; `offset` | A Markdown table with `id`, the title and the properties in column order; relation cells list linked titles separated by "; ". A last line such as "Rows 1–50 of 312." |
 
 Property values in front matter: text as a string; number as a number or empty; select as the option name; relation as a list of `[Title](/p/<id>)` links. Markdown output uses only the elements of PG-2. Links to pages appear as `/p/<id>` and images as `/files/<id>`. Errors are MCP tool errors with one sentence that says what was wrong and how to fix it, for example "Unknown property 'Stauts'. Properties: Name, Status, Revenue." Errors never contain stack traces.
 
@@ -216,13 +217,13 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 | --- | --- | --- |
 | `create_page` | `title` (up to 500 characters); `parent_id` (optional: a page; without it, the top level); `markdown` (optional body, up to 100,000 characters) | `Created [Title](/p/<id>).` |
 | `create_row` | `database_id`; `title`; `cells` (optional: property name → value); `markdown` (optional body) | `Created [Title](/p/<id>) in [Database](/p/<id>).` |
-| `edit_page` | `id` (a page or row); `markdown`; `mode`: `append` (default) or `replace` | `Updated [Title](/p/<id>).` |
+| `edit_page` | `id` (a page or row); `markdown` (1 to 100,000 characters, so `replace` never empties a body); `mode`: `append` (default) or `replace` | `Updated [Title](/p/<id>).` |
 | `update_row` | `id` (a row); `cells`: property name → value; properties left out stay as they are | `Updated [Title](/p/<id>).` |
 | `rename_page` | `id` (a page, database or row); `title` | `Renamed to [Title](/p/<id>).` |
 | `move_page` | `id` (a page or database); `parent_id` (a page, or `null` for the top level) | `Moved [Title](/p/<id>) under [Parent](/p/<id>).` or `… to the top level.` |
 | `trash_page` | `id` | `Moved [Title](/p/<id>) to the trash; it can be restored there.` |
 
-Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
+Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell; the key "Name" sets the row's title. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
 
 - mcp: an API key with write access and an OAuth token with the `write` scope list the three tools of AI-3 and the seven above; a read-only key, a token without `write` and a session list only the three, and calling a write tool with them fails with an error.
 - mcp: `create_page` with a parent and Markdown that uses every PG-2 element creates the page, and `read_page` returns that Markdown as its body; `edit_page` with `append` adds to the end, and with `replace` swaps the body.
@@ -265,7 +266,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 **DS-1 · Backups** (M3). The data lives in one SQLite file in WAL mode, so backups use SQLite's online backup, which is consistent while the app runs. Each backup is one self-contained file.
 
 - `cli backup <file>` writes a backup on demand.
-- Every night the server writes `nightly-<time>.db` into `BACKUP_DIR` (default: `backups/` inside the data folder) and keeps the newest `BACKUP_KEEP` (default 7).
+- Every night at 03:00 server time the server writes `nightly-<time>.db` into `BACKUP_DIR` (default: `backups/` inside the data folder) and keeps the newest `BACKUP_KEEP` (default 7, at least 1).
 - At startup, when migrations are pending on a database that already has data, the server first writes `pre-migration-<time>-to-<last migration>.db` into `BACKUP_DIR`. If that fails, the app does not migrate. Rolling a release back means the previous image tag plus this snapshot.
 - Restoring: stop the app, replace `mincio.db` with a backup (delete `mincio.db-wal` and `mincio.db-shm`), start the app. The steps are in the README and docs/deploy.md.
 - The host copies `BACKUP_DIR` off the machine every night (its own backup system, or for example restic to a second provider; docs/deploy.md). This is documentation only, with no app code.
@@ -309,7 +310,7 @@ The screens follow a rough design: plain, light and calm, with one blue accent. 
 | Row page | A row opened as a page: properties at the top, including a relation, and a normal body below | DB-1, DB-3 | `docs/design/row.png` |
 | Search | The Ctrl/Cmd+K box: title hits first, then text hits with a snippet | SE-1 | `docs/design/search.png` |
 
-At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name and a **Pages** button that opens the sidebar over the whole screen; Close, Escape or opening a page hides it again.
+Opening the app without a page (`/`) shows a welcome line with the user's name and email. At phone width (up to 640 px) the sidebar is hidden. A top bar shows the name and a **Pages** button that opens the sidebar over the whole screen; Close, Escape or opening a page hides it again.
 
 - manual: at each milestone, every screen that milestone delivers roughly matches its screenshot on the team's instance, at desktop width and at phone width.
 - e2e: at phone width the sidebar is hidden until Pages opens it, and Close hides it again; at desktop width the sidebar always shows and there is no Pages button; at tablet width (768 px) the sidebar shows beside the content, not above it.
@@ -347,8 +348,8 @@ Each part below is needed for a requirement above; anything a few lines of our o
 | --- | --- | --- |
 | Language and runtime | TypeScript (strict) on Node.js 24 LTS | Node 24 runs TypeScript directly (type stripping is stable since 24.12), so the server needs no build step |
 | HTTP server | Hono | Routes for the API, sign-in, images and change events |
-| Co-editing | Yjs + Hocuspocus 4, in the same process | Merging, cursors and reconnects, ready-made; MIT licence |
-| Editor | Tiptap 3 with its collaboration, mention and Markdown extensions | Editing, @-links, Markdown shortcuts and paste, Markdown output for AI |
+| Co-editing | Yjs + Hocuspocus 4, in the same process (its WebSocket attaches to the Node server through crossws) | Merging, cursors and reconnects, ready-made; MIT licence |
+| Editor | Tiptap 3 with its collaboration and Markdown extensions and its suggestion utility (for the @ list) | Editing, @-links, Markdown shortcuts and paste, Markdown output for AI |
 | Frontend | React 19, Vite, React Router | React has Tiptap's main bindings; Vite builds the client; the router keeps filters and sort in the URL |
 | Styling | One plain CSS file | A plain look needs no styling tool |
 | Database and search | SQLite via better-sqlite3, with FTS5; plain SQL and numbered `.sql` migration files | All data in one file; search built in |
@@ -356,7 +357,7 @@ Each part below is needed for a requirement above; anything a few lines of our o
 | Validation | Zod | Rejects bad API input; the client uses the same schemas |
 | Tests | Node's built-in test runner, Playwright | Unit tests with no extra library; Playwright drives two browsers for the co-editing test |
 | CI and running | GitHub Actions, Docker Compose | Checks every pull request; runs the app on any Docker host, behind the host's HTTPS reverse proxy (Caddy in the VPS example) |
-| AI access | Official MCP TypeScript SDK; Better Auth's API Key and MCP (OAuth) plugins | The MCP endpoint, personal API keys and OAuth sign-in for AI apps, all ready-made |
+| AI access | Official MCP TypeScript SDK; Better Auth's API Key, MCP (OAuth), JWT and CIMD plugins | The MCP endpoint, personal API keys and OAuth sign-in for AI apps, all ready-made |
 
 **Alternatives rejected**
 
@@ -410,7 +411,9 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 | `relations` | Links between rows; each link is stored once and read from both sides | `row_id`, `property_id`, `target_row_id` |
 | `views` | Saved views | `id`, `database_id`, `name`, `filters`, `sort` (JSON) |
 | `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
-| `pages_fts` | Search index (FTS5) | `title`, `plain_text` |
+| `pages_fts` | Search index (FTS5), kept in step by triggers | `id`, `title`, `plain_text` |
+| `purged_pages` | IDs of pages, rows and properties deleted permanently, so a create sent again cannot bring them back (CO-4) | `id` |
+| `schema_migrations` | Migrations already applied (DS-2) | Managed by the migration runner |
 | Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens | Managed by Better Auth |
 
 Pages sort alphabetically, and rows by creation time unless a sort is set. Each column has a `position` number; "Move left" and "Move right" swap it with the neighbouring column's.
@@ -428,7 +431,7 @@ One package:
 
 ## Milestones, publishing and hosting
 
-The build runs in four milestones. Each ends with something the team could use on the real server.
+v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work after v1 goes into M4 · Hardening after 1.0 and M5 · Later (AI-6 is the first M5 requirement).
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
@@ -436,6 +439,8 @@ The build runs in four milestones. Each ends with something the team could use o
 | M1 · Collaborative pages | Page tree, Tiptap editor with Yjs and Hocuspocus, named cursors; @-links, images, trash, Markdown; MCP tools, OAuth and API keys | The team writes docs together in it |
 | M2 · Databases | Properties, two-sided relations, table, filter, sort, change events; saved views, column order, row pages, MCP tools for rows | CRM data entered and in use |
 | M3 · Search and release 1.0 | Search box, README, public repository; version tag, deployment guide | v1.0 tagged, the team's instance runs it |
+| M4 · Hardening after 1.0 | Accessibility, UX, operations and performance fixes found in use and in reviews | — |
+| M5 · Later | New requirements once real use asks for them (AI-6 first) | — |
 
 A milestone starts when the previous one's automated checks pass and its manual checks are done locally.
 

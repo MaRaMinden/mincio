@@ -7,6 +7,7 @@ Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep thi
 
 - `SPEC.md` is the only source of truth. Every requirement has an ID (`PG-3`, `DB-5`, …), a milestone and checks.
 - Each requirement ID outside the NF table has one GitHub issue, titled `ID · Name` (e.g. `PG-1 · Page tree`), in its GitHub milestone (`M1 · Collaborative pages`, …), with the requirement's text and checks from SPEC.md as the body. A new ID in SPEC.md gets its issue with `gh issue create --milestone`.
+- A requirement proposed for later can exist as an issue first, its body starting "Proposed; not in SPEC.md yet"; the PR that builds it adds the requirement to SPEC.md. Until then it is not part of the contract.
 - Work on one issue (one requirement ID) per pull request. If the spec is unclear or wrong, change SPEC.md in the same PR and say so in the PR description; never quietly do something else.
 - Every automated check in SPEC.md becomes a test whose title starts with the ID: `test("DB-3: deleting a row hides its links", …)`.
 - `manual` checks are done by a person, locally or on the team's instance (SPEC.md, "Local first"; there is no staging instance); note them in the PR description.

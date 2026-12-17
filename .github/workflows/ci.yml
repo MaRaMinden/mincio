@@ -26,7 +26,7 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: Requirement coverage
-        run: npm run requirements -- --strict M3
+        run: npm run requirements -- --strict M5
 
   # Browser tests in parallel jobs, each its own runner with its own e2e server. Playwright orders tests by
   # project, so a plain --shard would put every desktop test in one shard and the (mostly skipped) phone
