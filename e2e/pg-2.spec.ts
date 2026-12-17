@@ -208,10 +208,10 @@ for (const firefox of [true, false]) {
       await expect(body(page).locator(list.items)).toHaveCount(2);
       await phoneBackspace(page, { firefox });
       await expect(body(page).locator(list.items)).toHaveCount(1);
-      await expect(body(page).locator(list.items)).toHaveText("first item");
+      await expect(body(page).locator(`${list.items} p`)).toHaveText("first item");
       await page.keyboard.type("after the list");
       await expect(body(page).locator("p", { hasText: "after the list" })).toHaveCount(1);
-      await expect(body(page).locator(list.items)).toHaveText("first item");
+      await expect(body(page).locator(`${list.items} p`)).toHaveText("first item");
     });
   }
 }
