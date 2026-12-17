@@ -9,6 +9,8 @@ export const CREATABLE_TYPES = ["text", "number", "select"] as const;
 export const MAX_PROPERTIES = 50;
 export const MAX_PROPERTY_NAME = 100;
 export const MAX_TEXT = 10_000;
+/** DB-2: the longest select option name, the same limit as renaming or deleting an option. */
+export const MAX_OPTION = 200;
 
 /** DB-2: a select option and how many rows (not in the trash) use it. */
 export type SelectOption = { name: string; rows: number };
@@ -77,6 +79,7 @@ export function parseCell(type: PropertyType, input: string): { ok: true; value:
       if (input.length > MAX_TEXT) return { ok: false, error: `Text can have at most ${MAX_TEXT.toLocaleString("en")} characters` };
       return { ok: true, value: input === "" ? null : input };
     case "select":
+      if (text.length > MAX_OPTION) return { ok: false, error: `An option can have at most ${MAX_OPTION} characters` };
       return { ok: true, value: text === "" ? null : text };
     case "relation":
       return { ok: false, error: "Links are edited in the relation column" };
