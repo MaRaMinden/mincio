@@ -2,7 +2,8 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Extension, type Extensions } from "@tiptap/react";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { elementExtensions } from "../../shared/elements.ts";
 import { MarkdownPaste } from "./markdown-paste.ts";
 import { PageLinks } from "./page-links.ts";
@@ -61,6 +62,40 @@ const ImageFiles = Extension.create({
 });
 
 /**
+ * PG-2: Android keyboards send backspace without a Backspace key, only as a `beforeinput` of type
+ * `deleteContentBackward`, and leave the change to the browser. At the start of a text block the
+ * browser gets it wrong: in an empty list item Firefox takes the paragraph out of the item (the
+ * editor redraws it, so nothing happens), and in a task item Chrome aims at the checkbox's label
+ * (the editor's own fallback then deletes a letter of the item above). There we cancel the
+ * browser's change and run the editor's Backspace command, as the Backspace key would.
+ */
+const PhoneBackspace = Extension.create({
+  name: "phoneBackspace",
+  addProseMirrorPlugins() {
+    const backspace = (view: EditorView) => {
+      const key = new KeyboardEvent("keydown", { key: "Backspace", code: "Backspace", keyCode: 8 });
+      return view.someProp("handleKeyDown", (handle) => handle(view, key)) ?? false;
+    };
+    return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            beforeinput(view, event) {
+              if (event.inputType !== "deleteContentBackward" || event.isComposing || view.composing) return false;
+              const { selection } = view.state;
+              if (!(selection instanceof TextSelection) || !selection.$cursor || selection.$cursor.parentOffset > 0) return false;
+              if (!backspace(view)) return false;
+              event.preventDefault();
+              return true;
+            },
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/**
  * The one place where the editor's extensions are registered. Later issues add theirs
  * here: the full element list (PG-2), Markdown input (PG-3), @-links (PG-4), images (PG-5).
  */
@@ -74,6 +109,8 @@ export function editorExtensions({ provider, user, pageId, navigate }: { provide
     ImageFiles,
     // PG-3: pasted Markdown becomes elements.
     MarkdownPaste,
+    // PG-2: backspace from phone keyboards at the start of a text block.
+    PhoneBackspace,
     // CO-1: the page body is a Yjs document synced through Hocuspocus.
     Collaboration.configure({ document: provider.document }),
     // CO-1: named cursors. Colours come from tokens (UI-2), so the caret carries a slot, not a colour.
