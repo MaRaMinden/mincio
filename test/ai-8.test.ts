@@ -320,6 +320,29 @@ test("AI-8: find and heading go only with their own mode, and append and replace
   }
 });
 
+test("AI-8: half an emoji in find or markdown is refused, so the page never differs between server and browsers", async () => {
+  const { mcp, page, body, edit, refused, done } = await writer();
+  try {
+    const id = await page("# A\n\nHi 😀 there");
+    const half = "😀".slice(0, 1);
+    const find = "find holds half of a character such as an emoji; send whole characters.";
+    const markdown = "markdown holds half of a character such as an emoji; send whole characters.";
+    await refused(id, { mode: "replace_text", find: `Hi ${half}`, markdown: "x" }, find);
+    await refused(id, { mode: "replace_text", find: `${"😀".slice(1)} there`, markdown: "x" }, find);
+    await refused(id, { mode: "replace_text", find: "there", markdown: half }, markdown);
+    await refused(id, { mode: "replace_section", heading: "A", markdown: half }, markdown);
+    await refused(id, { markdown: half }, markdown);
+    await refused(id, { mode: "replace", markdown: half }, markdown);
+    assert.equal((await mcp.call("create_page", { title: "New", markdown: half })).text, markdown);
+    // A heading is only compared, so half a character just matches nothing.
+    await refused(id, { mode: "replace_section", heading: half, markdown: "x" }, /^No heading/);
+    await edit(id, { mode: "replace_text", find: "😀", markdown: "🎉" });
+    assert.equal(await body(id), "# A\n\nHi 🎉 there");
+  } finally {
+    await done();
+  }
+});
+
 test("AI-8: blocks before and after a targeted edit keep their Yjs identity, also when blocks are added or removed in the middle", async () => {
   const { hocuspocus, page, edit, done } = await writer();
   try {

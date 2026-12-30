@@ -260,6 +260,8 @@ Cell values: text as a string; number as a number or a numeric string; select as
 - unit: an AI write records the credential's user as `created_by`, sends the same change events as the same change made in the app, and sets the AI marker; a person's rename, cell edit or body edit clears it.
 - unit: an AI link marks both linked rows; a person's unlink, option rename, option delete or property delete clears the marker of every row whose cells it changed.
 - e2e: text added with `edit_page` shows within 1 s in a browser that has the page open, together with "Edited by AI (<key name>)".
+- e2e: a key created in settings with "Allow writing" is listed as "can write"; the consent page of an app that asks for `write` shows an unticked "Also allow changes" box, and Allow without ticking it gives a token without `write`.
+- manual: on a local instance, connect Claude Code with a write key, let it create a page and a row; both show the AI marker, and the page can be trashed and restored.
 
 **AI-8 · Targeted AI edits** (M5). Two modes of `edit_page` change only the part of the body they name. The rest of the Yjs document stays untouched, so text that people type elsewhere in the page at the same time survives and merges as with `append`. The part is found, checked and changed in one step on the live document, so text typed a moment ago counts too, and an edit that fails changes nothing.
 
@@ -272,7 +274,7 @@ Cell values: text as a string; number as a number or a numeric string; select as
 
 `replace_section` compares `heading` with real headings at the top level of the body, never with lines in a code block: exactly, including case, but without spaces around it, and either as plain text or with the formatting `read_page` shows ("Open questions" and "**Open** questions" both match), without the `#` signs.
 
-Errors follow AI-3, for example "The text you gave to find occurs 3 times; include more of the surrounding text so it occurs once." or "No heading 'Next steps' in this page. Headings: Summary, Decisions, Open questions." (at most 30 headings, then "and <n> more"). `find` and `heading` are errors with any other mode. The AI marker (AI-6) is set as for any other AI body edit, but not when nothing changed.
+Errors follow AI-3, for example "The text you gave to find occurs 3 times; include more of the surrounding text so it occurs once." or "No heading 'Next steps' in this page. Headings: Summary, Decisions, Open questions." (at most 30 headings, then "and <n> more"). `find` and `heading` are errors with any other mode. Half a character (part of an emoji) in `find` or in the `markdown` of any tool is an error too. The AI marker (AI-6) is set as for any other AI body edit, but not when nothing changed.
 
 - mcp: `replace_text` changes exactly the matched text and leaves the rest of the body identical in `read_page`; a `find` that occurs 0 times or more than once returns its one-sentence error and changes nothing.
 - mcp: `replace_section` replaces the content between the heading and the next heading of the same or higher level, keeps the heading and the following sections, and handles the last section of the page; an unknown or duplicated heading returns its error.
@@ -280,8 +282,6 @@ Errors follow AI-3, for example "The text you gave to find occurs 3 times; inclu
 - unit: what people type while an edit is under way, in other paragraphs and in the same one, is kept.
 - e2e: while a person types in the first paragraph of a page, `replace_text` on its last paragraph shows within 1 s, and the person's typing is kept.
 - unit: `replace_text` and `replace_section` set the AI marker like other AI edits; a later edit by a person clears it.
-- e2e: a key created in settings with "Allow writing" is listed as "can write"; the consent page of an app that asks for `write` shows an unticked "Also allow changes" box, and Allow without ticking it gives a token without `write`.
-- manual: on a local instance, connect Claude Code with a write key, let it create a page and a row; both show the AI marker, and the page can be trashed and restored.
 
 ## Non-functional requirements
 
