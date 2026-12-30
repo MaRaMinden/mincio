@@ -15,7 +15,7 @@ import { readFile, storeFile } from "./files.ts";
 import { createCollab } from "./collab.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { mcpFetch } from "./mcp.ts";
-import { VERSION } from "./version.ts";
+import { gitSha, VERSION } from "./version.ts";
 import { pageMarkdown, ReadError, searchBox } from "./read.ts";
 import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
@@ -135,7 +135,17 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
   });
 
-  app.get("/health", (c) => c.json({ ok: true, version: VERSION }));
+  // REL-1: answers 503 when the database cannot be queried.
+  app.get("/health", (c) => {
+    let ok = true;
+    try {
+      db.prepare("select 1").get();
+    } catch (error) {
+      console.error("Health check: the database query failed", error);
+      ok = false;
+    }
+    return c.json({ ok, version: VERSION, sha: gitSha() }, ok ? 200 : 503);
+  });
 
   // Sign-in, sign-out and OIDC callbacks are handled by Better Auth.
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));

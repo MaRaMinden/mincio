@@ -28,9 +28,11 @@ ssh-keygen -t ed25519 -f mincio-deploy -N "" -C github-deploy
 ```
 
 ```sh
-echo "<contents of mincio-deploy.pub>" >> /home/deploy/.ssh/authorized_keys
+echo 'command="cd /opt/mincio && docker compose pull app-staging && docker compose up -d app-staging && docker image prune -f",restrict <contents of mincio-deploy.pub>' >> /home/deploy/.ssh/authorized_keys
 chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
 ```
+
+The `deploy` user is in the `docker` group, which amounts to root. The forced `command` means this key can only redeploy staging, whatever it is asked to run, and `restrict` turns off forwarding and terminals. If the server already has the key without these options, add them in front of its line.
 
 ## 3. Deploy files
 
@@ -58,6 +60,13 @@ Repository → Settings → Secrets and variables → Actions:
 | `STAGING_HOST` | the VPS's IP or domain |
 | `STAGING_USER` | `deploy` |
 | `STAGING_SSH_KEY` | the private key `mincio-deploy` |
+| `STAGING_HOST_KEY` | the server's host key as a `known_hosts` line (below) |
+
+The workflow only connects to a server with this host key, and fails if `STAGING_HOST` is set without it. Print the line on the VPS itself, with `<STAGING_HOST>` written exactly as in that secret:
+
+```sh
+echo "<STAGING_HOST> $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+```
 
 Then delete the private key locally or move it to a password manager.
 
@@ -67,7 +76,7 @@ Then delete the private key locally or move it to a password manager.
 cd /opt/mincio && docker compose up -d
 ```
 
-Or re-run the latest "Deploy staging" workflow. Caddy fetches the certificates itself. `https://<domain>/health` answers `{"ok":true,"version":"…"}`; point an uptime monitor (e.g. UptimeRobot) at it.
+Or re-run the latest "Deploy staging" workflow. Caddy fetches the certificates itself. `https://<domain>/health` answers `{"ok":true,"version":"…","sha":"…"}`; point an uptime monitor (e.g. UptimeRobot) at it.
 
 **Production** runs a pinned version, never `:latest`: put `MINCIO_VERSION=1.0.0` in `/opt/mincio/.env` (compose fails without it). `/health` shows the running version.
 

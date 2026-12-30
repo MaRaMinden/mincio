@@ -41,6 +41,8 @@ export function createAuth(db: DB, config: Config) {
     },
     advanced: {
       useSecureCookies: secure,
+      // SEC-1: read X-Forwarded-For from the right, past these proxies. Empty: only a single-value header counts.
+      ipAddress: { trustedProxies: config.trustedProxies },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure },
     },
     hooks: {

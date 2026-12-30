@@ -15,6 +15,9 @@ RUN npm run build && npm prune --omit=dev
 # Runtime stage: Node 24 runs the TypeScript server directly (no server build step).
 FROM node:24-slim
 ENV NODE_ENV=production DATA_DIR=/data PORT=3000
+# REL-1: /health reports the commit; the image workflows pass it.
+ARG GIT_SHA=
+ENV GIT_SHA=$GIT_SHA
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

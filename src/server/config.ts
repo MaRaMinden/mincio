@@ -10,6 +10,8 @@ export type Config = {
   /** DS-2: start even if the database holds migrations this build does not know. */
   allowUnknownMigrations: boolean;
   publicUrl: string;
+  /** SEC-1: addresses of reverse proxies that append to X-Forwarded-For. */
+  trustedProxies: string[];
   authSecret: string;
   oidc: { issuer: string; clientId: string; clientSecret: string } | null;
 };
@@ -33,6 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.PORT ?? 3000),
     dataDir,
     publicUrl,
+    trustedProxies: (env.TRUSTED_PROXIES ?? "").split(",").map((p) => p.trim()).filter(Boolean),
     authSecret: authSecret || "dev-secret-change-me-dev-secret-change-me",
     oidc,
   };

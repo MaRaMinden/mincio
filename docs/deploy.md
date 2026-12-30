@@ -12,6 +12,8 @@ To try mincio on your own computer, the README's [Run it](../README.md#run-it) i
   - forwards **WebSockets** (`/api/collab`, live page editing);
   - does not buffer **server-sent events** (`/api/events`, which updates other people's screens);
   - accepts request bodies of at least **5 MB** (image uploads; nginx's default is 1 MB).
+
+  It should also send `Strict-Transport-Security: max-age=31536000` (HSTS), so browsers never try plain HTTP again. In nginx: `add_header Strict-Transport-Security "max-age=31536000" always;`; [deploy/Caddyfile](../deploy/Caddyfile) has the Caddy line.
 - **Small hardware is enough:** 1–2 CPU cores and 1–2 GB of free RAM for a team of up to 10.
 
 ## Run it
@@ -26,7 +28,9 @@ curl -fsSL https://raw.githubusercontent.com/MaRaMinden/mincio/main/.env.example
 docker compose up -d
 ```
 
-If the reverse proxy runs on the same machine, it can reach mincio on `localhost:3000`. Then bind the port to the machine itself (`127.0.0.1:3000:3000` under `ports:`), so nobody reaches mincio around the proxy.
+The compose file publishes the port on the machine itself (`127.0.0.1:3000:3000` under `ports:`), so a reverse proxy on the same machine reaches mincio on `localhost:3000` and nobody gets around the proxy. A proxy on another machine, or one in a container that connects through the host's network address, cannot: change the port line to an address it can reach, or put it in the same Docker network. Docker's published ports bypass `ufw`, so restrict a published port in the provider's firewall or the `DOCKER-USER` chain.
+
+**Sign-in rate limit and `X-Forwarded-For`.** mincio limits sign-in attempts per client address, taken from `X-Forwarded-For`. A proxy that replaces the header (Caddy's default) needs no setting. A proxy that appends to it (nginx's `$proxy_add_x_forwarded_for`) needs `TRUSTED_PROXIES`, or clients that send their own header all end up sharing one limit.
 
 ### Settings (`.env`)
 
@@ -35,6 +39,7 @@ If the reverse proxy runs on the same machine, it can reach mincio on `localhost
 | `PUBLIC_URL` | The HTTPS address people open, without a trailing slash, e.g. `https://mincio.example.org`. Sign-in, the AI connection and the Authentik redirect depend on it being exact. |
 | `BETTER_AUTH_SECRET` | 32+ random characters: `openssl rand -base64 32`. Keep it; changing it signs everyone out and breaks AI connections. |
 | `MINCIO_VERSION` | The release to run: `1.0.0` pins one exactly (recommended for a team), `1` follows the newest 1.x. Never `main` or `latest` for real work. |
+| `TRUSTED_PROXIES` | Optional: addresses or CIDR ranges of proxies that append to `X-Forwarded-For`, comma-separated (above). For one proxy on the same machine: `127.0.0.1`; with several in a chain, list each one before the last. Never a range your users are in. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional: sign-in with Authentik or another OIDC provider (below). |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Optional: where nightly backups go (default `/data/backups`) and how many to keep (default 7). |
 
@@ -42,7 +47,7 @@ After changing `.env`: `docker compose up -d`.
 
 ### Check it runs
 
-`https://<your domain>/health` answers `{"ok":true,"version":"1.0.0"}`. Point an uptime monitor at it (e.g. UptimeRobot) so someone hears when it is down.
+`https://<your domain>/health` answers `{"ok":true,"version":"1.0.0","sha":"<git commit>"}`, or status 503 with `"ok":false` when the database cannot be queried. Point an uptime monitor at it (e.g. UptimeRobot) so someone hears when it is down.
 
 ## Accounts
 
@@ -101,6 +106,17 @@ docker compose pull && docker compose up -d
 If the update changes the database, mincio saves a `pre-migration` snapshot first. `/health` shows the version now running.
 
 **Roll back:** set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration-*` snapshot (above) and `docker compose up -d`. Without the restore, an older version refuses to start on a database a newer one has changed, and names the change; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` overrides that, but only use it when the release notes say the versions are compatible.
+
+A new image does not change the server's own compose file, `.env` or proxy configuration. When the repository's examples change, make those changes by hand.
+
+### Changes to make on a server set up before 1.0.0
+
+- **Port line** (only if the reverse proxy runs on the same machine): `127.0.0.1:3000:3000` under `ports:`. **Check first where the proxy runs:** a proxy on another machine, or in a container that connects through the host's address, loses access ([Run it](#run-it)).
+- **Log rotation:** copy the `x-logging` block and each service's `logging:` line from [docker-compose.yml](../docker-compose.yml).
+- **HSTS** (if the proxy does not send it yet): add the header to the proxy ([What mincio needs](#what-mincio-needs)).
+- **`TRUSTED_PROXIES`** (only if the proxy appends to `X-Forwarded-For`, as nginx does): set it in `.env` ([Run it](#run-it)). It works from the release that has this setting.
+
+Then `docker compose up -d`, and restart or reload the proxy.
 
 ## Checklist for the person hosting it
 

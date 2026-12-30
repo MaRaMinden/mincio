@@ -38,11 +38,11 @@ export function tempDir(prefix: string): string {
   return dir;
 }
 
-/** A fresh, migrated mincio instance in a temporary folder. `from` is a database file to start from instead of an empty one. */
-export function setup(options: { clientDir?: string; from?: string } = {}) {
+/** A fresh, migrated mincio instance in a temporary folder. `from` is a database file to start from instead of an empty one; `env` adds settings. */
+export function setup(options: { clientDir?: string; from?: string; env?: Record<string, string> } = {}) {
   const dataDir = tempDir("data");
   if (options.from) copyFileSync(options.from, join(dataDir, "mincio.db"));
-  const config = loadConfig({ DATA_DIR: dataDir, PUBLIC_URL: "http://localhost:3000" });
+  const config = loadConfig({ DATA_DIR: dataDir, PUBLIC_URL: "http://localhost:3000", ...options.env });
   const db = openDatabase(dataDir);
   openDbs.push(db);
   migrate(db, join(ROOT, "migrations"));
