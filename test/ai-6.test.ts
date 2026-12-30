@@ -9,7 +9,8 @@ import { uuidv7 } from "../src/shared/uuid.ts";
 import { createKey, mcpClient, oauthToken, running, tokenScopes, type Running } from "./helpers.ts";
 
 const READ_TOOLS = ["query_database", "read_page", "search"];
-const WRITE_TOOLS = ["create_page", "create_row", "edit_page", "move_page", "rename_page", "trash_page", "update_row"];
+// The write tools of AI-6 and, last, the four of AI-7.
+const WRITE_TOOLS = ["create_page", "create_row", "edit_page", "move_page", "rename_page", "trash_page", "update_row", "add_property", "create_database", "rename_option", "rename_property"];
 const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS].sort();
 
 const fixture = readFileSync(new URL("./fixtures/pg-3-all-elements.md", import.meta.url), "utf8").trimEnd();
@@ -66,7 +67,7 @@ async function seedDatabase(s: Running) {
   return ids;
 }
 
-test("AI-6: an API key with write access lists the three read tools and the seven write tools", async () => {
+test("AI-6: an API key with write access lists the three read tools and the write tools", async () => {
   const { mcp, done } = await writer();
   try {
     assert.deepEqual(await mcp.tools(), ALL_TOOLS);
@@ -75,7 +76,7 @@ test("AI-6: an API key with write access lists the three read tools and the seve
   }
 });
 
-test("AI-6: an OAuth token with the write scope lists the three read tools and the seven write tools", async () => {
+test("AI-6: an OAuth token with the write scope lists the three read tools and the write tools", async () => {
   const s = await running();
   try {
     const { accessToken } = await oauthToken(s, { scope: "openid offline_access write" });

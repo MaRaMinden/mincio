@@ -1,18 +1,18 @@
 import type { Hocuspocus } from "@hocuspocus/server";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
-import { MAX_TEXT, parseCell, type Property } from "../shared/databases.ts";
+import { MAX_TEXT, parseCell, type Property, type PropertyType } from "../shared/databases.ts";
 import { elementExtensions } from "../shared/elements.ts";
 import { markdownToDoc } from "../shared/markdown.ts";
-import type { Mutation } from "../shared/pages.ts";
+import { displayTitle, type Mutation } from "../shared/pages.ts";
 import { uuidv7 } from "../shared/uuid.ts";
 import { BODY_FIELD, type AiContext } from "./collab.ts";
-import { listProperties, loadLinks } from "./databases.ts";
+import { listProperties, loadLinks, mergeTarget } from "./databases.ts";
 import type { DB } from "./db.ts";
 import { applyEdit, readBlocks, replaceSection, replaceText } from "./edit.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
 import { applyMutation, MutationError, setAiMark } from "./pages.ts";
-import { pageLink } from "./read.ts";
+import { markdownText, pageLink } from "./read.ts";
 
 /**
  * AI-6: the write tools' logic. Every database change runs through applyMutation (CO-4), as the
@@ -57,9 +57,28 @@ const link = (db: DB, id: string) => {
   return page ? pageLink(page.id, page.title) : `/p/${id}`;
 };
 
-/** Applies mutations in one transaction (all or nothing), then sends their change events, each once. */
-function apply(w: Writer, mutations: Mutation[]) {
-  const events = w.db.transaction(() => mutations.flatMap((m) => applyMutation(w.db, m, w.userId, w.aiName)))();
+/** A live database, or a one-sentence error. */
+function liveDatabase(db: DB, id: string): PageRecord {
+  const page = live(db, id);
+  if (page.kind !== "database") throw new MutationError(400, `Page ${page.id} is not a database; use search to find one.`);
+  return page;
+}
+
+/**
+ * Applies mutations in one transaction (all or nothing), then sends their change events, each once.
+ * `explain` words the error of the mutation at `index` as a sentence that also says how to fix it.
+ */
+function apply(w: Writer, mutations: Mutation[], explain?: (message: string, index: number) => string) {
+  const events = w.db.transaction(() =>
+    mutations.flatMap((m, index) => {
+      try {
+        return applyMutation(w.db, m, w.userId, w.aiName);
+      } catch (error) {
+        if (!explain || !(error instanceof MutationError)) throw error;
+        throw new MutationError(error.status, explain(error.message.replace(/\.$/, ""), index));
+      }
+    }),
+  )();
   const seen = new Set<string>();
   for (const event of events) {
     const key = JSON.stringify(event);
@@ -112,6 +131,25 @@ async function writeBody(w: Writer, page: PageRecord, edit: BodyEdit) {
 
 const sameName = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "accent" }) === 0;
 
+/** "Name" is how create_row, update_row and query_database call the title column. */
+const isTitleName = (name: string) => sameName(name, "Name");
+
+/** The property called `name`, ignoring case. */
+const findProperty = (properties: Property[], name: string) => properties.find((p) => p.name === name) ?? properties.find((p) => sameName(p.name, name));
+
+// Names are what users typed: on one line, and as text in the Markdown answer.
+const shown = (name: string) => markdownText(name.replace(/[\s\p{Cc}]+/gu, " ").slice(0, 100));
+const quoted = (name: string) => `"${shown(name)}"`;
+
+/** At most 30 names for an error, so that it stays short. */
+const MAX_LISTED = 30;
+const listed = (names: string[]) => names.slice(0, MAX_LISTED).map(shown).join(", ") + (names.length > MAX_LISTED ? ` and ${names.length - MAX_LISTED} more` : "");
+
+function unknownProperty(name: string, names: string[]): MutationError {
+  const rest = names.length ? `Properties: ${listed(names)}.` : "The database has no properties yet; add one with add_property.";
+  return new MutationError(400, `Unknown property '${shown(name)}'. ${rest}`);
+}
+
 /**
  * The mutations that set `cells` (property name -> value) on a row of `databaseId`. Validates every
  * value first, so a bad one changes nothing. "Name" is the title.
@@ -120,15 +158,13 @@ function cellMutations(db: DB, rowId: string, databaseId: string, cells: Cells):
   const properties = listProperties(db, databaseId);
   const out: Mutation[] = [];
   for (const [name, value] of Object.entries(cells)) {
-    if (sameName(name, "Name")) {
+    if (isTitleName(name)) {
       if (typeof value !== "string") throw new MutationError(400, "Name is the row's title and takes text.");
       out.push({ type: "page.rename", id: rowId, title: value });
       continue;
     }
-    const property = properties.find((p) => sameName(p.name, name));
-    if (!property) {
-      throw new MutationError(400, `Unknown property '${name}'. Properties: ${["Name", ...properties.map((p) => p.name)].join(", ")}.`);
-    }
+    const property = findProperty(properties, name);
+    if (!property) throw unknownProperty(name, ["Name", ...properties.map((p) => p.name)]);
     if (property.type === "relation") out.push(...relationMutations(db, rowId, databaseId, property, value));
     else out.push({ type: "cell.set", rowId, propertyId: property.id, value: cellText(property, value) });
   }
@@ -185,8 +221,7 @@ export async function createPage(w: Writer, input: { title: string; parent_id?: 
 }
 
 export async function createRow(w: Writer, input: { database_id: string; title: string; cells?: Cells; markdown?: string }): Promise<string> {
-  const database = live(w.db, input.database_id);
-  if (database.kind !== "database") throw new MutationError(400, `Page ${database.id} is not a database; use search to find one.`);
+  const database = liveDatabase(w.db, input.database_id);
   const id = uuidv7();
   apply(w, [{ type: "row.create", id, databaseId: database.id, title: input.title }, ...cellMutations(w.db, id, database.id, input.cells ?? {})]);
   if (input.markdown) await writeBody(w, live(w.db, id), { markdown: input.markdown, mode: "replace" });
@@ -223,4 +258,94 @@ export function trashPage(w: Writer, input: { id: string }): string {
   const page = live(w.db, input.id);
   apply(w, [{ type: "page.delete", id: page.id }]);
   return `Moved ${link(w.db, page.id)} to the trash; it can be restored there.`;
+}
+
+export type PropertyInput = { name: string; type: PropertyType; target_database_id?: string };
+
+const TITLE_COLUMN = '"Name" is the title column, which every database has; give the property another name.';
+
+/**
+ * AI-7: the mutation that adds one property to `database`. The rules of DB-2 and DB-3 are the mutation's;
+ * only what a person cannot get wrong in the app is checked here.
+ */
+function propertyMutation(db: DB, database: { id: string; title: string }, { name, type, target_database_id: target }: PropertyInput) {
+  if (isTitleName(name)) throw new MutationError(400, TITLE_COLUMN);
+  if (type !== "relation") {
+    if (target !== undefined) throw new MutationError(400, "target_database_id goes only with type relation; leave it out or set type to relation.");
+    return { type: "property.create", id: uuidv7(), databaseId: database.id, name, propertyType: type } satisfies Mutation;
+  }
+  if (target === undefined) {
+    throw new MutationError(400, "A relation needs target_database_id, the id of an existing database; to link a new database to itself, create it first and then call add_property with its own id.");
+  }
+  liveDatabase(db, target);
+  // DB-3: the counterpart is named after this database.
+  if (isTitleName(displayTitle(database.title))) {
+    throw new MutationError(400, 'The counterpart column would be called "Name", which is the title column; rename this database before adding a relation.');
+  }
+  return { type: "relation.create", id: uuidv7(), pairId: uuidv7(), databaseId: database.id, targetDatabaseId: target, name } satisfies Mutation;
+}
+
+/** What to do about the mutation's two refusals of a new property: a taken name, or a full database. */
+const propertyFix = (message: string) => (/already exists/.test(message) ? "choose another name" : "use an existing property, or ask a person to delete one");
+
+export function createDatabase(w: Writer, input: { title: string; parent_id?: string | null; properties: PropertyInput[] }): string {
+  const database = { id: uuidv7(), title: input.title };
+  const properties = input.properties.map((p) => propertyMutation(w.db, database, p));
+  apply(w, [{ type: "database.create", id: database.id, parentId: input.parent_id ?? null, title: input.title }, ...properties], (message, index) =>
+    // Index 0 is the database itself (its parent); the properties follow in the order given.
+    index === 0 ? `${message}.` : `Nothing was created, because of property ${index}: ${message}; ${propertyFix(message)}.`,
+  );
+  const added = input.properties.length ? ` with properties ${input.properties.map((p) => shown(p.name)).join(", ")}` : "";
+  return `Created ${link(w.db, database.id)}${added}.`;
+}
+
+export function addProperty(w: Writer, input: { database_id: string } & PropertyInput): string {
+  const database = liveDatabase(w.db, input.database_id);
+  const mutation = propertyMutation(w.db, database, input);
+  apply(w, [mutation], (message) => `${message}; ${propertyFix(message)}.`);
+  const added = `Added ${quoted(input.name)} to ${link(w.db, database.id)}`;
+  if (mutation.type !== "relation.create") return `${added}.`;
+  const pair = listProperties(w.db, mutation.targetDatabaseId).find((p) => p.id === mutation.pairId)!;
+  return `${added}, with the counterpart ${quoted(pair.name)} in ${link(w.db, mutation.targetDatabaseId)}.`;
+}
+
+export function renameProperty(w: Writer, input: { database_id: string; name: string; new_name: string }): string {
+  const database = liveDatabase(w.db, input.database_id);
+  const properties = listProperties(w.db, database.id);
+  const property = findProperty(properties, input.name);
+  if (!property) {
+    if (isTitleName(input.name)) throw new MutationError(400, '"Name" is the title column and cannot be renamed; name one of the other properties.');
+    throw unknownProperty(input.name, properties.map((p) => p.name));
+  }
+  if (isTitleName(input.new_name)) throw new MutationError(400, TITLE_COLUMN);
+  apply(w, [{ type: "property.rename", id: property.id, name: input.new_name }], (message) => `${message}; choose another name.`);
+  return `Renamed ${quoted(property.name)} to ${quoted(input.new_name)} in ${link(w.db, database.id)}.`;
+}
+
+export function renameOption(w: Writer, input: { database_id: string; property: string; name: string; new_name: string }): string {
+  const database = liveDatabase(w.db, input.database_id);
+  const properties = listProperties(w.db, database.id);
+  const property = findProperty(properties, input.property);
+  if (!property) throw unknownProperty(input.property, properties.map((p) => p.name));
+  if (property.type !== "select") {
+    const selects = properties.filter((p) => p.type === "select").map((p) => p.name);
+    const rest = selects.length ? `use one of the select properties: ${listed(selects)}` : "this database has no select property";
+    throw new MutationError(400, `${quoted(property.name)} is a ${property.type} property, and only select properties have options; ${rest}.`);
+  }
+  const options = property.options!.map((o) => o.name);
+  const from = options.find((o) => o === input.name) ?? options.find((o) => sameName(o, input.name));
+  if (from === undefined) {
+    throw new MutationError(
+      400,
+      options.length
+        ? `${quoted(input.name)} is not an option of ${quoted(property.name)}. Options: ${listed(options)}.`
+        : `${quoted(property.name)} has no options yet; set a row's cell to a new value with update_row to create one.`,
+    );
+  }
+  const to = input.new_name;
+  const merged = mergeTarget(options, from, to);
+  // Trashed rows count too: their cells change, and they show it when they are restored.
+  const changed = from === to ? 0 : (w.db.prepare("select count(*) from cell_values where property_id = ? and text_value = ?").pluck().get(property.id, from) as number);
+  apply(w, [{ type: "select.renameOption", propertyId: property.id, from, to }]);
+  return `Renamed option ${quoted(from)} to ${quoted(merged ?? to)} in ${quoted(property.name)}${merged === undefined ? "" : ", merging the two"}; ${changed} ${changed === 1 ? "row" : "rows"} changed.`;
 }

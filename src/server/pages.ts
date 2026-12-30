@@ -278,9 +278,12 @@ function changeEvents(db: DB, ids: string[]): ChangeEvent[] {
  * AI-6: the pages whose title or cells a mutation changes (a create counts), read before it is applied.
  * A link changes the cells on both sides (DB-3); renaming or deleting an option changes every cell that
  * holds it, and deleting a property removes its values and, for a relation, the links on both sides.
+ * AI-7: and the databases whose schema it changes: a relation is a property on both sides. Column moves,
+ * saved views and an option that appears because a cell was given a new value do not count.
  */
 function contentTargets(db: DB, m: Mutation): string[] {
   const ids = (sql: string, ...params: string[]) => (db.prepare(sql).all(...params) as { id: string }[]).map((r) => r.id);
+  const databaseOf = (propertyId: string) => ids("select database_id as id from properties where id = ?", propertyId);
   switch (m.type) {
     case "page.create":
     case "database.create":
@@ -292,17 +295,26 @@ function contentTargets(db: DB, m: Mutation): string[] {
     case "relation.link":
     case "relation.unlink":
       return [m.rowId, m.targetRowId];
+    case "property.create":
+      return [m.databaseId];
+    case "relation.create":
+      return [m.databaseId, m.targetDatabaseId];
+    case "property.rename":
+      return databaseOf(m.id);
     case "select.renameOption":
-      return ids("select row_id as id from cell_values where property_id = ? and text_value = ?", m.propertyId, m.from);
     case "select.deleteOption":
-      return ids("select row_id as id from cell_values where property_id = ? and text_value = ?", m.propertyId, m.name);
+      return [
+        ...ids("select row_id as id from cell_values where property_id = ? and text_value = ?", m.propertyId, m.type === "select.renameOption" ? m.from : m.name),
+        ...databaseOf(m.propertyId),
+      ];
     case "property.delete": {
       const pair = (db.prepare("select json_extract(options, '$.pair') as pair from properties where id = ? and type = 'relation'").get(m.id) as { pair: string | null } | undefined)?.pair ?? m.id;
       return ids(
         `select row_id as id from cell_values where property_id = ?
          union select row_id from relations where property_id in (?, ?)
-         union select target_row_id from relations where property_id in (?, ?)`,
-        m.id, m.id, pair, m.id, pair,
+         union select target_row_id from relations where property_id in (?, ?)
+         union select database_id from properties where id in (?, ?)`,
+        m.id, m.id, pair, m.id, pair, m.id, pair,
       );
     }
     default:
@@ -325,8 +337,10 @@ export function applyMutation(db: DB, m: Mutation, userId: string, aiName: strin
   return db.transaction((): ChangeEvent[] => {
     const targets = contentTargets(db, m);
     const events = applyOne(db, m, userId);
-    if (events.length > 0) for (const id of targets) setAiMark(db, id, aiName);
-    return events;
+    let databaseMarked = false;
+    if (events.length > 0) for (const id of targets) if (setAiMark(db, id, aiName) && find(db, id)?.kind === "database") databaseMarked = true;
+    // AI-7: a database's marker is shown from the tree, which a change of its schema does not reload by itself.
+    return databaseMarked && !events.some((e) => e.type === "tree") ? [...events, TREE] : events;
   })();
 }
 

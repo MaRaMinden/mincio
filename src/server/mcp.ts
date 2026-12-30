@@ -1,10 +1,11 @@
 import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { CREATABLE_TYPES, MAX_OPTION, MAX_PROPERTIES, MAX_PROPERTY_NAME } from "../shared/databases.ts";
 import type { DB } from "./db.ts";
 import { MutationError } from "./pages.ts";
 import { VERSION } from "./version.ts";
 import { pageMarkdown, queryDatabaseMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
-import { createPage, createRow, editPage, movePage, renamePage, trashPage, updateRow, type BodyEdit, type Writer } from "./write.ts";
+import { addProperty, createDatabase, createPage, createRow, editPage, movePage, renameOption, renamePage, renameProperty, trashPage, updateRow, type BodyEdit, type Writer } from "./write.ts";
 
 /**
  * AI-1: protocol revisions served at /mcp, newest first. Remove 2025-11-25 once
@@ -131,6 +132,57 @@ const movePageInput = z.object({
 });
 const trashPageInput = z.object({ id: pageId });
 
+// AI-7: the schema tools' inputs.
+const TYPES = [...CREATABLE_TYPES, "relation"] as const;
+const PROPERTY_TYPE = `type must be ${CREATABLE_TYPES.join(", ")} or relation.`;
+const PROPERTIES = `properties must be a list of at most ${MAX_PROPERTIES} {name, type} objects.`;
+const TARGET = "target_database_id must be the id of a database from a /p/<id> link; use search to find one.";
+
+/** The name of something that exists, to be matched ignoring case. */
+const currentName = (field: string, max: number) => {
+  const error = `${field} must be text of 1 to ${max} characters; send the name as read_page shows it.`;
+  return z.string({ error }).trim().min(1, { error }).max(max, { error });
+};
+/** A name to be given: one line, as the app's input fields make them. */
+const newName = (field: string, max: number) => {
+  const error = `${field} must be one line of 1 to ${max} characters.`;
+  return z
+    .string({ error })
+    .trim()
+    .min(1, { error })
+    .max(max, { error })
+    .refine((name) => !/[\p{Cc}\u2028\u2029]/u.test(name), { error })
+    .refine(isWhole, { error: `${field} ${HALF}` });
+};
+
+const propertyFields = {
+  name: newName("name", MAX_PROPERTY_NAME),
+  type: z.enum(TYPES, { error: PROPERTY_TYPE }),
+  target_database_id: z.string({ error: TARGET }).optional().describe("Only for type relation: the database whose rows it links to."),
+};
+const databaseId = z.string({ error: QUERY_DATABASE_ID }).describe("The database's id, from a /p/<id> link.");
+const createDatabaseInput = z.object({
+  title,
+  parent_id: z.string({ error: PARENT_ID }).nullable().optional().describe("The parent page; leave it out for the top level."),
+  properties: z
+    .array(z.object(propertyFields, { error: PROPERTIES }), { error: PROPERTIES })
+    .max(MAX_PROPERTIES, { error: PROPERTIES })
+    .default([])
+    .describe("The columns, in order. Every database also has the title column Name, so leave that out."),
+});
+const addPropertyInput = z.object({ database_id: databaseId, ...propertyFields });
+const renamePropertyInput = z.object({
+  database_id: databaseId,
+  name: currentName("name", MAX_PROPERTY_NAME).describe("The property's current name."),
+  new_name: newName("new_name", MAX_PROPERTY_NAME),
+});
+const renameOptionInput = z.object({
+  database_id: databaseId,
+  property: currentName("property", MAX_PROPERTY_NAME).describe("The select property's name."),
+  name: currentName("name", MAX_OPTION).describe("The option's current name."),
+  new_name: newName("new_name", MAX_OPTION),
+});
+
 /**
  * The schema as AI apps see it in the tool list, but without the SDK's own validation, whose
  * messages are not one plain sentence. Each tool validates its input itself (see `tool`).
@@ -202,7 +254,7 @@ function createServer(db: DB, writer: Writer | null) {
   return server;
 }
 
-/** AI-6: the seven write tools, only for an API key or app the user allowed to write. */
+/** AI-6, AI-7: the write tools, only for an API key or app the user allowed to write. */
 function registerWriteTools(server: McpServer, w: Writer) {
   const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
   const register = <S extends z.ZodType>(name: string, description: string, schema: S, run: (input: z.infer<S>) => string | Promise<string>, annotations = write, shown: z.ZodType = schema) =>
@@ -248,6 +300,26 @@ function registerWriteTools(server: McpServer, w: Writer) {
     trashPageInput,
     (input) => trashPage(w, input),
     { ...write, destructiveHint: true, idempotentHint: true },
+  );
+  register(
+    "create_database",
+    "Create a database (a table), at the top level or under a page, with its columns: text, number, select, date, or relation (links to the rows of an existing database, which gets a column linking back). Select options appear when create_row or update_row use them. If any column is invalid, nothing is created.",
+    createDatabaseInput,
+    (input) => createDatabase(w, input),
+  );
+  register(
+    "add_property",
+    "Add a column to a database: text, number, select, date or relation. A relation also adds a column that links back to the target database. The type cannot be changed later.",
+    addPropertyInput,
+    (input) => addProperty(w, input),
+  );
+  register("rename_property", "Rename a column of a database. Its values stay.", renamePropertyInput, (input) => renameProperty(w, input));
+  register(
+    "rename_option",
+    "Rename an option of a select property; every row that has it changes. If new_name is another option of that property (ignoring case), the two are merged: the old option disappears and its rows get the other one. Merging cannot be undone.",
+    renameOptionInput,
+    (input) => renameOption(w, input),
+    { ...write, destructiveHint: true },
   );
 }
 
