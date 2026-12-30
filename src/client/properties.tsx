@@ -37,6 +37,9 @@ export type CellRow = { id: string; title: string; cells: Record<string, CellVal
 
 const show = (value: CellValue | undefined) => (value === undefined ? "" : String(value));
 
+/** DB-8: the keys that change a date input's value. A change without one of them comes from the date picker. */
+const changesDate = (key: string) => /^(\d|ArrowUp|ArrowDown|PageUp|PageDown|Home|End|Backspace|Delete)$/.test(key);
+
 /**
  * One cell, the same in the table and on the row page. Text and number cells are inputs; a select cell is
  * a chip that turns into an input (with the options as suggestions) when clicked, or an input at once on
@@ -55,9 +58,26 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   // Once the server's value changes, it is what the cell shows (CO-3), unless the user has typed
   // something that is not saved yet: that stays, and saving it later wins over the other change.
   const unsaved = useRef(false);
+  // The value on its way to the server, so that saving it again (leaving the cell) sends nothing.
+  const sent = useRef<CellValue | null>(undefined);
   useEffect(() => {
+    sent.current = undefined;
     if (!unsaved.current) setDraft(null);
   }, [server]);
+
+  // DB-8: whether the date is being typed. If not, a change comes from the picker and is saved at once.
+  const typed = useRef(false);
+  // Browsers fire "change" when a day is chosen in the picker, not while moving about in it (React's
+  // onChange is "input"), so it is listened to directly.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (property.type !== "date" || !input) return;
+    const picked = () => {
+      if (!typed.current && !input.validity.badInput) save(input.value);
+    };
+    input.addEventListener("change", picked);
+    return () => input.removeEventListener("change", picked);
+  });
 
   // DB-8: React must not write to a date input. Firefox forgets that a date is half typed as soon as anything
   // does, and leaving the cell would then save it as empty. So the input is uncontrolled and gets its value
@@ -76,22 +96,29 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
       setError("Enter a complete date");
       return false;
     }
-    if (draft === null) return true;
+    if (draft !== null) save(draft);
+    return true;
+  }
+
+  function save(value: string) {
     unsaved.current = false;
-    const parsed = parseCell(property.type, draft);
+    const parsed = parseCell(property.type, value);
     if (!parsed.ok) {
       setError(parsed.error);
-      return true;
+      return;
     }
     setError(null);
-    if (parsed.value === (server ?? null)) {
-      setDraft(null);
-    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft }, { onError: () => setDraft(null) })) {
-      return true; // DB-7: if the server refuses it, the cell goes back to its saved value
-    } else {
-      setDraft(null); // refused while offline: the old value stays
+    if (parsed.value === (sent.current === undefined ? (server ?? null) : sent.current)) {
+      if (sent.current === undefined) setDraft(null);
+      return;
     }
-    return true;
+    // DB-7: if the server refuses it, the cell goes back to its saved value
+    const onError = () => {
+      sent.current = undefined;
+      setDraft(null);
+    };
+    if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value }, { onError })) sent.current = parsed.value;
+    else setDraft(null); // refused while offline: the old value stays
   }
 
   function finish(input: HTMLInputElement) {
@@ -103,6 +130,7 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
     if (!inputRef.current) flushSync(() => setEditing(true));
     const input = inputRef.current!;
     input.focus();
+    typed.current = false;
     try {
       input.showPicker();
     } catch {
@@ -162,10 +190,17 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         onChange={(e) => {
           unsaved.current = true;
           setDraft(e.target.value);
+          // Firefox's Clear fires no "change".
+          if (date && !typed.current && e.target.value === "" && !e.target.validity.badInput) save("");
         }}
+        onFocus={() => (typed.current = false)}
+        // A click on the input may open the browser's own picker.
+        onPointerDown={() => (typed.current = false)}
         // Switching to another window also blurs the input: that is not leaving the cell, so the draft stays.
         onBlur={(e) => document.hasFocus() && finish(e.currentTarget)}
         onKeyDown={(e) => {
+          // With Alt, the arrow opens the picker.
+          if (!e.altKey && changesDate(e.key)) typed.current = true;
           if (e.key === "Enter") {
             e.preventDefault();
             finish(e.currentTarget);

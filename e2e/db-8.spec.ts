@@ -263,7 +263,8 @@ function sentCells(page: Page) {
 /** What a popup does to its input: sets the value and fires these events, with no key reaching the input. */
 const popup = (input: Locator, value: string, events: ("input" | "change")[]) =>
   input.evaluate((el, [v, names]) => {
-    (el as HTMLInputElement).value = v as string;
+    // The browser's own setter: a popup does not go through the page's (React watches that one).
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
     for (const name of names as string[]) el.dispatchEvent(new Event(name, { bubbles: true }));
   }, [value, events] as const);
 
