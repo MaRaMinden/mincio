@@ -4,7 +4,7 @@ import type { DB } from "./db.ts";
 import { MutationError } from "./pages.ts";
 import { VERSION } from "./version.ts";
 import { pageMarkdown, queryDatabaseMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
-import { createPage, createRow, editPage, movePage, renamePage, trashPage, updateRow, type Writer } from "./write.ts";
+import { createPage, createRow, editPage, movePage, renamePage, trashPage, updateRow, type BodyEdit, type Writer } from "./write.ts";
 
 /**
  * AI-1: protocol revisions served at /mcp, newest first. Remove 2025-11-25 once
@@ -73,9 +73,15 @@ const MARKDOWN = "markdown must be text of 1 to 100000 characters; split a longe
 const PAGE_ID = "id must be the page id from a /p/<id> link; use search to find one.";
 const PARENT_ID = "parent_id must be the id of a page from a /p/<id> link, or null for the top level.";
 const CELLS = "cells must be an object of property name to value, such as {\"Status\": \"Lead\", \"Revenue\": 1200}.";
-const MODE = "mode must be append or replace.";
+const MODE = "mode must be append, replace, replace_text or replace_section.";
+const EDIT_MARKDOWN = "markdown must be text of at most 100000 characters; send an empty text to delete what the edit replaces.";
+const FIND = "find must be text of 1 to 2000 characters; send the shortest piece of the body that occurs only once.";
+const HEADING = "heading must be text of 1 to 2000 characters: the text of a heading in the body, without the # signs.";
 const title = z.string({ error: TITLE }).max(500, { error: TITLE });
-const markdown = z.string({ error: MARKDOWN }).min(1, { error: MARKDOWN }).max(100_000, { error: MARKDOWN });
+// Half an emoji (a lone surrogate, which JSON can carry) would read differently on the server and in browsers.
+const HALF = "holds half of a character such as an emoji; send whole characters.";
+const isWhole = (text: string) => !/\p{Surrogate}/u.test(text);
+const markdown = z.string({ error: MARKDOWN }).min(1, { error: MARKDOWN }).max(100_000, { error: MARKDOWN }).refine(isWhole, { error: `markdown ${HALF}` });
 const pageId = z.string({ error: PAGE_ID }).min(1, { error: PAGE_ID });
 const cells = z.record(z.string(), z.unknown(), { error: CELLS }).describe(
   "Property name -> value. Text: a string; number: a number; select: an option name (a new name creates the option); date: YYYY-MM-DD; relation: a list of row ids of the linked database. null empties a cell. Name sets the title.",
@@ -92,10 +98,30 @@ const createRowInput = z.object({
   cells: cells.optional(),
   markdown: markdown.optional().describe("The row's body as Markdown."),
 });
+/** AI-6, AI-8. What each mode needs is checked in `editPageCheck`, with a sentence of its own. */
 const editPageInput = z.object({
   id: pageId.describe("A page or row."),
-  markdown,
-  mode: z.enum(["append", "replace"], { error: MODE }).default("append").describe("append adds to the end of the body; replace swaps the whole body."),
+  markdown: z.string({ error: EDIT_MARKDOWN }).max(100_000, { error: EDIT_MARKDOWN }).refine(isWhole, { error: `markdown ${HALF}` }).describe("The new Markdown. Empty only with replace_text and replace_section: it deletes the text or empties the section."),
+  mode: z
+    .enum(["append", "replace", "replace_text", "replace_section"], { error: MODE })
+    .default("append")
+    .describe("append: add to the end of the body. replace: swap the whole body. replace_text: replace the one place where find occurs. replace_section: replace everything under heading."),
+  find: z.string({ error: FIND }).min(1, { error: FIND }).max(2000, { error: FIND }).refine(isWhole, { error: `find ${HALF}` }).optional()
+    .describe("For replace_text: the text to replace, exactly as in read_page's Markdown, case included. It must occur exactly once in the body."),
+  heading: z.string({ error: HEADING }).min(1, { error: HEADING }).max(2000, { error: HEADING }).optional()
+    .describe("For replace_section: the text of the heading, without # signs. It must exist exactly once."),
+});
+const editPageCheck = editPageInput.transform((input, ctx): { id: string } & BodyEdit => {
+  const { id, markdown, mode, find, heading } = input;
+  const fail = (message: string) => {
+    ctx.addIssue({ code: "custom", message });
+    return z.NEVER;
+  };
+  if (find !== undefined && mode !== "replace_text") return fail("find goes only with mode replace_text; set that mode or leave find out.");
+  if (heading !== undefined && mode !== "replace_section") return fail("heading goes only with mode replace_section; set that mode or leave heading out.");
+  if (mode === "replace_text") return find === undefined ? fail("mode replace_text needs find: the text to replace, as read_page shows it.") : { id, markdown, mode, find };
+  if (mode === "replace_section") return heading === undefined ? fail("mode replace_section needs heading: the text of the heading whose section to replace.") : { id, markdown, mode, heading };
+  return markdown ? { id, markdown, mode } : fail(MARKDOWN);
 });
 const updateRowInput = z.object({ id: pageId.describe("A database row."), cells: cells.describe("Only the named properties change.") });
 const renamePageInput = z.object({ id: pageId.describe("A page, database or row."), title });
@@ -179,8 +205,8 @@ function createServer(db: DB, writer: Writer | null) {
 /** AI-6: the seven write tools, only for an API key or app the user allowed to write. */
 function registerWriteTools(server: McpServer, w: Writer) {
   const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-  const register = <S extends z.ZodType>(name: string, description: string, schema: S, run: (input: z.infer<S>) => string | Promise<string>, annotations = write) =>
-    server.registerTool(name, { description, inputSchema: advertised(schema), annotations }, tool(name, schema, run));
+  const register = <S extends z.ZodType>(name: string, description: string, schema: S, run: (input: z.infer<S>) => string | Promise<string>, annotations = write, shown: z.ZodType = schema) =>
+    server.registerTool(name, { description, inputSchema: advertised(shown), annotations }, tool(name, schema, run));
   register(
     "create_page",
     "Create a page, at the top level or under a page, with an optional Markdown body (headings, lists, tasks, code, links). Returns its link.",
@@ -195,10 +221,11 @@ function registerWriteTools(server: McpServer, w: Writer) {
   );
   register(
     "edit_page",
-    "Change the body of a page or row with Markdown: append adds to the end (the default), replace swaps the whole body. People editing the page see the change at once.",
-    editPageInput,
+    "Change the body of a page or row with Markdown. For a small change use replace_text (one piece of text, named by find) or replace_section (everything under a heading up to the next heading of the same or a higher level, its subsections included; the heading itself stays, so leave it out of markdown): the rest of the page stays untouched. append adds to the end (the default), replace swaps the whole body. People editing the page see the change at once.",
+    editPageCheck,
     (input) => editPage(w, input),
     { ...write, destructiveHint: true },
+    editPageInput,
   );
   register(
     "update_row",

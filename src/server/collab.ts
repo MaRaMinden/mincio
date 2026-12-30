@@ -70,6 +70,9 @@ function unauthorized(socket: Duplex, status: 401 | 403, message: string) {
 export function createCollab(db: DB, auth: Auth, config: Config, events?: Events) {
   const clearMark = db.prepare("update pages set ai_edited_by = null where id = ? and ai_edited_by is not null");
   const kindOf = db.prepare("select kind, parent_id from pages where id = ?");
+  // Documents with changes that are not saved. Closing a server-side connection always asks for a save;
+  // without a change (AI-8: a refused edit) the page and its "updated" time stay as they are.
+  const unsaved = new WeakSet<Y.Doc>();
   const hocuspocus = new Hocuspocus({
     quiet: true,
     debounce: 2000,
@@ -78,6 +81,7 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       const row = db.prepare("select doc from pages where id = ?").get(documentName) as { doc: Buffer | null } | undefined;
       if (!row) throw new Error(`Page ${documentName} does not exist.`);
       if (row.doc) Y.applyUpdate(document, row.doc);
+      document.on("update", () => unsaved.add(document));
     },
     // AI-6: a body change that does not come from an AI (a person in an editor) ends the AI marker.
     async onChange({ documentName, context }) {
@@ -88,12 +92,14 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       for (const event of page.kind === "row" && page.parent_id ? databaseChanged(page.parent_id) : [{ type: "tree" } as ChangeEvent]) events.emit(event);
     },
     async onStoreDocument({ documentName, document }) {
+      if (!unsaved.has(document)) return;
       db.prepare("update pages set doc = ?, plain_text = ?, updated_at = ? where id = ?").run(
         Buffer.from(Y.encodeStateAsUpdate(document)),
         plainText(document),
         new Date().toISOString(),
         documentName,
       );
+      unsaved.delete(document);
     },
   });
 

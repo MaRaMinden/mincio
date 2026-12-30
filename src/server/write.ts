@@ -9,6 +9,7 @@ import { uuidv7 } from "../shared/uuid.ts";
 import { BODY_FIELD, type AiContext } from "./collab.ts";
 import { listProperties, loadLinks } from "./databases.ts";
 import type { DB } from "./db.ts";
+import { applyEdit, readBlocks, replaceSection, replaceText } from "./edit.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
 import { applyMutation, MutationError, setAiMark } from "./pages.ts";
 import { pageLink } from "./read.ts";
@@ -28,7 +29,12 @@ export type Writer = {
 };
 
 export type Cells = Record<string, unknown>;
-export type BodyMode = "append" | "replace";
+/** What to change in a page body: AI-6 adds to it or swaps it, AI-8 replaces one part of it. */
+export type BodyEdit = { markdown: string } & (
+  | { mode: "append" | "replace" }
+  | { mode: "replace_text"; find: string }
+  | { mode: "replace_section"; heading: string }
+);
 
 const schema = getSchema(elementExtensions);
 
@@ -73,13 +79,22 @@ const isEmptyParagraph = (node: JSONContent | undefined) => node?.type === "para
  * Writes Markdown into a page body through Hocuspocus. `append` keeps the body and adds the new
  * elements after it (an empty last paragraph is dropped first); `replace` swaps the whole body.
  * The fragment is updated by difference, so unchanged elements, and what people type in them, stay.
+ * AI-8: `replace_text` and `replace_section` find, check and change their part in one step on the live
+ * document, so text that is not saved yet counts, and an error leaves the body as it was.
  */
-async function writeBody(w: Writer, page: PageRecord, markdown: string, mode: BodyMode) {
+async function writeBody(w: Writer, page: PageRecord, edit: BodyEdit) {
+  const { markdown, mode } = edit;
   const context: AiContext = { ai: w.aiName };
   const connection = await w.hocuspocus.openDirectConnection(page.id, context);
+  let changed = true;
   try {
     await connection.transact((doc) => {
       const fragment = doc.getXmlFragment(BODY_FIELD);
+      if (mode === "replace_text" || mode === "replace_section") {
+        const blocks = readBlocks(fragment);
+        changed = applyEdit(fragment, blocks, mode === "replace_text" ? replaceText(blocks, edit.find, markdown) : replaceSection(blocks, edit.heading, markdown));
+        return;
+      }
       const added = (markdownToDoc(markdown).content ?? []).filter((node) => !isEmptyParagraph(node));
       let content = added;
       if (mode === "append") {
@@ -92,7 +107,7 @@ async function writeBody(w: Writer, page: PageRecord, markdown: string, mode: Bo
   } finally {
     await connection.disconnect();
   }
-  if (setAiMark(w.db, page.id, w.aiName)) for (const event of markerEvents(page)) w.emit(event);
+  if (changed && setAiMark(w.db, page.id, w.aiName)) for (const event of markerEvents(page)) w.emit(event);
 }
 
 const sameName = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "accent" }) === 0;
@@ -165,7 +180,7 @@ function relationMutations(db: DB, rowId: string, databaseId: string, property: 
 export async function createPage(w: Writer, input: { title: string; parent_id?: string | null; markdown?: string }): Promise<string> {
   const id = uuidv7();
   apply(w, [{ type: "page.create", id, parentId: input.parent_id ?? null, title: input.title }]);
-  if (input.markdown) await writeBody(w, live(w.db, id), input.markdown, "replace");
+  if (input.markdown) await writeBody(w, live(w.db, id), { markdown: input.markdown, mode: "replace" });
   return `Created ${link(w.db, id)}.`;
 }
 
@@ -174,14 +189,14 @@ export async function createRow(w: Writer, input: { database_id: string; title: 
   if (database.kind !== "database") throw new MutationError(400, `Page ${database.id} is not a database; use search to find one.`);
   const id = uuidv7();
   apply(w, [{ type: "row.create", id, databaseId: database.id, title: input.title }, ...cellMutations(w.db, id, database.id, input.cells ?? {})]);
-  if (input.markdown) await writeBody(w, live(w.db, id), input.markdown, "replace");
+  if (input.markdown) await writeBody(w, live(w.db, id), { markdown: input.markdown, mode: "replace" });
   return `Created ${link(w.db, id)} in ${link(w.db, database.id)}.`;
 }
 
-export async function editPage(w: Writer, input: { id: string; markdown: string; mode: BodyMode }): Promise<string> {
+export async function editPage(w: Writer, input: { id: string } & BodyEdit): Promise<string> {
   const page = live(w.db, input.id);
   if (page.kind === "database") throw new MutationError(400, "A database has no body to edit; use create_row or update_row for its rows.");
-  await writeBody(w, page, input.markdown, input.mode);
+  await writeBody(w, page, input);
   return `Updated ${link(w.db, page.id)}.`;
 }
 
