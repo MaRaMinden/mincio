@@ -138,3 +138,58 @@ test("DB-8: typing a date saves once, an incomplete date keeps the saved one, an
   await (await reloaded()).toHaveValue("2028-05-05");
   expect(saves).toBe(1);
 });
+
+/** Records which inputs were asked to open their picker: the browser's own popup can't be driven. */
+async function watchPicker(page: Page) {
+  await page.addInitScript(() => {
+    const opened: string[] = ((window as unknown as { opened: string[] }).opened = []);
+    HTMLInputElement.prototype.showPicker = function () {
+      opened.push(`${this.type} ${this.getAttribute("aria-label")}`);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+}
+
+test("DB-8: every date cell shows a calendar button without hovering or editing, in the table and on the row page", async ({ page }) => {
+  const { database, rows } = await funding(page, [["Ann", "2027-03-01"], ["Ben", null]]);
+  await page.goto(`/p/${database}`);
+  await expect(page.getByRole("button", { name: "Choose Due date of Ann" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose Due date of Ben" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Due of Ann", exact: true })).toHaveText(await local(page, "2027-03-01"));
+  await page.goto(`/p/${rows.Ben}`);
+  await expect(page.getByRole("button", { name: "Choose Due date of Ben" })).toBeVisible();
+});
+
+test("DB-8: one click on the calendar button opens that cell's date picker, and choosing nothing changes nothing", async ({ page }) => {
+  const opened = await watchPicker(page);
+  const { database, rows } = await funding(page, [["Ann", "2027-03-01"], ["Ben", null]]);
+  let saves = 0;
+  page.on("request", (r) => r.url().endsWith("/api/mutations") && r.postData()?.includes("cell.set") && saves++);
+  await page.goto(`/p/${database}`);
+  const button = page.getByRole("button", { name: "Choose Due date of Ben" });
+  const input = page.getByLabel("Due of Ben", { exact: true });
+  await button.click();
+  expect(await opened()).toEqual(["date Due of Ben"]);
+  await expect(input).toBeFocused();
+  await page.getByLabel("Page title").click();
+  await expect(page.getByRole("button", { name: "Due of Ben", exact: true })).toHaveText("");
+
+  // The keyboard reaches it too, and clicking it while editing keeps what is not saved yet.
+  await button.press("Enter");
+  expect(await opened()).toHaveLength(2);
+  await input.fill("2027-04-02");
+  await button.click();
+  expect(await opened()).toHaveLength(3);
+  await expect(input).toHaveValue("2027-04-02");
+  expect(saves).toBe(0);
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: "Due of Ben", exact: true })).toHaveText(await local(page, "2027-04-02"));
+  expect(saves).toBe(1);
+
+  await page.goto(`/p/${rows.Ann}`);
+  await page.getByRole("button", { name: "Choose Due date of Ann" }).click();
+  expect(await opened()).toEqual(["date Due of Ann"]);
+  await page.getByLabel("Page title").click();
+  await expect(page.getByLabel("Due of Ann", { exact: true })).toHaveValue("2027-03-01");
+  expect(saves).toBe(1);
+});
