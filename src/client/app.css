@@ -240,6 +240,7 @@ button { font: inherit; }
 .btn-link:hover { color: var(--accent); }
 .cell { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .cell-input { font: inherit; width: 100%; min-width: 80px; padding: var(--space-1) var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)); border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--text); }
+.cell-input[type="date"] { min-width: 11em; }
 .cell-input:hover { border-color: var(--border); }
 .cell-input:focus { outline: 2px solid var(--accent); outline-offset: 0; background: var(--surface); }
 .cell-input[aria-invalid="true"] { border-color: var(--danger); }

@@ -124,7 +124,7 @@ function cellMutations(db: DB, rowId: string, databaseId: string, cells: Cells):
 function cellText(property: Property, value: unknown): string | null {
   if (value === null || value === "") return null;
   if (typeof value !== "string" && typeof value !== "number") {
-    throw new MutationError(400, `${property.name} takes ${property.type === "number" ? "a number" : property.type === "select" ? "an option name" : "text"}, or null to empty it.`);
+    throw new MutationError(400, `${property.name} takes ${property.type === "number" ? "a number" : property.type === "select" ? "an option name" : property.type === "date" ? "a date as YYYY-MM-DD" : "text"}, or null to empty it.`);
   }
   const text = String(value);
   const parsed = parseCell(property.type, text);
@@ -133,7 +133,9 @@ function cellText(property: Property, value: unknown): string | null {
       400,
       property.type === "number"
         ? `${property.name} takes a number such as 12 or -3.5, not '${text.slice(0, 40)}'; send null to empty it.`
-        : `${property.name} takes at most ${MAX_TEXT.toLocaleString("en")} characters; send a shorter value.`,
+        : property.type === "date"
+          ? `${property.name} takes a date as YYYY-MM-DD, such as 2027-03-01, not '${text.slice(0, 40)}'; send null to empty it.`
+          : `${property.name} takes at most ${MAX_TEXT.toLocaleString("en")} characters; send a shorter value.`,
     );
   }
   return text;

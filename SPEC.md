@@ -23,7 +23,7 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 | Area | In v1 | Out of v1 |
 | --- | --- | --- |
 | Pages | Page tree, collaborative Markdown editor, @-links to other pages, images, trash | Slash menu, Markdown file download, backlinks, tables inside pages, comments, page history, templates, public pages |
-| Databases | Table view; text, number, select and relation properties; filter, sort and saved views; each row opens as a page; columns can be reordered | More property types (text fields cover dates, URLs, emails and phones), board and calendar views, formulas, rollups, CSV import and export |
+| Databases | Table view; text, number, select, relation and date properties; filter, sort and saved views; each row opens as a page; columns can be reordered | More property types (text fields cover URLs, emails and phones), board and calendar views, formulas, rollups, CSV import and export |
 | Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (planned right after v1, prepared by CO-4), full offline mode, showing who is editing a cell, chat |
 | Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
 | Search | One search box (Ctrl/Cmd+K) over titles and page text | Search inside database cells, favourites, recent pages |
@@ -87,6 +87,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 | Number | A decimal number | Empty allowed; anything else is rejected in the cell |
 | Select | One option from the property's list; an option name has up to 200 characters | Typing a new value in a cell creates the option; a value that matches an option ignoring case uses that option. Renaming an option changes every cell that uses it; renaming it to another option's name (ignoring case) merges the two. Deleting an option empties those cells, after a confirmation that says how many |
 | Relation | Links to any number of rows of one chosen target database. Only rows of that database can be picked, and each link shows the linked row's title | The target is chosen when the column is created. This also adds a linked column to the target database, which shows for each of its rows the rows that link to it; editing either column changes both (DB-3) |
+| Date | A calendar day without a time or time zone, stored as `YYYY-MM-DD` (DB-8) | Empty allowed; only real days |
 
 - unit: a number cell rejects "abc" and accepts "-3.5" and empty.
 - unit: a second property named "status" next to "Status" is rejected.
@@ -99,11 +100,11 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: trashing X empties A's Company cell; restoring X brings the link back.
 - unit: deleting the relation property removes both properties and all their links.
 
-**DB-4 · Filters** (M2). Text: contains, ignoring case. Number: equals, less than, greater than. Select: is any of. Relation: contains a given row. All types: is empty, is not empty. A row is shown only if it matches all filters; there are at most 20 filters, and "is any of" takes up to 100 options. Number comparisons never match empty cells.
+**DB-4 · Filters** (M2). Text: contains, ignoring case. Number: equals, less than, greater than. Select: is any of. Relation: contains a given row. Date: is, before, after (DB-8). All types: is empty, is not empty. A row is shown only if it matches all filters; there are at most 20 filters, and "is any of" takes up to 100 options. Number and date comparisons never match empty cells.
 
 - unit: each operator on a seeded database returns exactly the expected rows.
 
-**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number or select property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order; "Remove sort" in the Sort menu goes back to it. Columns move with "Move left" and "Move right"; the title column always stays first. In the toolbar, Sort sits left of the filter chips and "+ Filter".
+**DB-5 · Sort and column order** (M2). Rows can be sorted by one text, number, select or date property, or the title, ascending or descending; sorting by a relation is not offered. Empty values always come last, and text compares ignoring case. Without a sort, rows appear in creation order; "Remove sort" in the Sort menu goes back to it. Columns move with "Move left" and "Move right"; the title column always stays first. In the toolbar, Sort sits left of the filter chips and "+ Filter".
 
 - unit: sorting puts empty values last in both directions.
 - e2e: "Move right" on the second column swaps it with the third, and browser B shows the new order within 1 s.
@@ -120,6 +121,20 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: a database with 450 rows shows all 450 rows and the line "450 rows".
 - unit: the rows endpoint returns the requested slice for a given `limit` and `offset`.
 - e2e: clicking a row's name (or Tab, then Enter) opens its row page; "+ New row" under the table adds a row at the bottom and opens it; a row's ··· menu sits left of its name and appears on hover.
+
+**DB-8 · Date property** (M5). A database can have date properties. A date is a calendar day without a time or time zone, stored as `YYYY-MM-DD`.
+
+- **Cell:** shows the date in the browser's local format and is edited with the browser's own date picker (`<input type="date">`, no UI library). Empty is allowed. Leaving an incomplete date keeps the saved one.
+- **Filters (DB-4):** is, before, after, is empty, is not empty. A filter value is a date or relative to today: `today`, `today+30`, `today-7`, at most 36,500 days either way. Relative values are kept as written in the URL and in saved views and evaluated when the table loads, so "due in the next 30 days" (after `today-1` and before `today+31`) and "overdue" (before `today`) stay current. Before and after never match empty cells. "Today" is the server's local date; the `TZ` setting sets its time zone (default UTC).
+- **Sort (DB-5):** chronological; empty cells last.
+- **MCP:** `read_page` front matter and `query_database` tables show `YYYY-MM-DD`; `create_row` and `update_row` accept `YYYY-MM-DD` and reject anything else with a one-sentence error; `query_database` has the ops `before` and `after`, and `equals` for dates, with the same relative values.
+- **Not included:** times, time zones, date ranges, reminders, a calendar view, and turning an existing text property into a date property (types never change, DB-2).
+
+- unit: a date cell accepts "2027-03-01" and empty, and rejects "1.3.2027", "2027-02-30" and "tomorrow".
+- unit: before, after and is with fixed and relative values (`today`, `today+30`, `today-7`) return exactly the expected rows of a seeded database; before and after never match empty cells.
+- unit: sorting by a date property orders chronologically, ascending and descending, with empty cells last.
+- e2e: a saved view with "before today" shows only overdue rows, and picking a date in a cell's date picker saves it and shows it in the local format.
+- mcp: `query_database` with `before: "today+30"` returns the rows due within 30 days; `update_row` with "next Friday" returns its one-sentence error.
 
 ### Collaboration
 
@@ -199,9 +214,9 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 | --- | --- | --- |
 | `search` | `query` (1–200 characters); `limit` (1–50, default 10); `database_id` (optional: only rows of that database) | One line per hit, best first: `- [Title](/p/<id>) · page, row or database · in <parent title>: <snippet of up to 200 characters>`. "No results." when nothing matches |
 | `read_page` | `id` (optional); `offset` in characters (default 0); `max_chars` (default 8,000, at least 100, at most 32,000) | YAML front matter with `id`, `title`, `kind`, `parent`, `updated`; for a row its properties; for a database its properties with types and options, and its row count. Then the body as Markdown, then the sub-pages as links. If the body is cut off, a last line names the `offset` to continue from. Without `id`: the top-level pages as links |
-| `query_database` | `database_id`; `filters`: list of `{property, op, value}` with `op` one of `contains`, `equals`, `lt`, `gt`, `any_of`, `relation_contains`, `is_empty`, `is_not_empty`; `sort`: `{property, direction}`; `limit` (at most 200; without it up to 50 rows, fewer if the answer would pass 8,000 characters, NF-5, but always at least one); at most 20 filters, and `any_of` takes up to 100 values; `offset` | A Markdown table with `id`, the title and the properties in column order; relation cells list linked titles separated by "; ". A last line such as "Rows 1–50 of 312." |
+| `query_database` | `database_id`; `filters`: list of `{property, op, value}` with `op` one of `contains`, `equals`, `lt`, `gt`, `before`, `after` (dates, DB-8), `any_of`, `relation_contains`, `is_empty`, `is_not_empty`; `sort`: `{property, direction}`; `limit` (at most 200; without it up to 50 rows, fewer if the answer would pass 8,000 characters, NF-5, but always at least one); at most 20 filters, and `any_of` takes up to 100 values; `offset` | A Markdown table with `id`, the title and the properties in column order; relation cells list linked titles separated by "; ". A last line such as "Rows 1–50 of 312." |
 
-Property values in front matter: text as a string; number as a number or empty; select as the option name; relation as a list of `[Title](/p/<id>)` links. Markdown output uses only the elements of PG-2. Links to pages appear as `/p/<id>` and images as `/files/<id>`. Errors are MCP tool errors with one sentence that says what was wrong and how to fix it, for example "Unknown property 'Stauts'. Properties: Name, Status, Revenue." Errors never contain stack traces.
+Property values in front matter: text as a string; number as a number or empty; select as the option name; date as `YYYY-MM-DD` (empty as ""); relation as a list of `[Title](/p/<id>)` links. Markdown output uses only the elements of PG-2. Links to pages appear as `/p/<id>` and images as `/files/<id>`. Errors are MCP tool errors with one sentence that says what was wrong and how to fix it, for example "Unknown property 'Stauts'. Properties: Name, Status, Revenue." Errors never contain stack traces.
 
 Details of the output: a hit without a parent leaves out "in <parent title>", and a hit with an empty body leaves out the snippet. Every word of the query must match, also as the start of a longer word. In front matter, `parent` is a `[Title](/p/<id>)` link or `null`. Sub-pages follow the body as a "Sub-pages:" list of links. `max_chars` counts the whole answer, the last line included; that line reads "(Cut off here; call read_page with offset <n> to read on.)". In `query_database`, a table cell longer than 200 characters is cut off with "…" (`read_page` of the row shows it whole); `|` is escaped and line breaks become spaces; property names match ignoring case, and "Name" means the title (for sorting only).
 
@@ -225,7 +240,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 | `move_page` | `id` (a page or database); `parent_id` (a page, or `null` for the top level) | `Moved [Title](/p/<id>) under [Parent](/p/<id>).` or `… to the top level.` |
 | `trash_page` | `id` | `Moved [Title](/p/<id>) to the trash; it can be restored there.` |
 
-Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell; the key "Name" sets the row's title. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
+Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); date as `YYYY-MM-DD` (DB-8); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell; the key "Name" sets the row's title. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
 
 - mcp: an API key with write access and an OAuth token with the `write` scope list the three tools of AI-3 and the seven above; a read-only key, a token without `write` and a session list only the three, and calling a write tool with them fails with an error.
 - mcp: `create_page` with a parent and Markdown that uses every PG-2 element creates the page, and `read_page` returns that Markdown as its body; `edit_page` with `append` adds to the end, and with `replace` swaps the body.
@@ -411,8 +426,8 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 | Table | Holds | Columns |
 | --- | --- | --- |
 | `pages` | Pages, databases and rows | `id`, `parent_id`, `kind` (page, database, row), `title`, `doc` (Yjs state), `plain_text`, `deleted_at`, `created_by`, `created_at`, `updated_at`, `ai_edited_by` (AI-6) |
-| `properties` | A database's columns | `id`, `database_id`, `name`, `type` (text, number, select, relation), `position`, `options` (JSON: the select options, or for a relation the other database and the paired property) |
-| `cell_values` | One value per row and property | `row_id`, `property_id`, `text_value`, `number_value`; select values are stored as text |
+| `properties` | A database's columns | `id`, `database_id`, `name`, `type` (text, number, select, relation, date), `position`, `options` (JSON: the select options, or for a relation the other database and the paired property) |
+| `cell_values` | One value per row and property | `row_id`, `property_id`, `text_value`, `number_value`; select values and dates (`YYYY-MM-DD`) are stored as text |
 | `relations` | Links between rows; each link is stored once and read from both sides | `row_id`, `property_id`, `target_row_id` |
 | `views` | Saved views | `id`, `database_id`, `name`, `filters`, `sort` (JSON) |
 | `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
@@ -483,7 +498,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | --- | --- |
 | Linkable databases | Two-sided relation properties between databases; no embedded views |
 | @-links | To any page, including database rows |
-| Property types | Title, text, number, select and relation; dates, URLs, emails and phone numbers go into text fields |
+| Property types | Title, text, number, select, relation and date; URLs, emails and phone numbers go into text fields |
 | Property type changes | Not possible; create a new property instead |
 | Column order | "Move left" and "Move right" in the column menu |
 | Page tree | Sorted alphabetically; pages move with a "Move to…" picker |

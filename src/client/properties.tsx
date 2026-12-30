@@ -21,7 +21,15 @@ import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
 import { useTree } from "./tree.ts";
 
-const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation" };
+const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation", date: "Date" };
+
+/** DB-8: a YYYY-MM-DD day in the browser's local format. Built from its parts, so no time zone shifts the day. */
+export function localDay(value: string): string {
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
+  const date = new Date(2000, 0, 1);
+  date.setFullYear(year, month - 1, day);
+  return date.toLocaleDateString();
+}
 
 /** What a row looks like to a cell: the row page and the table both have these three things. */
 export type CellRow = { id: string; title: string; cells: Record<string, CellValue>; links: Record<string, LinkedRow[]> };
@@ -31,7 +39,8 @@ const show = (value: CellValue | undefined) => (value === undefined ? "" : Strin
 /**
  * One cell, the same in the table and on the row page. Text and number cells are inputs; a select cell is
  * a chip that turns into an input (with the options as suggestions) when clicked, or an input at once on
- * the row page. Enter or leaving the cell saves, Escape gives the change up (DB-7 refines this).
+ * the row page. A date cell (DB-8) works like a select cell, with the browser's date picker as its input.
+ * Enter or leaving the cell saves, Escape gives the change up (DB-7 refines this).
  * An entry that is not valid, such as "abc" in a number cell, stays in the cell with a message.
  */
 export function Cell({ property, row, variant }: { property: Property; row: CellRow; variant: "table" | "row" }) {
@@ -50,30 +59,42 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
 
   if (property.type === "relation") return <RelationCell property={property} row={row} label={label} />;
 
-  function commit() {
-    if (draft === null) return;
+  /** Saves the draft. False when a date stays in the cell because it is incomplete. */
+  function commit(input: HTMLInputElement) {
+    // DB-8: a half-typed date reads as "", which must not clear the saved date.
+    if (input.validity.badInput) {
+      setError("Enter a complete date");
+      return false;
+    }
+    if (draft === null) return true;
     unsaved.current = false;
     const parsed = parseCell(property.type, draft);
-    if (!parsed.ok) return setError(parsed.error);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return true;
+    }
     setError(null);
     if (parsed.value === (server ?? null)) {
       setDraft(null);
     } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft }, { onError: () => setDraft(null) })) {
-      return; // DB-7: if the server refuses it, the cell goes back to its saved value
+      return true; // DB-7: if the server refuses it, the cell goes back to its saved value
     } else {
       setDraft(null); // refused while offline: the old value stays
     }
+    return true;
   }
 
-  function finish() {
-    commit();
-    if (variant === "table") setEditing(false);
+  function finish(input: HTMLInputElement) {
+    if (commit(input) && variant === "table") setEditing(false);
   }
 
-  if (property.type === "select" && variant === "table" && !editing) {
+  const date = property.type === "date";
+  // Select and date cells show their value in the table and turn into an input when clicked.
+  const opens = property.type === "select" || date;
+  if (opens && variant === "table" && !editing) {
     return (
       <button type="button" className="cell-select" aria-label={label} onClick={() => setEditing(true)}>
-        {server !== undefined && <span className="chip">{show(server)}</span>}
+        {server !== undefined && (date ? localDay(show(server)) : <span className="chip">{show(server)}</span>)}
       </button>
     );
   }
@@ -81,27 +102,34 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   const listId = `options-${property.id}-${row.id}`;
   return (
     // In the table the cell is as wide as its value (UI-2): the hidden copy of the text sizes it.
-    <span className={variant === "table" ? "cell cell-fit" : "cell"} data-value={variant === "table" ? (draft ?? show(server)) : undefined}>
+    // A date input has a width of its own.
+    <span className={variant === "table" && !date ? "cell cell-fit" : "cell"} data-value={variant === "table" && !date ? (draft ?? show(server)) : undefined}>
       <input
         className="cell-input"
+        type={date ? "date" : undefined}
         aria-label={label}
         aria-invalid={error ? true : undefined}
         inputMode={property.type === "number" ? "decimal" : undefined}
         list={property.type === "select" ? listId : undefined}
-        autoFocus={property.type === "select" && variant === "table"}
+        autoFocus={opens && variant === "table"}
         value={draft ?? show(server)}
         onChange={(e) => {
           unsaved.current = true;
           setDraft(e.target.value);
         }}
         // Switching to another window also blurs the input: that is not leaving the cell, so the draft stays.
-        onBlur={() => document.hasFocus() && finish()}
+        onBlur={(e) => document.hasFocus() && finish(e.currentTarget)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            finish();
+            finish(e.currentTarget);
           } else if (e.key === "Escape") {
             unsaved.current = false;
+            if (date) {
+              // Half-typed parts are not in the value, so React would leave them: empty the input, then restore it.
+              e.currentTarget.value = "";
+              e.currentTarget.value = show(server);
+            }
             setDraft(null);
             setError(null);
             if (variant === "table") setEditing(false);

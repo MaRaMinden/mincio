@@ -7,6 +7,7 @@ import {
   type Filter,
   type LinkedRow,
   parseCell,
+  resolveDate,
   propertyNameError,
   sortError,
   type Sort,
@@ -164,7 +165,9 @@ export function sortSql(db: DB, databaseId: string, sort?: Sort | null, properti
   const dir = sort.direction === "desc" ? "desc" : "asc";
   if (sort.property === "title") return { join: "", order: `r.title = '' , sortkey(r.title) ${dir}, ${tie}`, params: [] };
   const type = (db.prepare("select type from properties where id = ?").get(sort.property) as { type: PropertyType }).type;
-  const [empty, key] = type === "number" ? ["s.number_value is null", "s.number_value"] : ["s.text_value is null", "sortkey(s.text_value)"];
+  // DB-8: YYYY-MM-DD sorts chronologically as it is.
+  const [empty, key] =
+    type === "number" ? ["s.number_value is null", "s.number_value"] : ["s.text_value is null", type === "date" ? "s.text_value" : "sortkey(s.text_value)"];
   return {
     join: "left join cell_values s on s.row_id = r.id and s.property_id = ?",
     order: `${empty}, ${key} ${dir}, ${tie}`,
@@ -217,7 +220,12 @@ export function filterSql(db: DB, databaseId: string, filters: Filter[], known?:
     let part: { sql: string; params: (string | number)[] };
     switch (f.op) {
       case "contains": part = cellExists(f.property, "instr(casefold(c.text_value), casefold(?)) > 0", f.value); break;
-      case "equals": part = cellExists(f.property, "+c.number_value = ?", f.value); break;
+      case "equals":
+        // DB-8: filterError has matched the value to the type: a number, or a date (relative ones are resolved now).
+        part = typeof f.value === "number" ? cellExists(f.property, "+c.number_value = ?", f.value) : cellExists(f.property, "+c.text_value = ?", resolveDate(f.value));
+        break;
+      case "before": part = cellExists(f.property, "+c.text_value < ?", resolveDate(f.value)); break;
+      case "after": part = cellExists(f.property, "+c.text_value > ?", resolveDate(f.value)); break;
       case "lt": part = cellExists(f.property, "+c.number_value < ?", f.value); break;
       case "gt": part = cellExists(f.property, "+c.number_value > ?", f.value); break;
       case "any_of": part = cellExists(f.property, "+c.text_value in (select value from json_each(?))", JSON.stringify(f.value)); break;

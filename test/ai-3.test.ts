@@ -400,7 +400,7 @@ test("AI-3: query_database errors: unknown op, op that does not fit the type, fi
   const bad = (filter: Record<string, unknown>) => error("query_database", { database_id: COMPANIES, filters: [filter] });
   assert.equal(
     await bad({ property: "Status", op: "like", value: "x" }),
-    "op must be one of contains, equals, lt, gt, any_of, relation_contains, is_empty, is_not_empty.",
+    "op must be one of contains, equals, lt, gt, before, after, any_of, relation_contains, is_empty, is_not_empty.",
   );
   assert.equal(
     await bad({ property: "Website", op: "lt", value: 1 }),
@@ -441,7 +441,7 @@ test("AI-3: query_database errors: too many filters, bad sort, sort by a relatio
   assert.equal(await error("query_database", { database_id: COMPANIES, sort: "Revenue" }), SORT);
   assert.equal(
     await error("query_database", { database_id: COMPANIES, sort: { property: "Contacts", direction: "asc" } }),
-    "The relation property 'Contacts' cannot be sorted; sort by Name or a text, number or select property.",
+    "The relation property 'Contacts' cannot be sorted; sort by Name or a text, number, select or date property.",
   );
   const LIMIT = "limit must be a whole number from 1 to 200; leave it out to get 50 rows.";
   for (const limit of [0, 201, 1.5, "ten"]) assert.equal(await error("query_database", { database_id: COMPANIES, limit }), LIMIT);

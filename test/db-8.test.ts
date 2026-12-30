@@ -54,13 +54,13 @@ test("DB-8: a date cell accepts \"2027-03-01\" and empty, and rejects \"1.3.2027
 });
 
 test("DB-8: before, after and is with fixed and relative values return exactly the expected rows", async (t) => {
-  // The clock is frozen, so the day cannot change while the test runs.
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { send, get } = await signedIn("db8@example.org", "Dana");
   const { database, due } = await funding(send, [
     ["Long ago", "2020-01-15"], ["Last week", day(-7)], ["Yesterday", day(-1)], ["Today", day(0)],
     ["Tomorrow", day(1)], ["In 30 days", day(30)], ["In 31 days", day(31)], ["Far", "2099-12-31"], ["Empty", null],
   ]);
+  // The clock is frozen from here, so the day cannot change while the filters run. (Not while seeding: rows list in creation order.)
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const find = async (...filters: { op: "equals" | "before" | "after" | "is_empty" | "is_not_empty"; value?: string }[]) => {
     const query = JSON.stringify(filters.map((f) => ({ property: due, ...f })));
     const res = await get(`/api/databases/${database}/rows?filters=${encodeURIComponent(query)}`);
@@ -132,7 +132,7 @@ test("DB-8: a saved view keeps a relative value as written", async () => {
   const filters: Filter[] = [{ property: due, op: "before", value: "today+30" }];
   const sort: Sort = { property: due, direction: "asc" };
   assert.equal((await send({ type: "view.create", id: uuidv7(), databaseId: database, name: "Soon", filters, sort })).status, 200);
-  const { views } = (await (await get(`/api/databases/${database}/views`)).json()) as { views: View[] };
+  const views = (await (await get(`/api/databases/${database}/views`)).json()) as View[];
   assert.deepEqual([views[0]!.filters, views[0]!.sort], [filters, sort]);
 });
 

@@ -12,7 +12,7 @@ import { createPage, createRow, editPage, movePage, renamePage, trashPage, updat
  */
 export const PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25"];
 
-const FILTER_OPS = ["contains", "equals", "lt", "gt", "any_of", "relation_contains", "is_empty", "is_not_empty"] as const;
+const FILTER_OPS = ["contains", "equals", "lt", "gt", "before", "after", "any_of", "relation_contains", "is_empty", "is_not_empty"] as const;
 
 // AI-3: every error is one sentence that says what was wrong and how to fix it.
 const QUERY = "query must be text of 1 to 200 characters; send a shorter or non-empty query.";
@@ -57,7 +57,7 @@ const queryDatabaseInput = z.object({
     .array(z.object({ property: z.string(), op: z.enum(FILTER_OPS), value: z.unknown().optional() }))
     .default([])
     .describe(
-      "All must match. Property is a property name. contains: text; equals, lt, gt: number; any_of: list of option names; relation_contains: a row id; is_empty, is_not_empty: no value.",
+      "All must match. Property is a property name. contains: text; lt, gt: number; equals: a number, or a date for date properties; before, after: a date (date properties only). A date is YYYY-MM-DD or relative to today: today, today+30, today-7. any_of: list of option names; relation_contains: a row id; is_empty, is_not_empty: no value.",
     ),
 });
 
@@ -78,7 +78,7 @@ const title = z.string({ error: TITLE }).max(500, { error: TITLE });
 const markdown = z.string({ error: MARKDOWN }).min(1, { error: MARKDOWN }).max(100_000, { error: MARKDOWN });
 const pageId = z.string({ error: PAGE_ID }).min(1, { error: PAGE_ID });
 const cells = z.record(z.string(), z.unknown(), { error: CELLS }).describe(
-  "Property name -> value. Text: a string; number: a number; select: an option name (a new name creates the option); relation: a list of row ids of the linked database. null empties a cell. Name sets the title.",
+  "Property name -> value. Text: a string; number: a number; select: an option name (a new name creates the option); date: YYYY-MM-DD; relation: a list of row ids of the linked database. null empties a cell. Name sets the title.",
 );
 
 const createPageInput = z.object({
@@ -164,7 +164,7 @@ function createServer(db: DB, writer: Writer | null) {
     "query_database",
     {
       description:
-        "List rows of a database as a Markdown table (id, Name, then the properties), filtered and sorted by property name. Relation cells list the linked titles. The last line says which rows of how many are shown; at most 200 rows per call; without a limit up to 50 rows, and fewer if the answer would pass 8,000 characters.",
+        "List rows of a database as a Markdown table (id, Name, then the properties), filtered and sorted by property name. Relation cells list the linked titles, date cells show YYYY-MM-DD; date filters take a day or a value relative to today (today, today+30, today-7). The last line says which rows of how many are shown; at most 200 rows per call; without a limit up to 50 rows, and fewer if the answer would pass 8,000 characters.",
       inputSchema: advertised(queryDatabaseInput),
       annotations: readOnly,
     },

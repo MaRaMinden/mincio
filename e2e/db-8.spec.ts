@@ -65,11 +65,11 @@ test("DB-8: the filter editor offers a date, today and days from or ago", async 
   const editor = page.getByRole("dialog", { name: "Filter Due" });
   await editor.getByLabel("Operator").selectOption("before");
   await editor.getByLabel("Value").selectOption("days from today");
-  await editor.getByLabel("Days").fill("30");
+  await editor.getByLabel("Days", { exact: true }).fill("30");
   await expect(page.getByRole("button", { name: "Due before 30 days from today", exact: true })).toBeVisible();
   await expect(table.getByRole("row")).toHaveCount(4);
   await editor.getByLabel("Value").selectOption("days ago");
-  await editor.getByLabel("Days").fill("1");
+  await editor.getByLabel("Days", { exact: true }).fill("1");
   await expect(page.getByRole("button", { name: "Due before 1 day ago", exact: true })).toBeVisible();
   await expect(table.getByRole("row")).toHaveCount(2);
   await editor.getByLabel("Value").selectOption("today");
@@ -120,11 +120,11 @@ test("DB-8: typing a date saves once, an incomplete date keeps the saved one, an
     return expect(page.getByLabel("Due of Ann"));
   };
 
-  // Month, day and year, typed key by key: the year passes through 0002 on the way.
+  // Typed key by key (the same day and month, so the order of the two does not matter): the year passes through 0002 on the way.
   await cell.focus();
-  await page.keyboard.type("04152028");
+  await page.keyboard.type("05052028");
   await cell.press("Enter");
-  await (await reloaded()).toHaveValue("2028-04-15");
+  await (await reloaded()).toHaveValue("2028-05-05");
   expect(saves).toBe(1);
 
   // A cleared month makes the date incomplete: leaving the cell must not clear the saved one.
@@ -134,7 +134,7 @@ test("DB-8: typing a date saves once, an incomplete date keeps the saved one, an
   await expect(page.getByRole("alert")).toHaveText("Enter a complete date");
   await cell.focus();
   await cell.press("Escape");
-  await expect(cell).toHaveValue("2028-04-15");
-  await (await reloaded()).toHaveValue("2028-04-15");
+  await expect(cell).toHaveValue("2028-05-05");
+  await (await reloaded()).toHaveValue("2028-05-05");
   expect(saves).toBe(1);
 });
