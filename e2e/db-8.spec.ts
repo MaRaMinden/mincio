@@ -193,3 +193,58 @@ test("DB-8: one click on the calendar button opens that cell's date picker, and 
   await expect(page.getByLabel("Due of Ann", { exact: true })).toHaveValue("2027-03-01");
   expect(saves).toBe(1);
 });
+
+/** Firefox forgets that a date is incomplete as soon as the page writes to the input. This makes Chromium do the same. */
+async function forgetsLikeFirefox(page: Page) {
+  await page.addInitScript(() => {
+    const written = new WeakSet<Element>();
+    window.addEventListener("input", (e) => written.delete(e.target as Element), true);
+    const proto = HTMLInputElement.prototype;
+    for (const name of ["value", "defaultValue"] as const) {
+      const real = Object.getOwnPropertyDescriptor(proto, name)!;
+      Object.defineProperty(proto, name, { ...real, set(v) { written.add(this as Element); real.set!.call(this, v); } });
+    }
+    const setAttribute = proto.setAttribute;
+    proto.setAttribute = function (name, v) {
+      if (name === "value") written.add(this);
+      setAttribute.call(this, name, v);
+    };
+    const validity = Object.getOwnPropertyDescriptor(proto, "validity")!;
+    Object.defineProperty(proto, "validity", {
+      ...validity,
+      get() {
+        const state = validity.get!.call(this) as ValidityState;
+        return written.has(this as Element) ? { badInput: false, valid: state.valid } : state;
+      },
+    });
+  });
+}
+
+test("DB-8: a half-deleted date keeps the saved one in a browser that forgets after a write, and clearing every part empties it", async ({ page }) => {
+  await forgetsLikeFirefox(page);
+  const { database } = await funding(page, [["Ann", "2027-03-01"]]);
+  await page.goto(`/p/${database}`);
+  let saves = 0;
+  page.on("request", (r) => r.url().endsWith("/api/mutations") && r.postData()?.includes("cell.set") && saves++);
+  const text = page.getByRole("button", { name: "Due of Ann", exact: true });
+  const input = page.getByLabel("Due of Ann", { exact: true });
+  const shown = await local(page, "2027-03-01");
+
+  await text.click();
+  await page.keyboard.press("Backspace");
+  await page.getByLabel("Page title").click();
+  await expect(page.getByRole("alert")).toHaveText("Enter a complete date");
+  await input.press("Escape");
+  await expect(text).toHaveText(shown);
+  await page.reload();
+  await expect(text).toHaveText(shown);
+  expect(saves).toBe(0);
+
+  await text.click();
+  for (const key of ["Backspace", "Tab", "Backspace", "Tab", "Backspace"]) await page.keyboard.press(key);
+  await page.getByLabel("Page title").click();
+  await expect(text).toHaveText("");
+  await page.reload();
+  await expect(text).toHaveText("");
+  expect(saves).toBe(1);
+});
