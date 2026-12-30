@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signIn } from "./helpers.ts";
 
 test.beforeEach(({}, info) => {
@@ -123,6 +123,7 @@ test("DB-8: typing a date saves once, an incomplete date keeps the saved one, an
   // Typed key by key (the same day and month, so the order of the two does not matter): the year passes through 0002 on the way.
   await cell.focus();
   await page.keyboard.type("05052028");
+  expect(saves).toBe(0);
   await cell.press("Enter");
   await (await reloaded()).toHaveValue("2028-05-05");
   expect(saves).toBe(1);
@@ -177,13 +178,13 @@ test("DB-8: one click on the calendar button opens that cell's date picker, and 
   // The keyboard reaches it too, and clicking it while editing keeps what is not saved yet.
   await button.press("Enter");
   expect(await opened()).toHaveLength(2);
-  await input.fill("2027-04-02");
+  await page.keyboard.type("04042027");
   await button.click();
   expect(await opened()).toHaveLength(3);
-  await expect(input).toHaveValue("2027-04-02");
+  await expect(input).toHaveValue("2027-04-04");
   expect(saves).toBe(0);
   await input.press("Enter");
-  await expect(page.getByRole("button", { name: "Due of Ben", exact: true })).toHaveText(await local(page, "2027-04-02"));
+  await expect(page.getByRole("button", { name: "Due of Ben", exact: true })).toHaveText(await local(page, "2027-04-04"));
   expect(saves).toBe(1);
 
   await page.goto(`/p/${rows.Ann}`);
@@ -247,4 +248,87 @@ test("DB-8: a half-deleted date keeps the saved one in a browser that forgets af
   await page.reload();
   await expect(text).toHaveText("");
   expect(saves).toBe(1);
+});
+
+/** The values sent by cell.set from here on. */
+function sentCells(page: Page) {
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    const body = r.url().endsWith("/api/mutations") ? r.postDataJSON() : null;
+    if (body?.type === "cell.set") sent.push(body.value);
+  });
+  return sent;
+}
+
+/** What a popup does to its input: sets the value and fires these events, with no key reaching the input. */
+const popup = (input: Locator, value: string, events: ("input" | "change")[]) =>
+  input.evaluate((el, [v, names]) => {
+    (el as HTMLInputElement).value = v as string;
+    for (const name of names as string[]) el.dispatchEvent(new Event(name, { bubbles: true }));
+  }, [value, events] as const);
+
+test("DB-8: a day chosen in the picker is saved at once, in the table and on the row page, and leaving sends no second save", async ({ page }) => {
+  await watchPicker(page);
+  const { database, rows } = await funding(page, [["Ann", "2027-03-01"]]);
+  const sent = sentCells(page);
+  await page.goto(`/p/${database}`);
+  const input = page.getByLabel("Due of Ann", { exact: true });
+  await page.getByRole("button", { name: "Choose Due date of Ann" }).click();
+  await input.fill("2027-03-20");
+  await expect.poll(() => sent).toEqual(["2027-03-20"]);
+  await page.getByLabel("Page title").click();
+  await expect(page.getByRole("button", { name: "Due of Ann", exact: true })).toHaveText(await local(page, "2027-03-20"));
+  expect(sent).toEqual(["2027-03-20"]);
+
+  await page.goto(`/p/${rows.Ann}`);
+  await page.getByRole("button", { name: "Choose Due date of Ann" }).click();
+  await input.fill("2027-03-21");
+  await expect.poll(() => sent).toEqual(["2027-03-20", "2027-03-21"]);
+  await page.getByLabel("Page title").click();
+  await page.reload();
+  await expect(input).toHaveValue("2027-03-21");
+  expect(sent).toHaveLength(2);
+});
+
+test("DB-8: moving about in the picker saves nothing until a day is chosen, and its Clear saves at once", async ({ page }) => {
+  const { rows } = await funding(page, [["Ann", "2027-03-01"]]);
+  const sent = sentCells(page);
+  await page.goto(`/p/${rows.Ann}`);
+  const input = page.getByLabel("Due of Ann", { exact: true });
+  await input.focus();
+  // Chrome: the month arrows and arrow keys only fire "input"; choosing fires "change" too.
+  await popup(input, "2027-04-01", ["input"]);
+  await popup(input, "2027-04-02", ["input"]);
+  await expect(input).toHaveValue("2027-04-02");
+  expect(sent).toEqual([]);
+  await popup(input, "2027-04-02", ["change"]);
+  await expect.poll(() => sent).toEqual(["2027-04-02"]);
+  // Firefox's Clear only fires "input".
+  await popup(input, "", ["input"]);
+  await expect.poll(() => sent).toEqual(["2027-04-02", ""]);
+});
+
+test("DB-8: typing and picking in one cell: a typed date waits for Enter, a picked one does not", async ({ page }) => {
+  await watchPicker(page);
+  const { rows } = await funding(page, [["Ann", "2027-03-01"]]);
+  const sent = sentCells(page);
+  await page.goto(`/p/${rows.Ann}`);
+  const input = page.getByLabel("Due of Ann", { exact: true });
+  const button = page.getByRole("button", { name: "Choose Due date of Ann" });
+
+  await input.focus();
+  await page.keyboard.type("05052028");
+  await button.click();
+  expect(sent).toEqual([]);
+  await input.fill("2028-06-06");
+  await expect.poll(() => sent).toEqual(["2028-06-06"]);
+
+  // Picked, then typed: the typed one passes through years such as 0002, which must not be saved.
+  await input.press("Escape");
+  await page.getByLabel("Page title").click();
+  await input.focus();
+  await page.keyboard.type("07072029");
+  expect(sent).toEqual(["2028-06-06"]);
+  await input.press("Enter");
+  await expect.poll(() => sent).toEqual(["2028-06-06", "2029-07-07"]);
 });
