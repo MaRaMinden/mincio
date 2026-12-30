@@ -297,6 +297,24 @@ test("DB-3: relation cells show accent links with the comma after each, and Edit
   expect([await row.boundingBox(), await a.boundingBox()]).toEqual(before);
 });
 
+test("DB-3: a relation column is as wide as its links, so a short link and Edit share one line", async ({ page }) => {
+  await signIn(page);
+  const { contacts, companies } = await seed(page);
+  const company = id();
+  await mutate(page, { type: "relation.create", id: company, pairId: id(), databaseId: contacts.id, targetDatabaseId: companies.id, name: "Company" });
+  for (const target of [companies.rows.X, companies.rows.Y]) await mutate(page, { type: "relation.link", propertyId: company, rowId: contacts.rows.A, targetRowId: target });
+  await page.goto(`/p/${contacts.id}`);
+  const cell = page.getByRole("table", { name: "Rows" }).getByRole("group", { name: "Company of A" });
+  await expect(cell.getByRole("link")).toHaveCount(2);
+  const middle = async (l: import("@playwright/test").Locator) => {
+    const box = (await l.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const line = await middle(cell.getByRole("link").first());
+  expect(Math.abs((await middle(cell.getByRole("link").last())) - line)).toBeLessThan(5);
+  expect(Math.abs((await middle(cell.getByRole("button", { name: "Edit links" }))) - line)).toBeLessThan(5);
+});
+
 test("DB-3: on a touch screen Edit and + Link always show in relation cells", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 1000, height: 700 } });
   const page = await context.newPage();

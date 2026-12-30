@@ -27,18 +27,23 @@ export function pendingMutations(): readonly Mutation[] {
 
 /** DB-7: what to do when the server refuses a mutation, such as dropping a cell's unsaved text. */
 const onRefused = new WeakMap<Mutation, () => void>();
+/** DB-3: the mutation that another one needs, such as the new row a link points to. */
+const needed = new WeakMap<Mutation, Mutation>();
 
 /**
  * CO-2: while offline, changes are refused, not queued. Returns whether the mutation was accepted.
  * DB-7: `onError` runs if the server later refuses it, so a cell can go back to its saved value.
+
+ * DB-3: a mutation that `needs` an earlier one is never sent if that one fails.
  */
-export function enqueue(m: Mutation, options: { onError?: () => void } = {}): boolean {
+export function enqueue(m: Mutation, options: { onError?: () => void; needs?: Mutation } = {}): boolean {
   if (isOffline()) {
     showError(OFFLINE_MESSAGE);
     return false;
   }
   showMutation(m);
   if (options.onError) onRefused.set(m, options.onError);
+  if (options.needs) needed.set(m, options.needs);
   // While typing a title, an unsent rename of the same page is replaced, so a
   // burst of keystrokes becomes one request per round trip.
   const last = queue.length - 1;
@@ -62,6 +67,11 @@ async function flush() {
     } catch (error) {
       const refused = queue.shift();
       if (refused) onRefused.get(refused)?.();
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (needed.get(queue[i]!) !== refused) continue;
+        const [dropped] = queue.splice(i, 1);
+        onRefused.get(dropped!)?.();
+      }
       showError(
         error instanceof ApiError
           ? error.status === 401

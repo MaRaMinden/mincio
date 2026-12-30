@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { displayTitle, type TreePage } from "../shared/pages.ts";
 import type { Me } from "./api.ts";
 import { useRow } from "./databases.ts";
+import { useBodyFocus } from "./bodyFocus.ts";
 import { ancestors } from "./Sidebar.tsx";
 import { AiMarker, OfflineBanner, TitleInput } from "./PageView.tsx";
 import { AddPropertyButton, Cell } from "./properties.tsx";
@@ -14,6 +15,7 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
   const navigate = useNavigate();
   const location = useLocation();
   const { data: row } = useRow(id);
+  const [bodyFocus, focusBody] = useBodyFocus();
   if (!row) return null;
   const database = pages.find((p) => p.id === row.database.id);
   const path = [...ancestors(pages, row.database.id).reverse(), { id: row.database.id, title: database?.title ?? row.database.title }];
@@ -32,7 +34,7 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
       </header>
       <OfflineBanner kind="row" />
       <article className="page">
-        <TitleInput page={row} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
+        <TitleInput page={row} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} onEnter={focusBody} />
         <AiMarker name={row.aiEditedBy} />
         <section className="properties" aria-label="Properties">
           {row.properties.map((p) => (
@@ -45,7 +47,7 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
         </section>
         <hr className="properties-divider" />
         <Suspense fallback={null}>
-          <Editor pageId={row.id} user={me} navigate={(href) => navigate(href)} />
+          <Editor pageId={row.id} user={me} navigate={(href) => navigate(href)} focus={bodyFocus} />
         </Suspense>
       </article>
     </>

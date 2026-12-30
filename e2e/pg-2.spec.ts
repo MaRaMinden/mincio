@@ -298,23 +298,30 @@ test("PG-2: an empty body shows a placeholder that never becomes part of the pag
   await expect.poll(() => drawn(page)).toContain(PLACEHOLDER);
   const id = new URL(page.url()).pathname.split("/").pop()!;
 
+  // Typed and removed again, the body is empty once more. Only then does it have a paragraph in the
+  // shared document for another browser's cursor to be in.
+  await body(page).click();
+  await page.keyboard.type("x");
+  await expect.poll(() => drawn(page)).toBe("none");
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => drawn(page)).toContain(PLACEHOLDER);
+
   // A second browser, whose cursor in the empty body leaves the placeholder where it is.
   const context = await browser.newContext();
   const b = await context.newPage();
   await signIn(b, "e2e-coeditor-account.json");
   await b.goto(`/p/${id}`);
+  await expect.poll(() => drawn(b)).toContain(PLACEHOLDER);
   await body(b).click();
   await expect(page.locator(".collaboration-carets__caret")).toHaveCount(1);
   expect(await drawn(page)).toContain(PLACEHOLDER);
   await expect(body(b)).not.toContainText(PLACEHOLDER);
 
-  await body(page).click();
-  await page.keyboard.type("x");
-  await expect.poll(() => drawn(page)).toBe("none");
-  await expect(body(b)).toHaveText(/^x/);
+  await page.keyboard.type("y");
+  await expect(body(b)).toHaveText(/y/);
   await expect.poll(() => drawn(b)).toBe("none");
   await page.keyboard.press("Backspace");
-  await expect.poll(() => drawn(page)).toContain(PLACEHOLDER);
+  await expect.poll(() => drawn(b)).toContain(PLACEHOLDER);
   // Past the 2 s after which the body and its plain text are saved.
   await page.waitForTimeout(2500);
   expect(await (await page.request.get(`/api/pages/${id}.md`)).text()).not.toContain("type @ to link");

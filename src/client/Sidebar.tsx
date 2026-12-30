@@ -5,6 +5,7 @@ import { uuidv7 } from "../shared/uuid.ts";
 import { Menu } from "./Menu.tsx";
 import { MovePicker } from "./MovePicker.tsx";
 import { enqueue } from "./mutations.ts";
+import { moveToTrash } from "./TrashedNotice.tsx";
 import { useTree } from "./tree.ts";
 
 /** The ids of the pages above `id`, nearest first. */
@@ -87,7 +88,7 @@ function PageMenu({ page, pages, currentId }: { page: TreePage; pages: TreePage[
             role="menuitem"
             className="danger"
             onClick={() => {
-              enqueue({ type: "page.delete", id: page.id });
+              moveToTrash(page.id, title);
               if (currentId === page.id || ancestors(pages, currentId).some((p) => p.id === page.id)) navigate(page.parentId ? `/p/${page.parentId}` : "/");
             }}
           >

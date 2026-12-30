@@ -43,10 +43,13 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: a move made in browser A appears in browser B within 1 s, without reloading.
 - e2e: hovering a sidebar row shows its ··· menu with its four actions, and the page bar has none.
 
-**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists (the checkbox centred on the first line of text), code blocks, dividers and images. Backspace in an empty list item turns it into a paragraph, on phone keyboards too. Any other pasted element becomes plain text. Elements are only ever added: an element, mark or attribute is never removed or renamed without a server-side migration of the stored documents, because the editor deletes what its schema does not know.
+**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists (the checkbox centred on the first line of text), code blocks, dividers and images. Backspace in an empty list item turns it into a paragraph, on phone keyboards too. Enter in the title of a page or row moves the cursor to the start of its body (on a database, which has no body, it only leaves the title); if the editor is still loading, the cursor arrives once it has, unless the user has clicked or focused something else meanwhile. An empty body shows the muted placeholder "Write, or type @ to link a page", which is never part of the document. A click anywhere below the text puts the cursor at the end of the body. Any other pasted element becomes plain text. Elements are only ever added: an element, mark or attribute is never removed or renamed without a server-side migration of the stored documents, because the editor deletes what its schema does not know.
 
 - e2e: each element can be created and is unchanged after a reload.
 - e2e: a task's checkbox is vertically centred on its first line of text.
+- e2e: Enter in the title moves the cursor to the start of the body, on pages and row pages, also when pressed before the editor has loaded; on a database it only leaves the title.
+- e2e: an empty body shows the placeholder, which is in neither the page's Markdown nor another browser's text.
+- e2e: a click below the text puts the cursor at the end of the body.
 - e2e: a backspace that a phone keyboard sends only as an input event (Android keyboards do, in Firefox and Chrome) turns an empty bullet, numbered or task item into a paragraph, as the Backspace key does, and leaves the item above unchanged.
 - unit: pasting HTML that contains a `<script>` tag and a table yields only plain text and allowed elements.
 - unit: a stored document with every element, mark and attribute loads into the schema with nothing lost, and the test fails when an element is added without being added to that document.
@@ -67,11 +70,13 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 - e2e: a 4 MB PNG appears and is still there after a reload; a 6 MB PNG and an SVG are rejected with the message.
 
-**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages and rows in the trash cannot be moved or changed (title, cells, links) until they are restored, so a restore brings them back exactly as they were deleted. Deleting permanently asks for confirmation and removes the set and its images; an image that a page outside the set still shows stays. Nothing leaves the trash automatically.
+**PG-6 · Trash** (M1). Deleting a page moves it to the trash together with all its sub-pages, and for a database all its rows. The trash lists deleted pages with title and date. Restoring brings back the whole set at its old place, or at the top level if the old parent was deleted permanently; while the old parent is in the trash, it has to be restored first. Pages and rows in the trash cannot be moved or changed (title, cells, links) until they are restored, so a restore brings them back exactly as they were deleted. After a page, database or row is moved to the trash, a status line "'Title' moved to trash · Undo" says so, one at a time (the latest); Undo restores it. The line stays 10 s after the pointer and the focus have left it. It does not show for a delete the app refuses (offline), goes away if the server refuses the delete, and a refused Undo says why. Deleting permanently asks for confirmation and removes the set and its images; an image that a page outside the set still shows stays. Nothing leaves the trash automatically.
 
 - e2e: deleting a page with two sub-pages removes all three from the tree and from search; restoring brings all three back.
 - unit: permanent deletion leaves no records of the set in `pages`, `cell_values`, `relations` or `files`.
 - unit: a page or row in the trash cannot be renamed, and its cells and links cannot be changed.
+- e2e: deleting a page in the sidebar or a row in the table shows the line, and Undo brings it back.
+- e2e: the line stays while hovered or focused and otherwise goes away; a refused delete leaves no line, and a refused Undo shows an error.
 
 ### Databases
 
@@ -96,9 +101,14 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 **DB-3 · Two-sided relations** (M2). Creating a relation property also creates its counterpart in the target database, named after the source database (with a number added, such as "Contacts 2", if the target database already has a property of that name); it can be renamed. Both sides show the same links, and editing either side changes both. A relation may point to its own database (for example "Parent" and "Children"). Deleting either property deletes both and all their links, after a confirmation. A row in the trash disappears from relation cells on both sides and reappears when it is restored.
 
+A relation cell shows the linked rows as accent links, each comma staying with the link before it. In the table its "Edit" ("+ Link" when empty) shows on row hover and keyboard focus, and always on touch screens, without moving anything. It opens a picker: the arrow keys move a highlight through the matches and Enter ticks or unticks the highlighted one. When no title equals the typed text (trimmed, ignoring case), the list ends with "+ Create 'X' in <database>", which creates that row and links it; a double Enter creates one row, and if the row is refused no link is sent. If only the link is refused, the new row stays, unlinked.
+
 - e2e: linking contact A to company X on A's row shows A in X's Contacts cell; removing it on X's row empties A's Company cell.
 - e2e: trashing X empties A's Company cell; restoring X brings the link back.
 - unit: deleting the relation property removes both properties and all their links.
+- e2e: in the picker the arrow keys move the highlight and Enter ticks and unticks.
+- e2e: "+ Create" shows only without an exact match, creates and links the row once, and sends no link when the row is refused, offline included.
+- e2e: in the table, links are accent-coloured with the comma after each; "Edit" shows on row hover and keyboard focus without changing the row's size, and always on touch screens.
 
 **DB-4 · Filters** (M2). Text: contains, ignoring case. Number: equals, less than, greater than. Select: is any of. Relation: contains a given row. Date: is, before, after (DB-8). All types: is empty, is not empty. A row is shown only if it matches all filters; there are at most 20 filters, and "is any of" takes up to 100 options. Number and date comparisons never match empty cells.
 
@@ -200,10 +210,11 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 
 - mcp: an SDK client on each revision lists exactly the three tools below (with a read-only credential; AI-6 adds write tools).
 
-**AI-2 · AI sign-in** (M1). AI access is read-only by default: with a key or app the user has not allowed to write (AI-6), no tool can create, change or delete anything. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access (and, if the app asks, write access, AI-6) on a consent page. Anyone may register an app under any name, so the consent page also shows the host the access is sent to (the host of the app's `client_id` URL for apps identified by a metadata document, otherwise the host of its redirect address), warns to allow only a connection the user just started from their AI app, and marks self-registered apps as unverified. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request.
+**AI-2 · AI sign-in** (M1). AI access is read-only by default: with a key or app the user has not allowed to write (AI-6), no tool can create, change or delete anything. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access (and, if the app asks, write access, AI-6) on a consent page. Anyone may register an app under any name, so the consent page also shows the host the access is sent to (the host of the app's `client_id` URL for apps identified by a metadata document, otherwise the host of its redirect address), warns to allow only a connection the user just started from their AI app, and marks self-registered apps as unverified. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request. Settings has "Connect an AI app" at the top of the AI part: the MCP URL (`<origin>/mcp`) with a Copy button, the line for chat apps "Add a custom connector with this URL, then click Allow", and the command `claude mcp add --transport http mincio <url> --header "Authorization: Bearer <key>"`, which holds a new key in place of `<key>` while that key is shown. "Copied" shows only if copying worked, also over plain http. Without connected apps it says "No apps connected yet".
 
 - mcp: the tool list contains only `search`, `read_page` and `query_database`, for both OAuth tokens and API keys without write access.
 - mcp: a revoked key gets status 401.
+- e2e: settings show the MCP URL and the command with Copy buttons, the command holds a new key only while it is shown, "Copied" shows only if copying worked, and "No apps connected yet" shows without apps.
 - e2e: the consent page shows the host the access is sent to, the warning, and “unverified” for a self-registered app.
 - unit: the host shown is the `client_id` URL's host for an app identified by a metadata document, and the redirect address's host otherwise.
 - manual: on the team's instance, connect Claude Desktop through OAuth and Claude Code with a key, then search and read a page from each.
