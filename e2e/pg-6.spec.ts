@@ -74,6 +74,9 @@ async function database(page: Page, rows: string[]) {
   const url = page.url();
   for (const name of rows) {
     await page.getByRole("button", { name: "+ New row" }).first().click();
+    // Wait for the new row before typing, or a slow browser renames the database instead.
+    await page.waitForURL((to) => to.href !== url);
+    await expect(page.getByLabel("Page title")).toHaveValue("");
     await page.getByLabel("Page title").fill(name);
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(name);
     await page.goto(url);
