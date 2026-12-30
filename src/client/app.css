@@ -248,6 +248,10 @@ button { font: inherit; }
 .cell-date > :first-child { flex: 1; min-width: 6em; }
 .cell-calendar { display: flex; flex: none; padding: var(--space-1); margin-block: calc(-1 * var(--space-1)); background: none; border: none; border-radius: var(--radius-control); color: var(--text-muted); cursor: pointer; }
 .cell-calendar:hover { color: var(--accent); }
+/* Firefox's own icon inside the input cannot be hidden, so there ours makes way while the input shows. */
+@supports not selector(::-webkit-calendar-picker-indicator) {
+  .cell-date > .cell + .cell-calendar { visibility: hidden; }
+}
 .cell-input:hover { border-color: var(--border); }
 .cell-input:focus { outline: 2px solid var(--accent); outline-offset: 0; background: var(--surface); }
 .cell-input[aria-invalid="true"] { border-color: var(--danger); }

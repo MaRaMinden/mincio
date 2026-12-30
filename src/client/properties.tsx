@@ -2,7 +2,7 @@
 // menu, and the dialogs to add, rename and delete properties and to edit select options.
 // DB-3 adds the relation cell, its link picker and the relation choice in "Add property"; DB-5 adds Move left and Move right to the header menu;
 // DB-7 refines how and when a cell saves (see `Cell`).
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
@@ -58,6 +58,14 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   useEffect(() => {
     if (!unsaved.current) setDraft(null);
   }, [server]);
+
+  // DB-8: React must not write to a date input. Firefox forgets that a date is half typed as soon as anything
+  // does, and leaving the cell would then save it as empty. So the input is uncontrolled and gets its value
+  // here, only while the user has not changed it.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (property.type === "date" && input && draft === null && input.value !== show(server)) input.value = show(server);
+  });
 
   if (property.type === "relation") return <RelationCell property={property} row={row} label={label} />;
 
@@ -150,7 +158,7 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         inputMode={property.type === "number" ? "decimal" : undefined}
         list={property.type === "select" ? listId : undefined}
         autoFocus={opens && variant === "table"}
-        value={draft ?? show(server)}
+        value={date ? undefined : (draft ?? show(server))}
         onChange={(e) => {
           unsaved.current = true;
           setDraft(e.target.value);
