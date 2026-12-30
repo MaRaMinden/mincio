@@ -241,7 +241,13 @@ button { font: inherit; }
 .btn-link:hover { color: var(--accent); }
 .cell { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .cell-input { font: inherit; width: 100%; min-width: 80px; padding: var(--space-1) var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)); border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--text); }
-.cell-input[type="date"] { min-width: 11em; }
+.cell-input[type="date"] { min-width: 9em; }
+/* DB-8: one calendar icon, the button beside the cell, so the input's own is hidden. */
+.cell-input[type="date"]::-webkit-calendar-picker-indicator { display: none; }
+.cell-date { display: flex; align-items: flex-start; gap: var(--space-2); }
+.cell-date > :first-child { flex: 1; min-width: 6em; }
+.cell-calendar { display: flex; flex: none; padding: var(--space-1); margin-block: calc(-1 * var(--space-1)); background: none; border: none; border-radius: var(--radius-control); color: var(--text-muted); cursor: pointer; }
+.cell-calendar:hover { color: var(--accent); }
 .cell-input:hover { border-color: var(--border); }
 .cell-input:focus { outline: 2px solid var(--accent); outline-offset: 0; background: var(--surface); }
 .cell-input[aria-invalid="true"] { border-color: var(--danger); }
@@ -253,6 +259,9 @@ button { font: inherit; }
 .table tr:hover .row-menu-button, .row-menu-button:focus-visible, .row-menu-button[aria-expanded="true"] { opacity: 1; }
 .property-row { display: grid; grid-template-columns: 160px 1fr; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; min-height: 36px; }
 .property-row .cell-input { margin: 0; }
+/* DB-8: on the row page the date input keeps to its own width, so the button sits next to it. */
+.property-row .cell-date { align-items: center; }
+.property-row .cell-date > :first-child { flex: 0 1 11em; }
 .cell-relation { flex-direction: row; flex-wrap: wrap; align-items: baseline; }
 .relation-links { display: flex; flex-wrap: wrap; align-items: baseline; }
 .relation-edit { padding: 0 var(--space-2); font-size: var(--size-small); }

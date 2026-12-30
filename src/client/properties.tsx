@@ -3,6 +3,7 @@
 // DB-3 adds the relation cell, its link picker and the relation choice in "Add property"; DB-5 adds Move left and Move right to the header menu;
 // DB-7 refines how and when a cell saves (see `Cell`).
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
 import {
@@ -49,6 +50,7 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(variant === "row");
   const label = `${property.name} of ${displayTitle(row.title)}`;
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Once the server's value changes, it is what the cell shows (CO-3), unless the user has typed
   // something that is not saved yet: that stays, and saving it later wins over the other change.
@@ -88,23 +90,59 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
     if (commit(input) && variant === "table") setEditing(false);
   }
 
+  /** DB-8: opens the browser's date picker. It needs the click that called this, so the input is rendered at once. */
+  function openPicker() {
+    if (!inputRef.current) flushSync(() => setEditing(true));
+    const input = inputRef.current!;
+    input.focus();
+    try {
+      input.showPicker();
+    } catch {
+      // A browser without it: the input has the focus, so the date can be typed.
+    }
+  }
+
   const date = property.type === "date";
+  // DB-8: a date cell has its calendar button next to the text and next to the input, and it stays the same
+  // element when one turns into the other.
+  const withCalendar = (value: ReactNode) =>
+    date ? (
+      <span className="cell-date">
+        {value}
+        <button
+          type="button"
+          className="cell-calendar"
+          aria-label={`Choose ${property.name} date of ${displayTitle(row.title)}`}
+          // Keeps the focus where it is, so clicking while typing does not leave the cell.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={openPicker}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <rect x="2" y="3" width="12" height="11" rx="1.5" />
+            <path d="M2 6.5h12M5 1.5v3M11 1.5v3" />
+          </svg>
+        </button>
+      </span>
+    ) : (
+      value
+    );
   // Select and date cells show their value in the table and turn into an input when clicked.
   const opens = property.type === "select" || date;
   if (opens && variant === "table" && !editing) {
-    return (
+    return withCalendar(
       <button type="button" className="cell-select" aria-label={label} onClick={() => setEditing(true)}>
         {server !== undefined && (date ? localDay(show(server)) : <span className="chip">{show(server)}</span>)}
-      </button>
+      </button>,
     );
   }
 
   const listId = `options-${property.id}-${row.id}`;
-  return (
+  return withCalendar(
     // In the table the cell is as wide as its value (UI-2): the hidden copy of the text sizes it.
     // A date input has a width of its own.
     <span className={variant === "table" && !date ? "cell cell-fit" : "cell"} data-value={variant === "table" && !date ? (draft ?? show(server)) : undefined}>
       <input
+        ref={inputRef}
         className="cell-input"
         type={date ? "date" : undefined}
         aria-label={label}
@@ -144,7 +182,7 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         </datalist>
       )}
       {error && <span className="cell-error error" role="alert">{error}</span>}
-    </span>
+    </span>,
   );
 }
 
