@@ -1,0 +1,40 @@
+# Monthly grouped updates. Major versions are left out here and done by hand, one issue each.
+# Security updates are separate: they need Dependabot alerts and security updates on in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      editor:
+        patterns: ["@tiptap/*", "@hocuspocus/*", "yjs"]
+      better-auth:
+        patterns: ["better-auth", "@better-auth/*"]
+      everything-else:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions:
+        patterns: ["*"]

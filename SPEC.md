@@ -250,9 +250,10 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 
 **Security**
 
-**SEC-1 · Passwords and sessions** (M0). Passwords are stored hashed, and Better Auth's default rate limiting stays on; v1 adds no account lockout of its own. Sessions use HTTP-only, SameSite cookies.
+**SEC-1 · Passwords and sessions** (M0). Passwords are stored hashed, and Better Auth's default rate limiting stays on; v1 adds no account lockout of its own. Sessions use HTTP-only, SameSite cookies. Rate limiting takes the client address from `X-Forwarded-For`. Proxies that append to that header are listed in `TRUSTED_PROXIES` (comma-separated addresses or CIDR ranges); unset, only a header with a single address counts. The example `docker-compose.yml` publishes the port on `127.0.0.1` only.
 
 - unit: the users table holds no plain-text password; the session cookie has the HttpOnly and SameSite flags.
+- unit: with `TRUSTED_PROXIES`, a spoofed `X-Forwarded-For` entry does not change the address used for rate limiting.
 
 **SEC-2 · Allowed content** (M1). Pages only ever contain the elements of PG-2, so pasted HTML cannot carry scripts. The server sends a strict Content Security Policy that forbids inline scripts.
 
@@ -286,9 +287,10 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - unit: a database whose `schema_migrations` holds a migration this build does not have (it was migrated by a newer version) stops startup with an error that names it and says how to roll back; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` starts anyway. This check runs before the pre-migration snapshot (DS-1).
 - unit: a new database, and one whose migrations are all known, start normally.
 
-**REL-1 · Releases and rollback** (M3). A release is a Git tag `vX.Y.Z` (SemVer: a major version needs manual steps or cannot run on older data, a minor one adds features, a patch fixes bugs; a suffix such as `-rc.1` marks a prerelease). Migrations are additive: a release adds tables and columns and never drops or renames what the previous release still reads, so one version back can run on the data of the new one (expand now, remove in a later major). Tag builds publish the image as `:X`, `:X.Y` and `:X.Y.Z`, and as `:latest` only when the tag has no prerelease suffix; a prerelease publishes only its own full version. The team's instance runs a pinned version (`MINCIO_VERSION`), never `:main` or `:latest`; the README pins `:1`. The version comes from the tag into the image's `package.json`, and `/health` (`{"ok":true,"version":"1.2.3"}`) and the MCP server info report it; builds of `main` report `0.0.0-main.<short sha>`. Each release gets notes with `gh release create vX.Y.Z --generate-notes` (`--prerelease` for a suffix). Rolling back means the previous tag plus the newest `pre-migration` snapshot (DS-1), as written in docs/deploy.md.
+**REL-1 · Releases and rollback** (M3). A release is a Git tag `vX.Y.Z` (SemVer: a major version needs manual steps or cannot run on older data, a minor one adds features, a patch fixes bugs; a suffix such as `-rc.1` marks a prerelease). Migrations are additive: a release adds tables and columns and never drops or renames what the previous release still reads, so one version back can run on the data of the new one (expand now, remove in a later major). Tag builds publish the image as `:X`, `:X.Y` and `:X.Y.Z`, and as `:latest` only when the tag has no prerelease suffix; a prerelease publishes only its own full version. The team's instance runs a pinned version (`MINCIO_VERSION`), never `:main` or `:latest`; the README pins `:1`. The version comes from the tag into the image's `package.json`, and `/health` (`{"ok":true,"version":"1.2.3","sha":"<commit>"}`, `sha` being `null` in a source checkout) and the MCP server info report it. `/health` queries the database and answers 503 with `"ok":false` when that fails; builds of `main` report `0.0.0-main.<short sha>`. Each release gets notes with `gh release create vX.Y.Z --generate-notes` (`--prerelease` for a suffix). Rolling back means the previous tag plus the newest `pre-migration` snapshot (DS-1), as written in docs/deploy.md.
 
 - unit: `/health` and the MCP server info report the version in `package.json`.
+- unit: `/health` reports the git SHA the image was built with, and answers 503 when the database query fails.
 - unit: tag `v1.2.3` gives the image tags `1`, `1.2`, `1.2.3` and `latest`; `v1.0.0-rc.1` gives only `1.0.0-rc.1`; a tag that is not a version is refused.
 - manual (at the end of M3): a rollback drill on a copy of the data (locally or on a staging instance): update to a newer tag, then restore its snapshot and start the previous tag.
 

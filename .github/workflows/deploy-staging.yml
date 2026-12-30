@@ -31,7 +31,9 @@ jobs:
         with:
           context: .
           push: true
-          build-args: VERSION=${{ env.VERSION }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            GIT_SHA=${{ github.sha }}
           tags: |
             ghcr.io/maraminden/mincio:main
             ghcr.io/maraminden/mincio:sha-${{ github.sha }}
@@ -45,6 +47,7 @@ jobs:
       STAGING_HOST: ${{ secrets.STAGING_HOST }}
       STAGING_USER: ${{ secrets.STAGING_USER }}
       STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+      STAGING_HOST_KEY: ${{ secrets.STAGING_HOST_KEY }}
     steps:
       - name: Skip until the VPS is set up
         if: env.STAGING_HOST == ''
@@ -52,7 +55,12 @@ jobs:
       - name: Pull the new image and restart staging
         if: env.STAGING_HOST != ''
         run: |
+          if [ -z "$STAGING_HOST_KEY" ]; then
+            echo "::error::STAGING_HOST is set but the STAGING_HOST_KEY secret is missing; see docs/deploy-vps.md. Not deploying."
+            exit 1
+          fi
+          printf '%s\n' "$STAGING_HOST_KEY" > known_hosts
           install -m 600 /dev/null key
           printf '%s\n' "$STAGING_SSH_KEY" > key
-          ssh -i key -o StrictHostKeyChecking=accept-new "$STAGING_USER@$STAGING_HOST" \
+          ssh -i key -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=yes "$STAGING_USER@$STAGING_HOST" \
             'cd /opt/mincio && docker compose pull app-staging && docker compose up -d app-staging && docker image prune -f'

@@ -1,13 +1,22 @@
 # One mincio instance, for trying it out or for a small server.
 # Copy .env.example to .env, fill it in, then run: docker compose up -d
 # For a team on a server see docs/deploy.md; deploy/ holds the VPS example (docs/deploy-vps.md).
+# Docker keeps every log line by default; keep at most 30 MB per service.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mincio:
     image: ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     ports:
-      - "3000:3000"
+      # Reachable from this machine only; a reverse proxy does HTTPS. Proxy on another machine: see README.
+      - "127.0.0.1:3000:3000"
     volumes:
       - mincio_data:/data
 

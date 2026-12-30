@@ -1,8 +1,16 @@
 # Runs on the VPS in /opt/mincio (see docs/deploy-vps.md).
+# Docker keeps every log line by default; keep at most 30 MB per service.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports:
       - "80:80"
       - "443:443"
@@ -16,6 +24,7 @@ services:
   app-staging:
     image: ghcr.io/maraminden/mincio:main
     restart: unless-stopped
+    logging: *logging
     env_file: staging.env
     volumes:
       - staging_data:/data
@@ -25,6 +34,7 @@ services:
   # app-production:
   #   image: ghcr.io/maraminden/mincio:${MINCIO_VERSION:?set MINCIO_VERSION in .env}
   #   restart: unless-stopped
+  #   logging: *logging
   #   env_file: production.env
   #   volumes:
   #     - production_data:/data

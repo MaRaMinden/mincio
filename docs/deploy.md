@@ -26,7 +26,9 @@ curl -fsSL https://raw.githubusercontent.com/MaRaMinden/mincio/main/.env.example
 docker compose up -d
 ```
 
-If the reverse proxy runs on the same machine, it can reach mincio on `localhost:3000`. Then bind the port to the machine itself (`127.0.0.1:3000:3000` under `ports:`), so nobody reaches mincio around the proxy.
+The compose file publishes the port on the machine itself (`127.0.0.1:3000:3000` under `ports:`), so a reverse proxy on the same machine reaches mincio on `localhost:3000` and nobody gets around the proxy. A proxy on another machine, or one in a container that connects through the host's network address, cannot: change the port line to an address it can reach, or put it in the same Docker network. Docker's published ports bypass `ufw`, so restrict a published port in the provider's firewall or the `DOCKER-USER` chain.
+
+**Sign-in rate limit and `X-Forwarded-For`.** mincio limits sign-in attempts per client address, taken from `X-Forwarded-For`. A proxy that replaces the header (Caddy's default) needs no setting. A proxy that appends to it (nginx's `$proxy_add_x_forwarded_for`) needs `TRUSTED_PROXIES`, or clients that send their own header all end up sharing one limit.
 
 ### Settings (`.env`)
 
@@ -35,6 +37,7 @@ If the reverse proxy runs on the same machine, it can reach mincio on `localhost
 | `PUBLIC_URL` | The HTTPS address people open, without a trailing slash, e.g. `https://mincio.example.org`. Sign-in, the AI connection and the Authentik redirect depend on it being exact. |
 | `BETTER_AUTH_SECRET` | 32+ random characters: `openssl rand -base64 32`. Keep it; changing it signs everyone out and breaks AI connections. |
 | `MINCIO_VERSION` | The release to run: `1.0.0` pins one exactly (recommended for a team), `1` follows the newest 1.x. Never `main` or `latest` for real work. |
+| `TRUSTED_PROXIES` | Optional: addresses or CIDR ranges of proxies that append to `X-Forwarded-For`, comma-separated (above). For one proxy on the same machine: `127.0.0.1`; with several in a chain, list each one before the last. Never a range your users are in. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional: sign-in with Authentik or another OIDC provider (below). |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Optional: where nightly backups go (default `/data/backups`) and how many to keep (default 7). |
 
@@ -42,7 +45,7 @@ After changing `.env`: `docker compose up -d`.
 
 ### Check it runs
 
-`https://<your domain>/health` answers `{"ok":true,"version":"1.0.0"}`. Point an uptime monitor at it (e.g. UptimeRobot) so someone hears when it is down.
+`https://<your domain>/health` answers `{"ok":true,"version":"1.0.0","sha":"<git commit>"}`, or status 503 with `"ok":false` when the database cannot be queried. Point an uptime monitor at it (e.g. UptimeRobot) so someone hears when it is down.
 
 ## Accounts
 

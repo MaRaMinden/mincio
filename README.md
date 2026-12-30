@@ -33,7 +33,9 @@ cp .env.example .env    # set PUBLIC_URL and BETTER_AUTH_SECRET (openssl rand -b
 docker compose up -d    # http://localhost:3000
 ```
 
-[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}` on port 3000 with data in the `mincio_data` volume. To run it for a team on a server, follow [docs/deploy.md](docs/deploy.md): HTTPS in front, a pinned version, backups off the machine, Authentik. [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
+Port 3000 is published on `127.0.0.1` only, so it can be reached from the same machine and nowhere else: remote access goes through a reverse proxy that does HTTPS. If the proxy runs on another machine, change the port line in `docker-compose.yml` (for example to `"<this machine's private address>:3000:3000"`) and firewall it, because Docker's published ports bypass `ufw`. If the proxy appends to `X-Forwarded-For` (nginx), set `TRUSTED_PROXIES` in `.env` ([.env.example](.env.example)).
+
+[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}` on `127.0.0.1:3000` with data in the `mincio_data` volume. To run it for a team on a server, follow [docs/deploy.md](docs/deploy.md): HTTPS in front, a pinned version, backups off the machine, Authentik. [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
 
 Update: `docker compose pull && docker compose up -d`. `MINCIO_VERSION` in `.env` picks the release: `1` (the default) follows the newest 1.x, `1.2.3` stays exactly there. Releases follow [SemVer](https://semver.org): patch versions fix bugs, minor versions add features (their database changes only add tables and columns), a major version may need manual steps and says so in its [release notes](https://github.com/MaRaMinden/mincio/releases). Prerelease tags such as `1.0.0-rc.1` never move `1` or `latest`. The running version is shown by `/health`.
 
