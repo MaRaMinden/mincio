@@ -241,6 +241,22 @@ test("AI-10: a list of 0 or 101 rows, or no list, is refused", async () => {
   }
 });
 
+// The MCP SDK refuses larger requests for every tool, before the tool runs.
+test("AI-10: a call over 4 MB is refused and creates nothing", async () => {
+  const { s, mcp, done } = await writer();
+  try {
+    const ids = await seed(s);
+    const before = stored(s);
+    const list = Array.from({ length: 45 }, (_, i) => ({ title: `${i}`, markdown: "x".repeat(100_000) }));
+    const result = await mcp.call("create_rows", { database_id: ids.funding, rows: list });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /must not exceed 4194304 bytes/);
+    assert.deepEqual(stored(s), before);
+  } finally {
+    await done();
+  }
+});
+
 test("AI-10: one call sends one change event for the database, and one for each database linked through a relation", async () => {
   const { s, mcp, done } = await writer();
   try {

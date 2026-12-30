@@ -239,7 +239,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 - unit: the response is identical to the complete `read_page` output for the same page.
 
-**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the seven tools below and the four of AI-7 as well as the three of AI-3. Read-only ones, and a browser session at `/mcp`, see only the three of AI-3, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. Cells count wherever they change: a link changes the relation cells of both rows (DB-3), and renaming or deleting an option or deleting a property changes every cell that held a value. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
+**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the seven tools below, the four of AI-7 and the one of AI-10 as well as the three of AI-3. Read-only ones, and a browser session at `/mcp`, see only the three of AI-3, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. Cells count wherever they change: a link changes the relation cells of both rows (DB-3), and renaming or deleting an option or deleting a property changes every cell that held a value. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
 
 | Tool | Input | Output |
 | --- | --- | --- |
@@ -253,7 +253,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); date as `YYYY-MM-DD` (DB-8); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell; the key "Name" sets the row's title. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
 
-- mcp: an API key with write access and an OAuth token with the `write` scope list the three tools of AI-3, the seven above and the four of AI-7; a read-only key, a token without `write` and a session list only the three, and calling a write tool with them fails with an error.
+- mcp: an API key with write access and an OAuth token with the `write` scope list the three tools of AI-3, the seven above, the four of AI-7 and the one of AI-10; a read-only key, a token without `write` and a session list only the three, and calling a write tool with them fails with an error.
 - mcp: `create_page` with a parent and Markdown that uses every PG-2 element creates the page, and `read_page` returns that Markdown as its body; `edit_page` with `append` adds to the end, and with `replace` swaps the body.
 - mcp: `create_row` and `update_row` set text, number, select (creating a new option) and relation cells by property name; `update_row` leaves properties it does not name unchanged; an unknown property, a bad number and a row of another database return their one-sentence errors.
 - mcp: `rename_page`, `move_page` and `trash_page` change the title, the place and the trash state; moving a page under itself is refused; the trashed page comes back with Restore, and no tool deletes permanently.
@@ -306,6 +306,19 @@ Errors follow AI-3, for example "The text you gave to find occurs 3 times; inclu
 - unit: what people type while an edit is under way, in other paragraphs and in the same one, is kept.
 - e2e: while a person types in the first paragraph of a page, `replace_text` on its last paragraph shows within 1 s, and the person's typing is kept.
 - unit: `replace_text` and `replace_section` set the AI marker like other AI edits; a later edit by a person clears it.
+
+**AI-10 · Many rows at once** (M5). Credentials with write access (AI-6) also see `create_rows`, so that moving existing data into mincio takes one call instead of hundreds.
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| `create_rows` | `database_id`; `rows`: a list of 1–100 items, each `{title, cells (optional), markdown (optional)}` as in `create_row` | `Created N rows in [Database](/p/<id>):` followed by one `- [Title](/p/<id>)` line per row, in input order |
+
+Each item follows the rules of `create_row` (cell values, property names ignoring case, Markdown as in PG-3). The call is all-or-nothing, like AI-7: every item is checked first, its Markdown included, and if any is invalid, nothing is created and the error names the first such item, for example "Row 37 ('Stiftung X'): unknown property 'Frist'. Properties: Name, Status, Deadline." (the title shortened to 60 characters). The rows and cells are then created in one transaction, and the bodies are written afterwards. If a body cannot be written then, its row stays: the answer says which rows have no body (and marks their lines "(no body)"), and that they must not be created again. Rows appear in the table in input order, and open tables reload once for the whole call (CO-3), not once per row; a database linked through a relation reloads once too (DB-3). A new select option used by several rows is created once, with the first spelling. Relation cells can point only to rows that existed before the call; links between rows of the same call need a second step with `update_row`, using the ids from the output. The output always lists every row, however long: the 8,000 characters of NF-5 are for reading. As for every tool, a request may be at most 4 MB; the server refuses a larger one, so long bodies go into several calls.
+
+- mcp: an API key with write access lists `create_rows`; a read-only key and a session don't, and calling it fails with an error.
+- mcp: `create_rows` with 100 rows with text, number, select (a new option) and relation cells and Markdown bodies creates them all in input order, and the output lists each with its id.
+- mcp: a call whose 37th row has an unknown property returns one error naming row 37 and creates no row; a list of 0 or 101 rows is refused.
+- unit: one `create_rows` call sends one change event for the database, records the credential's user on every row and sets the AI marker on each.
 
 ## Non-functional requirements
 
@@ -458,7 +471,7 @@ Node.js process (one Docker container)
    - Hono HTTP API: REST, images, sign-in (Better Auth)
    - Hocuspocus: Yjs page documents, named cursors
    - Change events: one SSE stream per browser
-   - MCP server: 3 read tools, plus 11 write tools for keys and apps allowed to write
+   - MCP server: 3 read tools, plus 12 write tools for keys and apps allowed to write
    |                                    \
    v                                     -> Authentik (optional OIDC sign-in)
 SQLite database file: pages, properties, cell values, relations, views,

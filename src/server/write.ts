@@ -1,7 +1,7 @@
 import type { Hocuspocus } from "@hocuspocus/server";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
-import { MAX_TEXT, parseCell, type Property, type PropertyType } from "../shared/databases.ts";
+import { MAX_OPTION, MAX_TEXT, parseCell, type Property, type PropertyType } from "../shared/databases.ts";
 import { elementExtensions } from "../shared/elements.ts";
 import { markdownToDoc } from "../shared/markdown.ts";
 import { displayTitle, type Mutation } from "../shared/pages.ts";
@@ -94,6 +94,13 @@ function markerEvents(page: PageRecord): ChangeEvent[] {
 
 const isEmptyParagraph = (node: JSONContent | undefined) => node?.type === "paragraph" && !(node.content ?? []).length;
 
+/** Markdown as the page body's elements, checked against the schema. Throws on Markdown it cannot read, such as very deep nesting. */
+function convert(markdown: string): JSONContent[] {
+  const doc = markdownToDoc(markdown);
+  schema.nodeFromJSON(doc);
+  return (doc.content ?? []).filter((node) => !isEmptyParagraph(node));
+}
+
 /**
  * Writes Markdown into a page body through Hocuspocus. `append` keeps the body and adds the new
  * elements after it (an empty last paragraph is dropped first); `replace` swaps the whole body.
@@ -101,7 +108,7 @@ const isEmptyParagraph = (node: JSONContent | undefined) => node?.type === "para
  * AI-8: `replace_text` and `replace_section` find, check and change their part in one step on the live
  * document, so text that is not saved yet counts, and an error leaves the body as it was.
  */
-async function writeBody(w: Writer, page: PageRecord, edit: BodyEdit) {
+async function writeBody(w: Writer, page: PageRecord, edit: BodyEdit, converted?: JSONContent[]) {
   const { markdown, mode } = edit;
   const context: AiContext = { ai: w.aiName };
   const connection = await w.hocuspocus.openDirectConnection(page.id, context);
@@ -114,7 +121,7 @@ async function writeBody(w: Writer, page: PageRecord, edit: BodyEdit) {
         changed = applyEdit(fragment, blocks, mode === "replace_text" ? replaceText(blocks, edit.find, markdown) : replaceSection(blocks, edit.heading, markdown));
         return;
       }
-      const added = (markdownToDoc(markdown).content ?? []).filter((node) => !isEmptyParagraph(node));
+      const added = converted ?? convert(markdown);
       let content = added;
       if (mode === "append") {
         const current = (yXmlFragmentToProsemirrorJSON(fragment) as JSONContent).content ?? [];
@@ -154,8 +161,7 @@ function unknownProperty(name: string, names: string[]): MutationError {
  * The mutations that set `cells` (property name -> value) on a row of `databaseId`. Validates every
  * value first, so a bad one changes nothing. "Name" is the title.
  */
-function cellMutations(db: DB, rowId: string, databaseId: string, cells: Cells): Mutation[] {
-  const properties = listProperties(db, databaseId);
+function cellMutations(db: DB, rowId: string, databaseId: string, cells: Cells, properties: Property[] = listProperties(db, databaseId)): Mutation[] {
   const out: Mutation[] = [];
   for (const [name, value] of Object.entries(cells)) {
     if (isTitleName(name)) {
@@ -186,7 +192,7 @@ function cellText(property: Property, value: unknown): string | null {
         ? `${property.name} takes a number such as 12 or -3.5, not '${text.slice(0, 40)}'; send null to empty it.`
         : property.type === "date"
           ? `${property.name} takes a date as YYYY-MM-DD, such as 2027-03-01, not '${text.slice(0, 40)}'; send null to empty it.`
-          : `${property.name} takes at most ${MAX_TEXT.toLocaleString("en")} characters; send a shorter value.`,
+          : `${property.name} takes at most ${(property.type === "select" ? MAX_OPTION : MAX_TEXT).toLocaleString("en")} characters; send a shorter value.`,
     );
   }
   return text;
@@ -220,12 +226,118 @@ export async function createPage(w: Writer, input: { title: string; parent_id?: 
   return `Created ${link(w.db, id)}.`;
 }
 
-export async function createRow(w: Writer, input: { database_id: string; title: string; cells?: Cells; markdown?: string }): Promise<string> {
-  const database = liveDatabase(w.db, input.database_id);
-  const id = uuidv7();
-  apply(w, [{ type: "row.create", id, databaseId: database.id, title: input.title }, ...cellMutations(w.db, id, database.id, input.cells ?? {})]);
-  if (input.markdown) await writeBody(w, live(w.db, id), { markdown: input.markdown, mode: "replace" });
-  return `Created ${link(w.db, id)} in ${link(w.db, database.id)}.`;
+/** A row to create, as `create_row` and each item of `create_rows` give it. */
+export type RowInput = { title: string; cells?: Cells; markdown?: string };
+/** One item of `create_rows`, checked against its schema: the row, or a sentence that says what is wrong. */
+export type ParseRow = (item: unknown) => { row: RowInput } | { error: string };
+
+const BAD_MARKDOWN = "its markdown cannot be converted; simplify it, for example with fewer lists or quotes inside each other.";
+
+/** AI-10: lets other requests run between two items of a long call. */
+const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** A title in an error: on one line, shortened and as text. */
+const shortTitle = (title: string) => {
+  const line = title.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return markdownText(line.length > 60 ? `${line.slice(0, 60)}…` : line);
+};
+
+/** AI-10: names the item an error is about: "Row 37 ('Stiftung X'): unknown property …". */
+function rowError(index: number, item: unknown, message: string): MutationError {
+  const title = (item as { title?: unknown } | null)?.title;
+  const name = typeof title === "string" && title.trim() ? ` ('${shortTitle(title)}')` : "";
+  return new MutationError(400, `Row ${index + 1}${name}: ${message.replace(/^Unknown /, "unknown ")}`);
+}
+
+/** The body as page elements, or null for no body; `error` when it cannot be converted. */
+function convertBody(markdown: string | undefined): { body: JSONContent[] | null } | { error: string } {
+  if (!markdown) return { body: null };
+  try {
+    return { body: convert(markdown) };
+  } catch {
+    return { error: BAD_MARKDOWN };
+  }
+}
+
+type CheckedRow = RowInput & { body: JSONContent[] | null };
+
+/**
+ * AI-6, AI-10: creates rows with their cells in one transaction, then writes their bodies one after
+ * another. Cells are checked here, before anything is written; `name` words the error of one row.
+ * A body that cannot be written leaves its row standing: the returned indexes say which.
+ */
+async function insertRows(w: Writer, databaseId: string, rows: CheckedRow[], name: (error: MutationError, index: number) => MutationError, invalid?: MutationError) {
+  const database = liveDatabase(w.db, databaseId);
+  const properties = listProperties(w.db, database.id);
+  // Rows of one call can share a creation time, and the table then orders them by id (DB-5), so the ids ascend.
+  const ids = rows.map(() => uuidv7()).sort();
+  const rowOf: number[] = [];
+  const mutations = rows.flatMap(({ title, cells }, index) => {
+    const id = ids[index]!;
+    let own: Mutation[];
+    try {
+      own = [{ type: "row.create", id, databaseId: database.id, title }, ...cellMutations(w.db, id, database.id, cells ?? {}, properties)];
+    } catch (error) {
+      throw error instanceof MutationError ? name(error, index) : error;
+    }
+    rowOf.push(...own.map(() => index));
+    return own;
+  });
+  // The first item that failed its own checks comes after the rows before it: their errors are reported first.
+  if (invalid) throw invalid;
+  apply(w, mutations, (message, index) => name(new MutationError(400, `${message}.`), rowOf[index]!).message);
+
+  const withoutBody: number[] = [];
+  for (const [index, { markdown, body }] of rows.entries()) {
+    if (!body) continue;
+    await pause();
+    try {
+      await writeBody(w, live(w.db, ids[index]!), { markdown: markdown!, mode: "replace" }, body);
+    } catch (error) {
+      console.error(error);
+      withoutBody.push(index);
+    }
+  }
+  return { database, ids, withoutBody };
+}
+
+export async function createRow(w: Writer, input: { database_id: string } & RowInput): Promise<string> {
+  liveDatabase(w.db, input.database_id);
+  const converted = convertBody(input.markdown);
+  if ("error" in converted) throw new MutationError(400, converted.error.replace(/^its/, "Its"));
+  const { database, ids, withoutBody } = await insertRows(w, input.database_id, [{ ...input, ...converted }], (error) => error);
+  const created = `Created ${link(w.db, ids[0]!)} in ${link(w.db, database.id)}.`;
+  return withoutBody.length ? `${created} Its body could not be written; do not create the row again, add the text with edit_page.` : created;
+}
+
+/** AI-10. Every item is checked before the first row is written; the first invalid one is named. */
+export async function createRows(w: Writer, input: { database_id: string; rows: unknown[] }, parse: ParseRow): Promise<string> {
+  liveDatabase(w.db, input.database_id);
+  const rows: CheckedRow[] = [];
+  let invalid: MutationError | undefined;
+  for (const [index, item] of input.rows.entries()) {
+    // Converting long Markdown takes a while; others are served in between.
+    await pause();
+    const parsed = parse(item);
+    const checked = "error" in parsed ? parsed : convertBody(parsed.row.markdown);
+    if ("error" in checked) {
+      invalid = rowError(index, item, checked.error);
+      // This item's cells are not checked, but the rows before it are, below.
+      break;
+    }
+    rows.push({ ...(parsed as { row: RowInput }).row, ...checked });
+  }
+  const { database, ids, withoutBody } = await insertRows(w, input.database_id, rows, (error, index) => rowError(index, input.rows[index], error.message), invalid);
+
+  const lines = ids.map((id, index) => `- ${link(w.db, id)}${withoutBody.includes(index) ? " (no body)" : ""}`);
+  const numbers = withoutBody.map((i) => i + 1);
+  const failed =
+    numbers.length === 0
+      ? []
+      : [
+          `The rows exist, but the ${numbers.length === 1 ? `body of row ${numbers[0]}` : `bodies of rows ${numbers.join(", ")}`} could not be written; do not create them again, add the text with edit_page.`,
+        ];
+  return [`Created ${ids.length} ${ids.length === 1 ? "row" : "rows"} in ${link(w.db, database.id)}:`, ...failed, ...lines].join("\n");
 }
 
 export async function editPage(w: Writer, input: { id: string } & BodyEdit): Promise<string> {

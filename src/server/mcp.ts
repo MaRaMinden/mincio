@@ -5,7 +5,7 @@ import type { DB } from "./db.ts";
 import { MutationError } from "./pages.ts";
 import { VERSION } from "./version.ts";
 import { pageMarkdown, queryDatabaseMarkdown, ReadError, searchMarkdown, sliceText, topLevelMarkdown } from "./read.ts";
-import { addProperty, createDatabase, createPage, createRow, editPage, movePage, renameOption, renamePage, renameProperty, trashPage, updateRow, type BodyEdit, type Writer } from "./write.ts";
+import { addProperty, createDatabase, createPage, createRow, createRows, editPage, movePage, renameOption, renamePage, renameProperty, trashPage, updateRow, type BodyEdit, type ParseRow, type Writer } from "./write.ts";
 
 /**
  * AI-1: protocol revisions served at /mcp, newest first. Remove 2025-11-25 once
@@ -93,12 +93,28 @@ const createPageInput = z.object({
   parent_id: z.string({ error: PARENT_ID }).nullable().optional().describe("The parent page; leave it out for the top level."),
   markdown: markdown.optional().describe("The body as Markdown."),
 });
-const createRowInput = z.object({
-  database_id: z.string({ error: QUERY_DATABASE_ID }).describe("The database's id, from a /p/<id> link."),
+const rowFields = {
   title,
   cells: cells.optional(),
   markdown: markdown.optional().describe("The row's body as Markdown."),
+};
+const createRowInput = z.object({
+  database_id: z.string({ error: QUERY_DATABASE_ID }).describe("The database's id, from a /p/<id> link."),
+  ...rowFields,
 });
+
+// AI-10. The items are checked one by one in write.ts, so that an error can name the row.
+const MAX_ROWS = 100;
+const ROWS = `rows must be a list of 1 to ${MAX_ROWS} rows, each with a title and optionally cells and markdown; split more rows over several calls.`;
+const rowInput = z.object(rowFields, { error: "a row is an object with title, and optionally cells and markdown." });
+const rowList = <T extends z.ZodType>(item: T) => z.array(item, { error: ROWS }).min(1, { error: ROWS }).max(MAX_ROWS, { error: ROWS }).describe("The new rows, in the order they should have.");
+/** What the tool list shows AI apps: each item spelled out. */
+const createRowsInput = z.object({ database_id: createRowInput.shape.database_id, rows: rowList(rowInput) });
+const createRowsCheck = z.object({ database_id: createRowInput.shape.database_id, rows: rowList(z.unknown()) });
+const parseRow: ParseRow = (item) => {
+  const parsed = rowInput.safeParse(item);
+  return parsed.success ? { row: parsed.data } : { error: parsed.error.issues[0]?.message ?? "it is not a valid row." };
+};
 /** AI-6, AI-8. What each mode needs is checked in `editPageCheck`, with a sentence of its own. */
 const editPageInput = z.object({
   id: pageId.describe("A page or row."),
@@ -270,6 +286,14 @@ function registerWriteTools(server: McpServer, w: Writer) {
     "Add a row to a database: its title, cells by property name, and an optional Markdown body. Use read_page on the database to see its properties.",
     createRowInput,
     (input) => createRow(w, input),
+  );
+  register(
+    "create_rows",
+    "Add up to 100 rows to a database in one call; use this instead of many create_row calls. Each row has a title, cells by property name and an optional Markdown body, as in create_row. If any row is invalid, nothing is created and the error names it. Relation cells can only name rows that exist before the call: to link rows of the same call, set those cells afterwards with update_row, using the ids in the answer. One call may be at most 4 MB in total; send long bodies in several calls.",
+    createRowsCheck,
+    (input) => createRows(w, input, parseRow),
+    write,
+    createRowsInput,
   );
   register(
     "edit_page",
