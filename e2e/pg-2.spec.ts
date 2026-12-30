@@ -215,3 +215,123 @@ for (const firefox of [true, false]) {
     });
   }
 }
+
+// PG-2: writing on a new page (issue 91).
+const PLACEHOLDER = "Write, or type @ to link a page";
+const title = (page: Page) => page.getByLabel("Page title");
+const unique = (name: string) => `${name} ${Math.random().toString(36).slice(2, 8)}`;
+
+/** The text the CSS draws into the body's first block, such as the placeholder of an empty body. */
+const drawn = (page: Page) => body(page).locator(":scope > p").first().evaluate((p) => getComputedStyle(p, "::before").content);
+
+/** A new page with the given title, opened but with nothing typed into its body. */
+async function emptyPage(page: Page, name: string) {
+  await signIn(page);
+  await createPage(page, unique(name));
+  await expect(body(page)).toBeVisible();
+}
+
+test("PG-2: Enter in the title moves the cursor to the start of the body, on pages and row pages; on a database it only leaves the title", async ({ page }) => {
+  await emptyPage(page, "Enter");
+  await expect(body(page)).toBeFocused();
+  await page.keyboard.type("world");
+  await title(page).press("Enter");
+  await expect(body(page)).toBeFocused();
+  await page.keyboard.type("Hello ");
+  await expect(body(page)).toHaveText("Hello world");
+
+  await page.getByRole("button", { name: "+ New database" }).click();
+  await expect(title(page)).toHaveValue("");
+  await title(page).fill(unique("Enter database"));
+  await title(page).press("Enter");
+  await expect(title(page)).not.toBeFocused();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
+
+  await page.getByRole("button", { name: "+ New row" }).first().click();
+  await expect(title(page)).toHaveValue("");
+  await title(page).fill("A row");
+  await title(page).press("Enter");
+  await expect(body(page)).toBeFocused();
+  await page.keyboard.type("Row text");
+  await expect(body(page)).toHaveText("Row text");
+});
+
+test("PG-2: Enter pressed before the editor has loaded still gets the cursor there, unless the user went elsewhere", async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/assets\/Editor-.*\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "+ New page" }).click();
+  await title(page).fill(unique("Slow editor"));
+  await title(page).press("Enter");
+  await expect(title(page)).not.toBeFocused();
+  await expect(body(page)).toHaveCount(0);
+  release();
+  await expect(body(page)).toBeFocused();
+
+  // Gone elsewhere: back into the title before the editor is there.
+  const context = await page.context().browser()!.newContext();
+  const other = await context.newPage();
+  await signIn(other);
+  let releaseOther = () => {};
+  const heldOther = new Promise<void>((resolve) => (releaseOther = resolve));
+  await other.route(/\/assets\/Editor-.*\.js$/, async (route) => {
+    await heldOther;
+    await route.continue();
+  });
+  await other.getByRole("button", { name: "+ New page" }).click();
+  await title(other).fill(unique("Gone elsewhere"));
+  await title(other).press("Enter");
+  await title(other).click();
+  releaseOther();
+  await expect(body(other)).toBeVisible();
+  await other.waitForTimeout(500);
+  await expect(title(other)).toBeFocused();
+  await context.close();
+});
+
+test("PG-2: an empty body shows a placeholder that never becomes part of the page", async ({ page, browser }) => {
+  await emptyPage(page, "Placeholder");
+  await expect.poll(() => drawn(page)).toContain(PLACEHOLDER);
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+
+  // A second browser, whose cursor in the empty body leaves the placeholder where it is.
+  const context = await browser.newContext();
+  const b = await context.newPage();
+  await signIn(b, "e2e-coeditor-account.json");
+  await b.goto(`/p/${id}`);
+  await body(b).click();
+  await expect(page.locator(".collaboration-carets__caret")).toHaveCount(1);
+  expect(await drawn(page)).toContain(PLACEHOLDER);
+  await expect(body(b)).not.toContainText(PLACEHOLDER);
+
+  await body(page).click();
+  await page.keyboard.type("x");
+  await expect.poll(() => drawn(page)).toBe("none");
+  await expect(body(b)).toHaveText(/^x/);
+  await expect.poll(() => drawn(b)).toBe("none");
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => drawn(page)).toContain(PLACEHOLDER);
+  // Past the 2 s after which the body and its plain text are saved.
+  await page.waitForTimeout(2500);
+  expect(await (await page.request.get(`/api/pages/${id}.md`)).text()).not.toContain("type @ to link");
+  await context.close();
+});
+
+test("PG-2: a click anywhere below the text puts the cursor at the end of the body", async ({ page }) => {
+  await emptyPage(page, "Click below");
+  await body(page).click();
+  await page.keyboard.type("First");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Last line");
+  await title(page).click();
+  const box = (await body(page).boundingBox())!;
+  // Far under the editor, under its left edge: a click in the last line would land at its start.
+  await page.mouse.click(box.x + 2, page.viewportSize()!.height - 10);
+  await expect(body(page)).toBeFocused();
+  await page.keyboard.type(" end");
+  await expect(body(page).locator("p").last()).toHaveText("Last line end");
+});
