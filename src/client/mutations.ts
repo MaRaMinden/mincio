@@ -33,7 +33,6 @@ const needed = new WeakMap<Mutation, Mutation>();
 /**
  * CO-2: while offline, changes are refused, not queued. Returns whether the mutation was accepted.
  * DB-7: `onError` runs if the server later refuses it, so a cell can go back to its saved value.
-
  * DB-3: a mutation that `needs` an earlier one is never sent if that one fails.
  */
 export function enqueue(m: Mutation, options: { onError?: () => void; needs?: Mutation } = {}): boolean {
