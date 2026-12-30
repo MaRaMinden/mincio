@@ -43,12 +43,13 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - e2e: a move made in browser A appears in browser B within 1 s, without reloading.
 - e2e: hovering a sidebar row shows its ··· menu with its four actions, and the page bar has none.
 
-**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists (the checkbox centred on the first line of text), code blocks, dividers and images. Backspace in an empty list item turns it into a paragraph, on phone keyboards too. Any other pasted element becomes plain text.
+**PG-2 · Editor elements** (M1). The editor supports headings (levels 1–3), paragraphs, bold, italic, clickable links, bullet, numbered and task lists (the checkbox centred on the first line of text), code blocks, dividers and images. Backspace in an empty list item turns it into a paragraph, on phone keyboards too. Any other pasted element becomes plain text. Elements are only ever added: an element, mark or attribute is never removed or renamed without a server-side migration of the stored documents, because the editor deletes what its schema does not know.
 
 - e2e: each element can be created and is unchanged after a reload.
 - e2e: a task's checkbox is vertically centred on its first line of text.
 - e2e: a backspace that a phone keyboard sends only as an input event (Android keyboards do, in Firefox and Chrome) turns an empty bullet, numbered or task item into a paragraph, as the Backspace key does, and leaves the item above unchanged.
 - unit: pasting HTML that contains a `<script>` tag and a table yields only plain text and allowed elements.
+- unit: a stored document with every element, mark and attribute loads into the schema with nothing lost, and the test fails when an element is added without being added to that document.
 
 **PG-3 · Markdown input** (M1). Markdown shortcuts work while typing: ` #  `, ` ##  `, ` ###  `, ` -  `, ` 1.  `, ` []  `, three backticks, `---`, `**bold**` and `*italic*`. The typed characters convert into formatting at once and disappear, as in Notion; the editor never shows Markdown syntax. Pasted Markdown turns into the elements of PG-2.
 
@@ -281,9 +282,10 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - manual: a restore drill works: take a backup while the app runs, stop, swap the file, start, and the data is there.
 - manual (at the end of M3): on the team's instance, the host copies `BACKUP_DIR` off the machine every night.
 
-**DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails.
+**DS-2 · Migrations** (M0). Database migrations run at startup, in order, and the app refuses to start if one fails. A file with the line `-- foreign_keys: off` runs with foreign keys off (rebuilding a referenced table needs this) and fails if it leaves a broken reference.
 
 - unit: a broken migration file stops startup with an error naming the file.
+- unit: a marked migration rebuilds a referenced table and keeps its data and references; one that leaves a broken reference is rolled back completely; foreign keys are on again afterwards either way.
 - unit: a database whose `schema_migrations` holds a migration this build does not have (it was migrated by a newer version) stops startup with an error that names it and says how to roll back; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` starts anyway. This check runs before the pre-migration snapshot (DS-1).
 - unit: a new database, and one whose migrations are all known, start normally.
 
@@ -415,6 +417,7 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 | `views` | Saved views | `id`, `database_id`, `name`, `filters`, `sort` (JSON) |
 | `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
 | `pages_fts` | Search index (FTS5), kept in step by triggers | `id`, `title`, `plain_text` |
+| `pages_fts_map` | The rowid of each page in `pages_fts` | `id`, `page_id` |
 | `purged_pages` | IDs of pages, rows and properties deleted permanently, so a create sent again cannot bring them back (CO-4) | `id` |
 | `schema_migrations` | Migrations already applied (DS-2) | Managed by the migration runner |
 | Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens | Managed by Better Auth |

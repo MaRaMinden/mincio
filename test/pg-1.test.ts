@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compareTitles, displayTitle, moveTargets, type TreePage } from "../src/shared/pages.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { signedIn as baseSignedIn } from "./helpers.ts";
+import { listTree } from "../src/server/pages.ts";
+import { queryPlan, setup, signedIn as baseSignedIn } from "./helpers.ts";
 
 async function signedIn() {
   const instance = await baseSignedIn("pg@example.org", "Pat");
@@ -75,4 +76,11 @@ test("PG-1: a tree change sends a change event to open streams", async () => {
   assert.match(received, /data: \{"type":"tree"\}/);
   controller.abort();
   await reader.cancel().catch(() => {});
+});
+
+test("PG-1: the tree is read from a covering index, already in order, past none of the page bodies", () => {
+  const { db } = setup();
+  const plan = queryPlan(db, () => listTree(db));
+  assert.match(plan, /pages USING COVERING INDEX/);
+  assert.doesNotMatch(plan, /TEMP B-TREE/);
 });

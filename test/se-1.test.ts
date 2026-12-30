@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { copyFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { openDatabase, type DB } from "../src/server/db.ts";
+import { migrate } from "../src/server/migrate.ts";
 import { applyMutation } from "../src/server/pages.ts";
-import { running, type Running } from "./helpers.ts";
+import { searchHits } from "../src/server/read.ts";
+import { ROOT, running, tempDir, type Running } from "./helpers.ts";
 
 type Hit = { id: string; kind: string; title: string; parentTitle: string | null; snippet?: string };
 type Result = { titles: Hit[]; text: Hit[] };
@@ -103,4 +108,76 @@ test("SE-1: a snippet has at most 200 characters and surrounds the match", async
 test("SE-1: an empty or blank query returns no hits", async () => {
   assert.deepEqual(await search(""), { titles: [], text: [] });
   assert.deepEqual(await search("   "), { titles: [], text: [] });
+});
+
+const MIGRATIONS = join(ROOT, "migrations");
+
+/** A database as the previous release left it (migrations up to 0008), with a few pages. */
+function beforeSearchMap(): DB {
+  const old = tempDir("mig");
+  for (const file of readdirSync(MIGRATIONS)) if (file < "0009") copyFileSync(join(MIGRATIONS, file), join(old, file));
+  const db = openDatabase(tempDir("data"));
+  migrate(db, old);
+  const insert = db.prepare("insert into pages (id, kind, title, plain_text, deleted_at, created_at, updated_at) values (?, 'page', ?, ?, ?, 'now', 'now')");
+  insert.run("a", "Alpha", "zebra crossing", null);
+  insert.run("b", "Beta", "", null);
+  insert.run("c", "Gamma", "trashed zebra", "now");
+  // A gap in the rowids of pages, so they cannot stand in for the map's keys.
+  insert.run("x", "Gone", "", null);
+  insert.run("d", "Delta", "last one", null);
+  db.prepare("delete from pages where id = 'x'").run();
+  return db;
+}
+
+const index = (db: DB) => db.prepare("select id, title, plain_text from pages_fts order by id").all();
+const found = (db: DB, q: string) => searchHits(db, q, 10).map((h) => h.id);
+const inStep = (db: DB) => {
+  assert.deepEqual(index(db), db.prepare("select id, title, plain_text from pages order by id").all());
+  assert.deepEqual(
+    db.prepare("select rowid as key, id from pages_fts order by rowid").all(),
+    db.prepare("select id as key, page_id as id from pages_fts_map order by id").all(),
+  );
+};
+
+test("SE-1: migrating a populated database keeps the search contents and keys them by the map", () => {
+  const db = beforeSearchMap();
+  const before = index(db);
+  migrate(db, MIGRATIONS);
+  assert.deepEqual(index(db), before);
+  assert.deepEqual(found(db, "zebra"), ["a"]);
+  inStep(db);
+});
+
+test("SE-1: the search index follows edits, renames, new pages and permanent deletes, also after VACUUM", () => {
+  const db = beforeSearchMap();
+  migrate(db, MIGRATIONS);
+  db.exec("vacuum");
+  db.prepare("update pages set plain_text = 'a giraffe' where id = 'a'").run();
+  assert.deepEqual([found(db, "zebra"), found(db, "giraffe")], [[], ["a"]]);
+  db.prepare("update pages set title = 'Okapi' where id = 'b'").run();
+  assert.deepEqual([found(db, "beta"), found(db, "okapi")], [[], ["b"]]);
+  db.prepare("delete from pages where id = 'a'").run();
+  assert.deepEqual(found(db, "giraffe"), []);
+  db.prepare("insert into pages (id, kind, title, created_at, updated_at) values ('e', 'page', 'Lemur', 'now', 'now')").run();
+  assert.deepEqual(found(db, "lemur"), ["e"]);
+  inStep(db);
+});
+
+test("SE-1: saving a page without a change of title or text leaves the search index untouched", () => {
+  const db = beforeSearchMap();
+  migrate(db, MIGRATIONS);
+  const segments = () => db.prepare("select id, block from pages_fts_data order by id").all();
+  const before = segments();
+  db.prepare("update pages set title = title, plain_text = plain_text, doc = x'00', updated_at = 'later' where id = 'a'").run();
+  assert.deepEqual(segments(), before);
+});
+
+test("SE-1: no trigger deletes from the search index by id, which would scan all of it", () => {
+  const db = beforeSearchMap();
+  migrate(db, MIGRATIONS);
+  const triggers = db.prepare("select sql from sqlite_master where type = 'trigger' and tbl_name = 'pages'").pluck().all() as string[];
+  assert.equal(triggers.length, 3);
+  for (const sql of triggers) {
+    for (const statement of sql.split(";").filter((s) => /delete\s+from\s+pages_fts\b/i.test(s))) assert.match(statement, /where\s+rowid\b/i);
+  }
 });

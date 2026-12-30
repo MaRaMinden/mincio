@@ -1,0 +1,34 @@
+{
+  "type": "doc",
+  "content": [
+    { "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "One" }] },
+    { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Two" }] },
+    { "type": "heading", "attrs": { "level": 3 }, "content": [{ "type": "text", "text": "Three" }] },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "marks": [{ "type": "bold" }], "text": "bold" },
+        { "type": "hardBreak" },
+        { "type": "text", "marks": [{ "type": "italic" }], "text": "italic" },
+        {
+          "type": "text",
+          "marks": [{ "type": "link", "attrs": { "href": "https://example.com", "target": "_blank", "rel": "noopener noreferrer nofollow", "class": "external", "title": "Example" } }],
+          "text": "link"
+        }
+      ]
+    },
+    { "type": "bulletList", "content": [{ "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "bullet" }] }] }] },
+    {
+      "type": "orderedList",
+      "attrs": { "start": 3, "type": "a" },
+      "content": [{ "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "numbered" }] }] }]
+    },
+    {
+      "type": "taskList",
+      "content": [{ "type": "taskItem", "attrs": { "checked": true }, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "task" }] }] }]
+    },
+    { "type": "codeBlock", "attrs": { "language": "ts" }, "content": [{ "type": "text", "text": "const a = 1;" }] },
+    { "type": "horizontalRule" },
+    { "type": "image", "attrs": { "src": "/files/01900000-0000-7000-8000-000000000001", "alt": "A picture", "title": "Picture", "width": 320, "height": 200 } }
+  ]
+}

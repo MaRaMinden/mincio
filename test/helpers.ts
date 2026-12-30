@@ -213,3 +213,16 @@ export async function mcpClient(s: Running, credential: { bearer: string } | { c
     close: () => client.close(),
   };
 }
+
+/** How SQLite runs the last statement that `run` prepares on `db` (EXPLAIN QUERY PLAN), one line per step. */
+export function queryPlan(db: ReturnType<typeof openDatabase>, run: () => unknown, ...params: unknown[]): string {
+  const prepare = db.prepare;
+  let sql = "";
+  db.prepare = ((source: string) => prepare.call(db, (sql = source))) as typeof db.prepare;
+  try {
+    run();
+  } finally {
+    db.prepare = prepare;
+  }
+  return (db.prepare(`explain query plan ${sql}`).all(...params) as { detail: string }[]).map((r) => r.detail).join("\n");
+}

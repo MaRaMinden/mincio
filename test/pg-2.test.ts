@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { getSchema } from "@tiptap/core";
 import { DOMParser as PMParser, type Node as PMNode } from "@tiptap/pm/model";
@@ -52,4 +54,22 @@ test("PG-2: headings keep levels 1 to 3 and lists, tasks, code blocks and divide
   doc.descendants((n) => void seen.set(n.type.name, (seen.get(n.type.name) ?? 0) + 1));
   assert.equal(seen.get("heading"), 3);
   for (const name of ["bulletList", "orderedList", "taskList", "taskItem", "codeBlock", "horizontalRule"]) assert.equal(seen.get(name), 1, name);
+});
+
+test("PG-2: a stored document with every element, mark and attribute loads into the schema with nothing lost", () => {
+  const stored = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "pg-2-elements.json"), "utf8"));
+  const schema = getSchema(elementExtensions);
+  const doc = schema.nodeFromJSON(stored);
+  doc.check();
+  // Unknown attributes are dropped on load and new ones appear with their default: both change the JSON.
+  assert.deepEqual(JSON.parse(JSON.stringify(doc.toJSON())), stored);
+  const nodes = new Set<string>(["doc"]);
+  const marks = new Set<string>();
+  doc.descendants((node) => {
+    nodes.add(node.type.name);
+    for (const mark of node.marks) marks.add(mark.type.name);
+  });
+  const extend = "add it to test/fixtures/pg-2-elements.json";
+  assert.deepEqual([...nodes].sort(), Object.keys(schema.nodes).sort(), `a new element: ${extend}`);
+  assert.deepEqual([...marks].sort(), Object.keys(schema.marks).sort(), `a new mark: ${extend}`);
 });
