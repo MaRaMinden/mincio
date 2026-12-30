@@ -1,0 +1,140 @@
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers.ts";
+
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name !== "desktop", "database table, desktop only");
+});
+
+const id = () => {
+  const hex = Date.now().toString(16).padStart(12, "0") + "7" + Math.random().toString(16).slice(2, 5).padEnd(3, "0") + "8" + Math.random().toString(16).slice(2, 5).padEnd(3, "0") + Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+};
+
+async function mutate(page: Page, m: Record<string, unknown>) {
+  const res = await page.request.post("/api/mutations", { data: m });
+  expect(res.ok(), JSON.stringify(m)).toBe(true);
+}
+
+/** The local calendar day `n` days from today, as YYYY-MM-DD (the server runs on the same machine). */
+function day(n: number): string {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** How the browser writes a YYYY-MM-DD day. */
+const local = (page: Page, value: string) =>
+  page.evaluate((v) => {
+    const [y, m, d] = v.split("-").map(Number) as [number, number, number];
+    return new Date(y, m - 1, d).toLocaleDateString();
+  }, value);
+
+async function funding(page: Page, data: [string, string | null][]) {
+  await signIn(page);
+  const database = id();
+  const due = id();
+  await mutate(page, { type: "database.create", id: database, parentId: null, title: `Funding ${Math.random().toString(36).slice(2, 8)}` });
+  await mutate(page, { type: "property.create", id: due, databaseId: database, name: "Due", propertyType: "date" });
+  const rows: Record<string, string> = {};
+  for (const [title, value] of data) {
+    const row = (rows[title] = id());
+    await mutate(page, { type: "row.create", id: row, databaseId: database, title });
+    if (value !== null) await mutate(page, { type: "cell.set", rowId: row, propertyId: due, value });
+  }
+  return { database, due, rows };
+}
+
+test("DB-8: a saved view with \"before today\" shows only overdue rows", async ({ page }) => {
+  const { database, due } = await funding(page, [["Late", day(-2)], ["Now", day(0)], ["Next", day(5)], ["Open", null]]);
+  await mutate(page, { type: "view.create", id: id(), databaseId: database, name: "Overdue", filters: [{ property: due, op: "before", value: "today" }], sort: null });
+  await page.goto(`/p/${database}`);
+  const table = page.getByRole("table", { name: "Rows" });
+  await expect(table.getByRole("row")).toHaveCount(5);
+  await page.getByRole("tab", { name: "Overdue" }).click();
+  await expect(page.getByRole("button", { name: "Due before today", exact: true })).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table.getByRole("link", { name: "Late" })).toBeVisible();
+});
+
+test("DB-8: the filter editor offers a date, today and days from or ago", async ({ page }) => {
+  const { database } = await funding(page, [["Late", day(-2)], ["Now", day(0)], ["Next", day(5)], ["Far", day(60)]]);
+  await page.goto(`/p/${database}`);
+  const table = page.getByRole("table", { name: "Rows" });
+  await page.getByRole("button", { name: "+ Filter" }).click();
+  await page.getByRole("menuitem", { name: "Due" }).click();
+  const editor = page.getByRole("dialog", { name: "Filter Due" });
+  await editor.getByLabel("Operator").selectOption("before");
+  await editor.getByLabel("Value").selectOption("days from today");
+  await editor.getByLabel("Days").fill("30");
+  await expect(page.getByRole("button", { name: "Due before 30 days from today", exact: true })).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await editor.getByLabel("Value").selectOption("days ago");
+  await editor.getByLabel("Days").fill("1");
+  await expect(page.getByRole("button", { name: "Due before 1 day ago", exact: true })).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await editor.getByLabel("Value").selectOption("today");
+  await expect(page.getByRole("button", { name: "Due before today", exact: true })).toBeVisible();
+  await editor.getByLabel("Operator").selectOption("is");
+  await editor.getByLabel("Value").selectOption("a date");
+  await editor.getByLabel("Date", { exact: true }).fill(day(5));
+  await expect(page.getByRole("button", { name: `Due is ${await local(page, day(5))}`, exact: true })).toBeVisible();
+  await expect(table.getByRole("link", { name: "Next" })).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(2);
+});
+
+test("DB-8: picking a date in a cell's date picker saves it and shows it in the local format", async ({ page }) => {
+  await signIn(page);
+  const database = id();
+  await mutate(page, { type: "database.create", id: database, parentId: null, title: `Dates ${Math.random().toString(36).slice(2, 8)}` });
+  const row = id();
+  await mutate(page, { type: "row.create", id: row, databaseId: database, title: "Ann" });
+  await page.goto(`/p/${database}`);
+  await page.getByRole("button", { name: "+ Add property" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add property" });
+  await dialog.getByLabel("Property name").fill("Due");
+  await dialog.getByLabel("Type").selectOption("Date");
+  await dialog.getByRole("button", { name: "Add" }).click();
+
+  await page.getByRole("button", { name: "Due of Ann" }).click();
+  const cell = page.getByLabel("Due of Ann");
+  await expect(cell).toHaveAttribute("type", "date");
+  await cell.fill("2027-03-01");
+  await cell.press("Enter");
+  const shown = await local(page, "2027-03-01");
+  await expect(page.getByRole("button", { name: "Due of Ann" })).toHaveText(shown);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Due of Ann" })).toHaveText(shown);
+  await page.goto(`/p/${row}`);
+  await expect(page.getByLabel("Due of Ann")).toHaveValue("2027-03-01");
+});
+
+test("DB-8: typing a date saves once, an incomplete date keeps the saved one, and Escape restores it", async ({ page }) => {
+  const { rows } = await funding(page, [["Ann", "2027-03-01"]]);
+  await page.goto(`/p/${rows.Ann}`);
+  const cell = page.getByLabel("Due of Ann");
+  await expect(cell).toHaveValue("2027-03-01");
+  let saves = 0;
+  page.on("request", (r) => r.url().endsWith("/api/mutations") && r.postData()?.includes("cell.set") && saves++);
+  const reloaded = async () => {
+    await page.reload();
+    return expect(page.getByLabel("Due of Ann"));
+  };
+
+  // Month, day and year, typed key by key: the year passes through 0002 on the way.
+  await cell.focus();
+  await page.keyboard.type("04152028");
+  await cell.press("Enter");
+  await (await reloaded()).toHaveValue("2028-04-15");
+  expect(saves).toBe(1);
+
+  // A cleared month makes the date incomplete: leaving the cell must not clear the saved one.
+  await cell.focus();
+  await page.keyboard.press("Backspace");
+  await page.getByLabel("Page title").click();
+  await expect(page.getByRole("alert")).toHaveText("Enter a complete date");
+  await cell.focus();
+  await cell.press("Escape");
+  await expect(cell).toHaveValue("2028-04-15");
+  await (await reloaded()).toHaveValue("2028-04-15");
+  expect(saves).toBe(1);
+});
