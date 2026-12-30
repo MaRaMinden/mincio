@@ -132,3 +132,195 @@ test("DB-3: a relation can point to its own database", async ({ page }) => {
   await expect(table.getByRole("group", { name: "Parent of B" }).getByRole("link", { name: "A" })).toBeVisible();
   await expect(table.getByRole("group", { name: `${contacts.title} of A` }).getByRole("link", { name: "B" })).toBeVisible();
 });
+
+// DB-3: the picker's keyboard use and "+ Create", and relation cells in the table (issue 91).
+
+/** Contacts with rows A and B, a Company column on them, and an open picker on A's row page. */
+async function openPicker(page: Page) {
+  await signIn(page);
+  const { contacts, companies } = await seed(page);
+  const company = id();
+  await mutate(page, { type: "relation.create", id: company, pairId: id(), databaseId: contacts.id, targetDatabaseId: companies.id, name: "Company" });
+  await page.goto(`/p/${contacts.rows.A}`);
+  const cell = page.getByRole("region", { name: "Properties" }).getByRole("group", { name: "Company of A" });
+  await cell.getByRole("button", { name: "Edit links" }).click();
+  const picker = page.getByRole("dialog", { name: "Company of A" });
+  const find = picker.getByLabel("Find a row");
+  await expect(picker.getByRole("checkbox")).toHaveCount(2);
+  return { contacts, companies, company, cell, picker, find };
+}
+
+const titles = async (page: Page, databaseId: string) =>
+  ((await (await page.request.get(`/api/databases/${databaseId}/rows`)).json()) as { rows: { title: string }[] }).rows.map((r) => r.title);
+
+/** The bodies of the mutations the page sends from now on. */
+function sentMutations(page: Page) {
+  const sent: { type: string }[] = [];
+  page.on("request", (r) => r.url().endsWith("/api/mutations") && sent.push(r.postDataJSON()));
+  return sent;
+}
+
+test("DB-3: in the picker the arrow keys move the highlight and Enter ticks and unticks", async ({ page }) => {
+  const { cell, picker, find } = await openPicker(page);
+  const current = picker.locator('[aria-current="true"]');
+  await expect(current).toHaveText("X");
+  await find.press("ArrowDown");
+  await expect(current).toHaveText("Y");
+  await find.press("ArrowDown");
+  await expect(current).toHaveText("Y");
+  await find.press("Enter");
+  await expect(picker.getByRole("checkbox", { name: "Y", exact: true })).toBeChecked();
+  await expect(cell.getByRole("link", { name: "Y" })).toBeVisible();
+  await expect(find).toBeFocused();
+  await find.press("Enter");
+  await expect(picker.getByRole("checkbox", { name: "Y", exact: true })).not.toBeChecked();
+  await expect(cell.getByRole("link")).toHaveCount(0);
+  await find.press("ArrowUp");
+  await expect(current).toHaveText("X");
+});
+
+test("DB-3: with no exact match the picker offers to create the row and link it; a double Enter creates one row", async ({ page }) => {
+  const { companies, cell, picker, find } = await openPicker(page);
+  const create = picker.getByRole("button", { name: /^\+ Create / });
+  await expect(create).toHaveCount(0);
+  await find.fill(" x ");
+  await expect(picker.getByRole("checkbox")).toHaveCount(1);
+  await expect(create).toHaveCount(0);
+
+  await find.fill("  Acme ");
+  await expect(create).toHaveText(`+ Create 'Acme' in ${companies.title}`);
+  await expect(picker.locator('[aria-current="true"]')).toHaveText(`+ Create 'Acme' in ${companies.title}`);
+  const sent = sentMutations(page);
+  await find.press("Enter");
+  await find.press("Enter");
+  await expect(picker.getByRole("checkbox", { name: "Acme", exact: true })).toBeChecked();
+  await expect(create).toHaveCount(0);
+  await expect(cell.getByRole("link", { name: "Acme" })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(picker.getByRole("checkbox", { name: "Acme", exact: true })).toBeChecked();
+  expect(sent.map((m) => m.type)).toEqual(["row.create", "relation.link"]);
+  expect((await titles(page, companies.id)).filter((t) => t === "Acme")).toHaveLength(1);
+
+  // With matches that are not exact, "+ Create" is last and the arrows reach it.
+  await find.fill("Acm");
+  await expect(picker.getByRole("listitem")).toHaveCount(2);
+  await find.press("ArrowDown");
+  await find.press("Enter");
+  await expect(cell.getByRole("link", { name: "Acm", exact: true })).toBeVisible();
+});
+
+test("DB-3: offline, creating from the picker sends neither the row nor the link", async ({ page, context }) => {
+  const { companies, picker, find } = await openPicker(page);
+  await find.fill("Nowhere");
+  const sent = sentMutations(page);
+  await context.setOffline(true);
+  await find.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("You are offline. The change was not saved.");
+  await expect(picker.getByRole("checkbox")).toHaveCount(0);
+  await context.setOffline(false);
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  expect(await titles(page, companies.id)).not.toContain("Nowhere");
+});
+
+test("DB-3: when the server refuses a new row from the picker, no link is sent", async ({ page }) => {
+  const { cell, picker, find } = await openPicker(page);
+  await page.route("**/api/mutations", async (route) => {
+    if (route.request().postDataJSON().type !== "row.create") return route.continue();
+    // Late enough for the link to be waiting behind it.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fulfill({ status: 400, json: { error: "The database for this row is full." } });
+  });
+  const sent = sentMutations(page);
+  await find.fill("Refused");
+  await find.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(/The database for this row is full\./);
+  await expect(picker.getByRole("checkbox", { name: "Refused" })).toHaveCount(0);
+  await expect(picker.getByRole("button", { name: /^\+ Create / })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("alert")).toHaveText(/The database for this row is full\./);
+  expect(sent.map((m) => m.type)).toEqual(["row.create"]);
+  await expect(cell.getByRole("link")).toHaveCount(0);
+});
+
+test("DB-3: when the server refuses a link, its box is unticked again", async ({ page }) => {
+  const { picker, find } = await openPicker(page);
+  await page.route("**/api/mutations", (route) => route.fulfill({ status: 400, json: { error: "That link is not possible." } }));
+  await find.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(/That link is not possible\./);
+  await expect(picker.getByRole("checkbox", { name: "X", exact: true })).not.toBeChecked();
+});
+
+/** Contacts whose row A links to two companies with long names; row B links to none. */
+async function linkedTable(page: Page) {
+  await signIn(page);
+  const { contacts, companies } = await seed(page);
+  const company = id();
+  await mutate(page, { type: "relation.create", id: company, pairId: id(), databaseId: contacts.id, targetDatabaseId: companies.id, name: "Company" });
+  for (const [rowId, title] of [[companies.rows.X, "Amalgamated Widget Works of Hamburg"], [companies.rows.Y, "Baltic Sea Timber Cooperative"]] as const) {
+    await mutate(page, { type: "page.rename", id: rowId, title });
+    await mutate(page, { type: "relation.link", propertyId: company, rowId: contacts.rows.A, targetRowId: rowId });
+  }
+  await page.goto(`/p/${contacts.id}`);
+  const table = page.getByRole("table", { name: "Rows" });
+  return { table, a: table.getByRole("group", { name: "Company of A" }), b: table.getByRole("group", { name: "Company of B" }) };
+}
+
+const opacity = (l: import("@playwright/test").Locator) => l.evaluate((e) => getComputedStyle(e).opacity);
+
+test("DB-3: relation cells show accent links with the comma after each, and Edit on row hover and keyboard focus without moving anything", async ({ page }) => {
+  const { table, a, b } = await linkedTable(page);
+  const links = a.getByRole("link");
+  await expect(links).toHaveCount(2);
+  expect(await links.first().evaluate((e) => getComputedStyle(e).color)).toBe("rgb(59, 111, 212)");
+  // Each item is one unbreakable start: the comma follows its own link, none leads the next.
+  const items = await links.evaluateAll((all) => all.map((l) => l.parentElement!.textContent));
+  expect(items).toEqual(["Amalgamated Widget Works of Hamburg,", "Baltic Sea Timber Cooperative"]);
+
+  const edit = a.getByRole("button", { name: "Edit links" });
+  const add = b.getByRole("button", { name: "Edit links" });
+  await page.mouse.move(0, 0);
+  expect(await opacity(edit)).toBe("0");
+  expect(await opacity(add)).toBe("0");
+  const row = table.getByRole("row").filter({ has: page.getByRole("link", { name: "A", exact: true }) });
+  const before = [await row.boundingBox(), await a.boundingBox()];
+  await row.hover();
+  expect(await opacity(edit)).toBe("1");
+  expect(await opacity(add)).toBe("0");
+  expect([await row.boundingBox(), await a.boundingBox()]).toEqual(before);
+  await page.mouse.move(0, 0);
+
+  await links.last().focus();
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
+  expect(await opacity(edit)).toBe("1");
+  expect([await row.boundingBox(), await a.boundingBox()]).toEqual(before);
+});
+
+test("DB-3: a relation column is as wide as its links, so a short link and Edit share one line", async ({ page }) => {
+  await signIn(page);
+  const { contacts, companies } = await seed(page);
+  const company = id();
+  await mutate(page, { type: "relation.create", id: company, pairId: id(), databaseId: contacts.id, targetDatabaseId: companies.id, name: "Company" });
+  for (const target of [companies.rows.X, companies.rows.Y]) await mutate(page, { type: "relation.link", propertyId: company, rowId: contacts.rows.A, targetRowId: target });
+  await page.goto(`/p/${contacts.id}`);
+  const cell = page.getByRole("table", { name: "Rows" }).getByRole("group", { name: "Company of A" });
+  await expect(cell.getByRole("link")).toHaveCount(2);
+  const middle = async (l: import("@playwright/test").Locator) => {
+    const box = (await l.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const line = await middle(cell.getByRole("link").first());
+  expect(Math.abs((await middle(cell.getByRole("link").last())) - line)).toBeLessThan(5);
+  expect(Math.abs((await middle(cell.getByRole("button", { name: "Edit links" }))) - line)).toBeLessThan(5);
+});
+
+test("DB-3: on a touch screen Edit and + Link always show in relation cells", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 1000, height: 700 } });
+  const page = await context.newPage();
+  const { a, b } = await linkedTable(page);
+  await expect(a.getByRole("button", { name: "Edit links" })).toBeVisible();
+  expect(await opacity(a.getByRole("button", { name: "Edit links" }))).toBe("1");
+  expect(await opacity(b.getByRole("button", { name: "Edit links" }))).toBe("1");
+  await context.close();
+});

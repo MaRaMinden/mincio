@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, type PageStatus, type TreePage } from "../shared/pages.ts";
 import { api, ApiError, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
+import { useBodyFocus } from "./bodyFocus.ts";
 import { enqueue } from "./mutations.ts";
 import { DatabaseTable } from "./DatabaseTable.tsx";
 import { RowPage } from "./RowPage.tsx";
@@ -81,6 +82,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
   const navigate = useNavigate();
   const location = useLocation();
   const isDatabase = page.kind === "database";
+  const [bodyFocus, focusBody] = useBodyFocus();
   const path = ancestors(pages, page.id).reverse();
 
   return (
@@ -97,13 +99,13 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
       </header>
       <OfflineBanner kind={page.kind} />
       <article className={isDatabase ? "page page-database" : "page"}>
-        <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} />
+        <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} onEnter={isDatabase ? undefined : focusBody} />
         <AiMarker name={page.aiEditedBy} />
         {isDatabase ? (
           <DatabaseTable databaseId={page.id} />
         ) : (
           <Suspense fallback={null}>
-            <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} />
+            <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} focus={bodyFocus} />
           </Suspense>
         )}
       </article>
@@ -118,7 +120,7 @@ export function AiMarker({ name }: { name: string | null | undefined }) {
 }
 
 /** PG-1: renaming a page. Each change goes through the mutation queue; the sidebar follows as you type. */
-export function TitleInput({ page, autoFocus }: { page: { id: string; title: string }; autoFocus: boolean }) {
+export function TitleInput({ page, autoFocus, onEnter }: { page: { id: string; title: string }; autoFocus: boolean; onEnter?: () => void }) {
   const [draft, setDraft] = useState(page.title);
   const [focused, setFocused] = useState(false);
   // While the title is not being edited, it follows changes from other browsers.
@@ -136,7 +138,13 @@ export function TitleInput({ page, autoFocus }: { page: { id: string; title: str
       maxLength={500}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      onKeyDown={(e) => {
+        // PG-2: Enter leaves the title for the start of the body, where there is one.
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.currentTarget.blur();
+        onEnter?.();
+      }}
       onChange={(e) => {
         // CO-2: a rename refused while offline leaves the old title.
         if (enqueue({ type: "page.rename", id: page.id, title: e.target.value })) setDraft(e.target.value);

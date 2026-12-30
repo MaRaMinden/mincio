@@ -8,6 +8,7 @@ import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { Trash } from "./Trash.tsx";
+import { TrashedNotice } from "./TrashedNotice.tsx";
 import { connectEvents, dismissError, reloadTree, useTree } from "./tree.ts";
 
 type State = { status: "loading" } | { status: "signed-out" } | { status: "signed-in"; me: Me };
@@ -120,6 +121,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           />
         </Routes>
       </main>
+      <TrashedNotice />
     </div>
   );
 }

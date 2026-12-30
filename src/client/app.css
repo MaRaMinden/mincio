@@ -5,6 +5,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 a:hover { color: var(--accent-hover); }
 button { font: inherit; }
 
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .btn { padding: var(--space-2) 14px; border-radius: var(--radius-control); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; min-height: 40px; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 500; }
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -125,7 +126,10 @@ button { font: inherit; }
 .key-info { display: flex; flex-direction: column; min-width: 0; }
 .new-key { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--chip-border); border-radius: var(--radius-box); background: var(--accent-tint); }
 .new-key p { margin: 0; }
-.new-key input { font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
+.copy-field { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+.copy-field input, .copy-field textarea { flex: 1; min-width: 0; font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); }
+.copy-field textarea { font-family: var(--font-mono); font-size: var(--size-small); resize: vertical; overflow-wrap: anywhere; }
+.copy-field .error { flex-basis: 100%; }
 .consent .row { display: flex; gap: var(--space-3); }
 .consent-target { margin-top: calc(-1 * var(--space-2)); }
 .consent-warning { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-box); background: var(--table-header-bg); font-weight: 600; }
@@ -135,6 +139,8 @@ button { font: inherit; }
 /* Page body (CO-1): the collaborative editor and collaborators' named cursors. */
 .editor { outline: none; min-height: 200px; }
 .editor > :first-child { margin-top: 0; }
+/* PG-2: the placeholder of an empty body is drawn here, so it is never part of the document. */
+.editor-synced .editor > p.is-empty::before { content: "Write, or type @ to link a page"; position: absolute; color: var(--text-muted); pointer-events: none; }
 .editor p { margin: 0 0 var(--space-2); }
 .editor h1, .editor h2, .editor h3 { line-height: 1.3; margin: var(--space-5) 0 var(--space-2); }
 .editor h1 { font-size: var(--size-heading-1); }
@@ -176,6 +182,12 @@ button { font: inherit; }
   .tree-menu-button { opacity: 1; }
   .page { padding: var(--space-6) var(--space-4) 64px; }
 }
+
+/* PG-6: the line after a delete, above dialogs and the phone sidebar. */
+.trashed-notice { position: fixed; z-index: 40; bottom: var(--space-4); left: var(--space-4); right: var(--space-4); display: flex; justify-content: center; pointer-events: none; }
+.trashed-notice p { pointer-events: auto; margin: 0; max-width: 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box); box-shadow: var(--shadow-menu); }
+.trashed-notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trashed-notice .btn-link { color: var(--accent); font-weight: 500; }
 
 /* PG-6: the trash view */
 .trash-list { list-style: none; margin: 0; padding: 0; }
@@ -267,11 +279,23 @@ button { font: inherit; }
 .property-row .cell-date { align-items: center; }
 .property-row .cell-date > :first-child { flex: 0 1 11em; }
 .cell-relation { flex-direction: row; flex-wrap: wrap; align-items: baseline; }
-.relation-links { display: flex; flex-wrap: wrap; align-items: baseline; }
+.relation-links { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-1); }
 .relation-edit { padding: 0 var(--space-2); font-size: var(--size-small); }
+/* DB-3, UI-2: the column is as wide as the links side by side, up to --column-max; the table would otherwise squeeze it. */
+.table .relation-links { width: max-content; max-width: calc(var(--column-max) - 2 * var(--space-3)); }
+/* DB-3: accent links as on the row page; "Edit" keeps its place while hidden, so hovering moves nothing. */
+.table td .cell-relation a { color: var(--accent); font-weight: 400; text-decoration: underline; }
+.table td .cell-relation a:hover { color: var(--accent-hover); }
+.table .relation-edit { opacity: 0; }
+.table tr:hover .relation-edit, .table .relation-edit:focus-visible { opacity: 1; }
+@media (hover: none) { .table .relation-edit { opacity: 1; } }
+/* DB-3: the picker's highlighted match, moved with the arrow keys. */
+.link-list li[aria-current="true"] { background: var(--accent-tint); border-radius: var(--radius-control); }
+.link-option { padding-inline: var(--space-2); }
+.link-create { width: 100%; font: inherit; text-align: left; padding: var(--space-1) var(--space-2); background: none; border: none; color: var(--accent); cursor: pointer; overflow-wrap: anywhere; }
 .dialog-filter-input { font: inherit; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); }
 .link-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
-.link-option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; cursor: pointer; }
+.link-option { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-1); cursor: pointer; }
 .dialog-form { padding: var(--space-4); max-height: none; }
 .dialog-title { font-size: var(--size-heading-3); margin: 0 0 var(--space-3); }
 .dialog-body { display: flex; flex-direction: column; gap: var(--space-3); }

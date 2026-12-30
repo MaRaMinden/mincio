@@ -2,7 +2,7 @@
 // menu, and the dialogs to add, rename and delete properties and to edit select options.
 // DB-3 adds the relation cell, its link picker and the relation choice in "Add property"; DB-5 adds Move left and Move right to the header menu;
 // DB-7 refines how and when a cell saves (see `Cell`).
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
@@ -20,6 +20,7 @@ import { uuidv7 } from "../shared/uuid.ts";
 import { useRows } from "./databases.ts";
 import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
+import { moveToTrash } from "./TrashedNotice.tsx";
 import { useTree } from "./tree.ts";
 
 const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation", date: "Date" };
@@ -249,9 +250,10 @@ function RelationCell({ property, row, label }: { property: Property; row: CellR
     <span className="cell cell-relation" role="group" aria-label={label}>
       <span className="relation-links">
         {links.map((l, i) => (
+          // The comma belongs to the link before it, so no line starts with one.
           <span key={l.id}>
-            {i > 0 && ", "}
             <Link to={`/p/${l.id}`}>{displayTitle(l.title)}</Link>
+            {i < links.length - 1 && ","}
           </span>
         ))}
         <button type="button" className="btn-link relation-edit" aria-label="Edit links" onClick={() => setPicking(true)}>
@@ -279,7 +281,7 @@ export function RowMenu({ row }: { row: { id: string; title: string } }) {
       <button ref={button} type="button" className="btn-link row-menu-button" aria-label={`Actions for ${displayTitle(row.title)}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>⋯</button>
       {open && (
         <Menu onClose={() => setOpen(false)} style={at}>
-          <button type="button" role="menuitem" className="danger" onClick={() => enqueue({ type: "page.delete", id: row.id })}>Delete</button>
+          <button type="button" role="menuitem" className="danger" onClick={() => moveToTrash(row.id, displayTitle(row.title))}>Delete</button>
         </Menu>
       )}
     </div>
@@ -287,40 +289,108 @@ export function RowMenu({ row }: { row: { id: string; title: string } }) {
 }
 
 
-/** The rows of the target database, each a checkbox: ticking links the row and unticking removes the link, from either side (DB-3). */
+/**
+ * The rows of the target database, each a checkbox: ticking links the row and unticking removes the link, from either side (DB-3).
+ * The arrow keys move a highlight through the matches and Enter ticks or unticks it. When no title is exactly what was typed,
+ * the list ends with an entry that creates that row and links it.
+ */
 function LinkPicker({ property, row, label, links, onClose }: { property: Property; row: CellRow; label: string; links: LinkedRow[]; onClose: () => void }) {
   const target = property.relation!.targetDatabaseId;
   const { data } = useRows(target);
   const [filter, setFilter] = useState("");
-  // What was ticked a moment ago shows at once; the server's links replace it when they arrive.
+  const [highlight, setHighlight] = useState(0);
+  // Rows created here and what was ticked a moment ago show at once; the server's rows and links replace them when they arrive.
+  const [added, setAdded] = useState<{ id: string; title: string }[]>([]);
   const [pending, setPending] = useState<Record<string, boolean>>({});
-  useEffect(() => setPending({}), [links]);
   const linked = new Set(links.map((l) => l.id));
-  const needle = filter.trim().toLowerCase();
-  const rows = [...(data?.rows ?? [])]
-    .filter((r) => displayTitle(r.title).toLowerCase().includes(needle))
-    .sort(compareTitles);
+  const linkedKey = [...linked].sort().join(" ");
+  // What the server's links now say needs no longer be pending.
+  useEffect(() => setPending((p) => Object.fromEntries(Object.entries(p).filter(([id, on]) => linked.has(id) !== on))), [linkedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After "+ Create", Enter does nothing until the user types or moves again, so a double Enter cannot untick the new row.
+  const created = useRef(false);
+  const active = useRef<HTMLLIElement>(null);
+
+  const name = filter.trim();
+  const needle = name.toLowerCase();
+  const serverRows: { id: string; title: string }[] = data?.rows ?? [];
+  const all = [...serverRows, ...added.filter((a) => !serverRows.some((r) => r.id === a.id))];
+  const rows = all.filter((r) => displayTitle(r.title).toLowerCase().includes(needle)).sort(compareTitles);
+  const canCreate = !!data && name !== "" && !all.some((r) => displayTitle(r.title).trim().toLowerCase() === needle);
+  const current = Math.min(highlight, rows.length + (canCreate ? 1 : 0) - 1);
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest" });
+  }, [current]);
+
+  const forget = (id: string) => setPending(({ [id]: _, ...rest }) => rest);
 
   function toggle(targetRowId: string, on: boolean) {
     const type = on ? "relation.link" : "relation.unlink";
-    if (enqueue({ type, propertyId: property.id, rowId: row.id, targetRowId })) setPending({ ...pending, [targetRowId]: on });
+    if (enqueue({ type, propertyId: property.id, rowId: row.id, targetRowId }, { onError: () => forget(targetRowId) })) setPending((p) => ({ ...p, [targetRowId]: on }));
   }
 
+  function create() {
+    const id = uuidv7();
+    const newRow = { type: "row.create", id, databaseId: target, title: name } as const;
+    if (!enqueue(newRow, { onError: () => setAdded((a) => a.filter((r) => r.id !== id)) })) return;
+    created.current = true;
+    setAdded((a) => [...a, { id, title: name }]);
+    const link = { type: "relation.link", propertyId: property.id, rowId: row.id, targetRowId: id } as const;
+    if (enqueue(link, { needs: newRow, onError: () => forget(id) })) setPending((p) => ({ ...p, [id]: true }));
+  }
+
+  const ticked = (id: string) => pending[id] ?? linked.has(id);
+
+  function onKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      created.current = false;
+      const last = rows.length + (canCreate ? 1 : 0) - 1;
+      setHighlight(Math.max(0, Math.min(last, current + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      if (e.repeat || created.current) return;
+      const match = rows[current];
+      if (match) toggle(match.id, !ticked(match.id));
+      else if (canCreate) create();
+    }
+  }
+
+  const createLabel = `+ Create '${name}' in ${displayTitle(property.relation!.targetTitle)}`;
   return (
     <Dialog label={label} onClose={onClose}>
       <div className="dialog-body">
-        <input className="dialog-filter-input" aria-label="Find a row" placeholder={`Find a row of ${property.relation!.targetTitle || "the linked database"}`} value={filter} autoFocus onChange={(e) => setFilter(e.target.value)} />
+        <input
+          className="dialog-filter-input"
+          aria-label="Find a row"
+          placeholder={`Find a row of ${property.relation!.targetTitle || "the linked database"}`}
+          value={filter}
+          maxLength={500}
+          autoFocus
+          onChange={(e) => {
+            created.current = false;
+            setFilter(e.target.value);
+            setHighlight(0);
+          }}
+          onKeyDown={onKeyDown}
+        />
         <ul className="link-list">
-          {rows.map((r) => (
-            <li key={r.id}>
+          {rows.map((r, i) => (
+            <li key={r.id} ref={i === current ? active : undefined} aria-current={i === current ? "true" : undefined}>
               <label className="link-option">
-                <input type="checkbox" aria-label={displayTitle(r.title)} checked={pending[r.id] ?? linked.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />
+                <input type="checkbox" aria-label={displayTitle(r.title)} checked={ticked(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />
                 {displayTitle(r.title)}
               </label>
             </li>
           ))}
+          {canCreate && (
+            <li ref={current === rows.length ? active : undefined} aria-current={current === rows.length ? "true" : undefined}>
+              <button type="button" className="link-create" onClick={create}>{createLabel}</button>
+            </li>
+          )}
         </ul>
-        {data && rows.length === 0 && <p className="muted">{needle ? "No row matches." : "This database has no rows yet."}</p>}
+        {/* Says to a screen reader what the arrow keys are on. */}
+        <span className="visually-hidden" aria-live="polite">{filter || highlight ? (rows[current] ? displayTitle(rows[current]!.title) : canCreate ? createLabel : "") : ""}</span>
+        {data && rows.length === 0 && !canCreate && <p className="muted">{needle ? "No row matches." : "This database has no rows yet."}</p>}
         <div className="dialog-actions">
           <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
         </div>

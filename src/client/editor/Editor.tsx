@@ -2,13 +2,15 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { checkSession } from "../api.ts";
+import type { BodyFocus } from "../bodyFocus.ts";
 import { setCollabOnline } from "../connection.ts";
 import { editorExtensions } from "./extensions.ts";
 
 type User = { id: string; name: string };
+type Props = { pageId: string; user: User; navigate: (href: string) => void; focus: BodyFocus | null };
 
 /** CO-1: the collaborative page body. Loaded as its own chunk when a page opens (NF-1). */
-export default function Editor({ pageId, user, navigate }: { pageId: string; user: User; navigate: (href: string) => void }) {
+export default function Editor({ pageId, user, navigate, focus }: Props) {
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
 
   useEffect(() => {
@@ -35,10 +37,10 @@ export default function Editor({ pageId, user, navigate }: { pageId: string; use
     };
   }, [pageId]);
 
-  return provider ? <Body provider={provider} user={user} navigate={navigate} pageId={pageId} /> : null;
+  return provider ? <Body provider={provider} user={user} navigate={navigate} pageId={pageId} focus={focus} /> : null;
 }
 
-function Body({ provider, user, navigate, pageId }: { provider: HocuspocusProvider; user: User; navigate: (href: string) => void; pageId: string }) {
+function Body({ provider, user, navigate, pageId, focus }: Props & { provider: HocuspocusProvider }) {
   // The editor is not rebuilt when the router hands us a new navigate function.
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -46,10 +48,42 @@ function Body({ provider, user, navigate, pageId }: { provider: HocuspocusProvid
     {
       extensions: editorExtensions({ provider, user, pageId, navigate: (href) => navigateRef.current(href) }),
       editorProps: {
-        attributes: { role: "textbox", "aria-label": "Page body", "aria-multiline": "true", class: "editor" },
+        attributes: { role: "textbox", "aria-label": "Page body", "aria-multiline": "true", "aria-placeholder": "Write, or type @ to link a page", class: "editor" },
       },
     },
     [provider],
   );
-  return <EditorContent editor={editor} />;
+  // Until the body has arrived from the server, it only looks empty.
+  const [synced, setSynced] = useState(provider.synced);
+  useEffect(() => {
+    const done = () => setSynced(true);
+    if (provider.synced) done();
+    provider.on("synced", done);
+    return () => void provider.off("synced", done);
+  }, [provider]);
+
+  // PG-2: Enter in the title puts the cursor at the start of the body.
+  useEffect(() => {
+    if (!editor || !synced || !focus?.take()) return;
+    editor.commands.focus("start");
+    editor.view.focus(); // at once: the command waits a frame, and typing must not get lost
+  }, [editor, synced, focus]);
+
+  // PG-2: a click anywhere below the text puts the cursor at the end of the body.
+  useEffect(() => {
+    if (!editor) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const body = editor.view.dom;
+      // Only clicks on the body itself or on what surrounds it, not on anything beside or above it.
+      if (e.button !== 0 || !(e.target instanceof Node) || !e.target.contains(body)) return;
+      if (e.clientY <= (body.lastElementChild ?? body).getBoundingClientRect().bottom) return;
+      e.preventDefault();
+      editor.commands.focus("end");
+      editor.view.focus();
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [editor]);
+
+  return <EditorContent editor={editor} className={synced ? "editor-synced" : undefined} />;
 }

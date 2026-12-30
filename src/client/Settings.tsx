@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api.ts";
 
 const MIN_PASSWORD_LENGTH = 12;
@@ -9,6 +9,8 @@ export function Settings() {
   const [newPassword, setNewPassword] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // A key that was just created, while it is shown: it goes into the command above it too.
+  const [newKey, setNewKey] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -56,7 +58,8 @@ export function Settings() {
         )}
         <button className="btn btn-primary" type="submit" disabled={busy}>Change password</button>
       </form>
-      <ApiKeys />
+      <ConnectAi newKey={newKey} />
+      <ApiKeys created={newKey} setCreated={setNewKey} />
       <ConnectedApps />
       {/* AGPL-3.0 §13: people using mincio over the network can get its source. */}
       <p className="muted hint">
@@ -80,13 +83,58 @@ const canWrite = (key: KeyRow) => key.permissions?.workspace?.includes("write") 
 
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleDateString() : "never");
 
+/**
+ * A read-only text with a button that copies it. "Copied" only if it did: plain http has no
+ * navigator.clipboard, so there the selected text is copied the old way, or left selected to copy by hand.
+ */
+function CopyField({ label, what, value, lines = 1 }: { label: string; what: string; value: string; lines?: number }) {
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  useEffect(() => setResult(null), [value]);
+
+  async function copy() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    } catch {
+      field.current?.select();
+      ok = document.execCommand("copy");
+    }
+    setResult(ok ? "copied" : "failed");
+  }
+
+  const props = { ref: field, "aria-label": label, readOnly: true, value, onFocus: (e: { currentTarget: { select: () => void } }) => e.currentTarget.select() };
+  return (
+    <div className="copy-field">
+      {lines > 1 ? <textarea {...props} rows={lines} /> : <input {...props} />}
+      <button className="btn" type="button" aria-label={result === "copied" ? `Copied ${what}` : `Copy ${what}`} onClick={copy}>
+        {result === "copied" ? "Copied" : "Copy"}
+      </button>
+      {result === "failed" && <p className="error" role="alert">Copying did not work. The text is selected: press Ctrl+C (⌘C on a Mac).</p>}
+    </div>
+  );
+}
+
+// AI-2: what an AI app needs to connect: the MCP URL, and for Claude Code the whole command.
+function ConnectAi({ newKey }: { newKey: string | null }) {
+  const url = `${window.location.origin}/mcp`;
+  return (
+    <section className="settings-form" aria-labelledby="connect-heading">
+      <h2 id="connect-heading">Connect an AI app</h2>
+      <CopyField label="MCP URL" what="URL" value={url} />
+      <p className="muted hint">Chat apps: Add a custom connector with this URL, then click Allow.</p>
+      <p className="muted hint">Claude Code: run this command with an API key from below in place of <code>&lt;key&gt;</code>.</p>
+      <CopyField label="Claude Code command" what="command" lines={4} value={`claude mcp add --transport http mincio ${url} --header "Authorization: Bearer ${newKey ?? "<key>"}"`} />
+    </section>
+  );
+}
+
 // AI-2: personal API keys for Claude Code, local models and scripts. A key is shown once.
-function ApiKeys() {
+function ApiKeys({ created, setCreated }: { created: string | null; setCreated: (key: string) => void }) {
   const [keys, setKeys] = useState<KeyRow[]>([]);
   const [name, setName] = useState("");
   const [write, setWrite] = useState(false);
-  const [created, setCreated] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -103,7 +151,6 @@ function ApiKeys() {
       const body = write ? { name: name.trim(), metadata: { write: true } } : { name: name.trim() };
       const result = await api<{ key: string }>("/api/auth/api-key/create", { method: "POST", body: JSON.stringify(body) });
       setCreated(result.key);
-      setCopied(false);
       setName("");
       setWrite(false);
       await load();
@@ -122,18 +169,11 @@ function ApiKeys() {
     }
   }
 
-  async function copy() {
-    if (!created) return;
-    await navigator.clipboard?.writeText(created).catch(() => {});
-    setCopied(true);
-  }
-
   return (
     <section className="settings-form" aria-labelledby="api-keys-heading">
       <h2 id="api-keys-heading">API keys</h2>
       <p className="muted hint">
-        For Claude Code, local models and scripts: send the key as <code>Authorization: Bearer &lt;key&gt;</code> to{" "}
-        <code>{window.location.origin}/mcp</code>. A key can only read, unless you allow writing when you create it:
+        For Claude Code, local models and scripts, which send the key as <code>Authorization: Bearer &lt;key&gt;</code>. A key can only read, unless you allow writing when you create it:
         then the AI can also create and change pages and rows and move them to the trash. Its changes show “Edited by AI”.
       </p>
       <form className="settings-form" onSubmit={create}>
@@ -149,8 +189,7 @@ function ApiKeys() {
       {created && (
         <section className="new-key" aria-label="New key">
           <p>Copy this key now. You won’t see it again.</p>
-          <input aria-label="Your new key" readOnly value={created} onFocus={(e) => e.currentTarget.select()} />
-          <button className="btn" type="button" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+          <CopyField label="Your new key" what="key" value={created} />
         </section>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -175,7 +214,8 @@ type Consent = { id: string; clientId: string; scopes: string[] | string };
 
 // AI-2: the AI apps the user approved through OAuth; revoking ends their access on the next request.
 function ConnectedApps() {
-  const [apps, setApps] = useState<{ id: string; name: string; write: boolean }[]>([]);
+  // null until loaded, so "No apps connected yet" is only said when it is known.
+  const [apps, setApps] = useState<{ id: string; name: string; write: boolean }[] | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -208,8 +248,9 @@ function ConnectedApps() {
       <h2 id="apps-heading">Connected apps</h2>
       <p className="muted hint">AI apps you approved with “Allow”. They can read what you can see; those you also allowed changes can write.</p>
       {error && <p className="error" role="alert">{error}</p>}
+      {apps?.length === 0 && <p className="muted">No apps connected yet</p>}
       <ul className="key-list" aria-label="Connected apps">
-        {apps.map((app) => (
+        {apps?.map((app) => (
           <li key={app.id}>
             <span className="key-info">
               <span>{app.name}</span>

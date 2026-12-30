@@ -100,3 +100,62 @@ test("AI-2: the consent page shows the host the access is sent to, a warning, an
   await expect(page.getByText("Unverified app", { exact: false })).toBeVisible();
   await expect(page.getByText("Only allow this if you just started it from your AI app.")).toBeVisible();
 });
+
+// AI-2: "Connect an AI app" in settings (issue 91).
+const connect = (page: Page) => page.getByRole("region", { name: "Connect an AI app" });
+const command = (url: string, key: string) => `claude mcp add --transport http mincio ${url} --header "Authorization: Bearer ${key}"`;
+
+test("AI-2: settings show the MCP URL, the command and “No apps connected yet”, and copy them", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page);
+  await openSettings(page);
+  const url = `${baseURL}/mcp`;
+  await expect(connect(page).getByLabel("MCP URL")).toHaveValue(url);
+  await expect(connect(page)).toContainText("Add a custom connector with this URL, then click Allow");
+  await expect(connect(page).getByLabel("Claude Code command")).toHaveValue(command(url, "<key>"));
+  await expect(page.getByText("No apps connected yet")).toBeVisible();
+  // The section is above the keys and the apps.
+  const top = (name: string) => page.getByRole("heading", { name }).boundingBox().then((b) => b!.y);
+  expect(await top("Connect an AI app")).toBeLessThan(await top("API keys"));
+
+  await connect(page).getByRole("button", { name: "Copy URL" }).click();
+  await expect(connect(page).getByRole("button", { name: "Copied URL" })).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  await connect(page).getByRole("button", { name: "Copy command" }).click();
+  await expect(connect(page).getByRole("button", { name: "Copied command" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command(url, "<key>"));
+});
+
+test("AI-2: the command holds a new key only while the key is shown", async ({ page, baseURL }) => {
+  await signIn(page, "e2e-ai-account.json");
+  await openSettings(page);
+  const name = `Command ${Math.random().toString(36).slice(2, 8)}`;
+  await page.getByRole("textbox", { name: "Key name" }).fill(name);
+  await page.getByRole("button", { name: "Create key" }).click();
+  const key = await page.getByRole("textbox", { name: "Your new key" }).inputValue();
+  await expect(connect(page).getByLabel("Claude Code command")).toHaveValue(command(`${baseURL}/mcp`, key));
+  await page.reload();
+  await expect(connect(page).getByLabel("Claude Code command")).toHaveValue(command(`${baseURL}/mcp`, "<key>"));
+  await page.getByRole("list", { name: "API keys" }).getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "Revoke" }).click();
+});
+
+test("AI-2: without the clipboard API, “Copied” shows only if copying worked", async ({ page }) => {
+  // As on plain http, where the browser has no navigator.clipboard.
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined }));
+  await signIn(page);
+  await openSettings(page);
+  await page.evaluate(() => (document.execCommand = () => false));
+  await connect(page).getByRole("button", { name: "Copy command" }).click();
+  await expect(connect(page).getByRole("alert")).toContainText("Copying did not work");
+  await expect(connect(page).getByRole("button", { name: "Copied command" })).toHaveCount(0);
+  // The text is selected, ready to copy by hand.
+  const field = connect(page).getByLabel("Claude Code command");
+  expect(await field.evaluate((e: HTMLTextAreaElement) => e.value.slice(e.selectionStart, e.selectionEnd) === e.value)).toBe(true);
+
+  await page.evaluate(() => {
+    delete (document as { execCommand?: unknown }).execCommand;
+  });
+  await connect(page).getByRole("button", { name: "Copy command" }).click();
+  await expect(connect(page).getByRole("button", { name: "Copied command" })).toBeVisible();
+  await expect(connect(page).getByRole("alert")).toHaveCount(0);
+});

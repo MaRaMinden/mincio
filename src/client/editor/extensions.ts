@@ -3,7 +3,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Extension, type Extensions } from "@tiptap/react";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { elementExtensions } from "../../shared/elements.ts";
 import { MarkdownPaste } from "./markdown-paste.ts";
 import { PageLinks } from "./page-links.ts";
@@ -95,6 +95,24 @@ const PhoneBackspace = Extension.create({
   },
 });
 
+/** PG-2: marks the paragraph of an empty body, so CSS can draw the placeholder. The document itself stays empty. */
+const EmptyBody = Extension.create({
+  name: "emptyBody",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          decorations({ doc }) {
+            const first = doc.firstChild;
+            if (doc.childCount !== 1 || first?.type.name !== "paragraph" || first.content.size > 0) return null;
+            return DecorationSet.create(doc, [Decoration.node(0, first.nodeSize, { class: "is-empty" })]);
+          },
+        },
+      }),
+    ];
+  },
+});
+
 /**
  * The one place where the editor's extensions are registered. Later issues add theirs
  * here: the full element list (PG-2), Markdown input (PG-3), @-links (PG-4), images (PG-5).
@@ -111,6 +129,8 @@ export function editorExtensions({ provider, user, pageId, navigate }: { provide
     MarkdownPaste,
     // PG-2: backspace from phone keyboards at the start of a text block.
     PhoneBackspace,
+    // PG-2: the placeholder of an empty body.
+    EmptyBody,
     // CO-1: the page body is a Yjs document synced through Hocuspocus.
     Collaboration.configure({ document: provider.document }),
     // CO-1: named cursors. Colours come from tokens (UI-2), so the caret carries a slot, not a colour.
