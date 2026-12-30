@@ -193,6 +193,7 @@ button { font: inherit; }
 .table-tools > .menu-anchor > .menu { left: 0; right: auto; }
 .table-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
 .menu-separator { height: 1px; background: var(--border); margin: var(--space-1) 0; }
+.table-tools > .menu-anchor > .btn { white-space: nowrap; }
 .filter-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .filter-chip { display: inline-flex; align-items: center; background: var(--chip-bg); border: 1px solid var(--chip-border); border-radius: var(--radius-box); color: var(--chip-text); }
 .filter-chip button, .filter-add { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
