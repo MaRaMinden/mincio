@@ -24,6 +24,24 @@ test("SEC-1: the session cookie is HttpOnly and SameSite", async () => {
   assert.match(session, /SameSite=(Lax|Strict)/i);
 });
 
+test("SEC-1: with TRUSTED_PROXIES, a spoofed X-Forwarded-For entry does not change the address used for rate limiting", async () => {
+  const { auth, app } = setup({ env: { TRUSTED_PROXIES: "127.0.0.1, 10.0.0.2" } });
+  (await auth.$context).rateLimit.enabled = true; // Better Auth limits only in production by default
+  const attempt = async (forwardedFor: string) => {
+    const response = await app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000", "x-forwarded-for": forwardedFor },
+      body: JSON.stringify({ email: "nobody@example.org", password: "not-the-password" }),
+    });
+    return response.status;
+  };
+  // The proxies appended the real address 203.0.113.7; the client invents a new first entry every time.
+  const statuses: number[] = [];
+  for (let i = 1; i <= 4; i++) statuses.push(await attempt(`198.51.100.${i}, 203.0.113.7, 10.0.0.2`));
+  assert.deepEqual(statuses, [401, 401, 401, 429]);
+  assert.equal(await attempt("203.0.113.7, 203.0.113.8"), 401, "another client has its own limit");
+});
+
 test("SEC-2: responses carry a Content Security Policy without inline scripts", async () => {
   const { app } = setup();
   for (const path of ["/health", "/api/config", "/api/me"]) {
