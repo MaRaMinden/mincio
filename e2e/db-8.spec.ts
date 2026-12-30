@@ -289,6 +289,17 @@ test("DB-8: a day chosen in the picker is saved at once, in the table and on the
   await page.reload();
   await expect(input).toHaveValue("2027-03-21");
   expect(sent).toHaveLength(2);
+
+  // A popup closing, or a reload, can take the focus in the same moment, before the server has answered.
+  await input.focus();
+  await input.evaluate((el) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "2027-03-22");
+    for (const name of ["input", "change"]) el.dispatchEvent(new Event(name, { bubbles: true }));
+    (el as HTMLInputElement).blur();
+  });
+  await page.reload();
+  await expect(input).toHaveValue("2027-03-22");
+  expect(sent).toEqual(["2027-03-20", "2027-03-21", "2027-03-22"]);
 });
 
 test("DB-8: moving about in the picker saves nothing until a day is chosen, and its Clear saves at once", async ({ page }) => {
