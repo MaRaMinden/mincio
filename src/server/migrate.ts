@@ -41,6 +41,9 @@ export function assertKnownMigrations(db: DB, dir: string, allowUnknown = false)
  * DS-2: runs numbered .sql files from `dir` in order, each in its own
  * transaction, and records them in `schema_migrations`. A failing file
  * stops startup with an error that names the file.
+ *
+ * A file with the line `-- foreign_keys: off` runs with foreign keys off, which rebuilding a
+ * referenced table needs; it is rolled back if it leaves a broken reference behind.
  */
 export function migrate(db: DB, dir: string): string[] {
   db.exec(
@@ -56,9 +59,18 @@ export function migrate(db: DB, dir: string): string[] {
   for (const file of files) {
     if (applied.has(file)) continue;
     const sql = readFileSync(join(dir, file), "utf8");
+    const foreignKeysOff = /^-- foreign_keys: off\s*$/m.test(sql);
     try {
+      // The pragma does nothing inside a transaction, so it is set before BEGIN.
+      if (foreignKeysOff) db.pragma("foreign_keys = OFF");
       db.transaction(() => {
         db.exec(sql);
+        if (foreignKeysOff) {
+          const broken = db.pragma("foreign_key_check") as { table: string; parent: string }[];
+          if (broken.length) {
+            throw new Error(`${broken.length} broken references, the first from ${broken[0]!.table} to ${broken[0]!.parent}`);
+          }
+        }
         db.prepare("INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)").run(
           file,
           new Date().toISOString(),
@@ -66,6 +78,8 @@ export function migrate(db: DB, dir: string): string[] {
       })();
     } catch (error) {
       throw new Error(`Migration ${file} failed: ${(error as Error).message}`, { cause: error });
+    } finally {
+      if (foreignKeysOff) db.pragma("foreign_keys = ON");
     }
     ran.push(file);
   }
