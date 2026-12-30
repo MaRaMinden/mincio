@@ -1,5 +1,6 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { Selection } from "@tiptap/pm/state";
+import { EditorContent, useEditor, type Editor as TiptapEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { checkSession } from "../api.ts";
 import type { BodyFocus } from "../bodyFocus.ts";
@@ -8,6 +9,16 @@ import { editorExtensions } from "./extensions.ts";
 
 type User = { id: string; name: string };
 type Props = { pageId: string; user: User; navigate: (href: string) => void; focus: BodyFocus | null };
+
+/**
+ * PG-2: puts the cursor at the start or end of the body at once. Tiptap's own focus command also
+ * focuses a frame later, which would take the cursor back from whatever the user opened meanwhile.
+ */
+function placeCursor({ view }: TiptapEditor, at: "start" | "end") {
+  view.focus();
+  const { doc, tr } = view.state;
+  view.dispatch(tr.setSelection(at === "start" ? Selection.atStart(doc) : Selection.atEnd(doc)).scrollIntoView());
+}
 
 /** CO-1: the collaborative page body. Loaded as its own chunk when a page opens (NF-1). */
 export default function Editor({ pageId, user, navigate, focus }: Props) {
@@ -65,8 +76,7 @@ function Body({ provider, user, navigate, pageId, focus }: Props & { provider: H
   // PG-2: Enter in the title puts the cursor at the start of the body.
   useEffect(() => {
     if (!editor || !synced || !focus?.take()) return;
-    editor.commands.focus("start");
-    editor.view.focus(); // at once: the command waits a frame, and typing must not get lost
+    placeCursor(editor, "start");
   }, [editor, synced, focus]);
 
   // PG-2: a click anywhere below the text puts the cursor at the end of the body.
@@ -78,8 +88,7 @@ function Body({ provider, user, navigate, pageId, focus }: Props & { provider: H
       if (e.button !== 0 || !(e.target instanceof Node) || !e.target.contains(body)) return;
       if (e.clientY <= (body.lastElementChild ?? body).getBoundingClientRect().bottom) return;
       e.preventDefault();
-      editor.commands.focus("end");
-      editor.view.focus();
+      placeCursor(editor, "end");
     };
     document.addEventListener("mousedown", onMouseDown);
     return () => document.removeEventListener("mousedown", onMouseDown);

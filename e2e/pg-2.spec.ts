@@ -293,6 +293,35 @@ test("PG-2: Enter pressed before the editor has loaded still gets the cursor the
   await context.close();
 });
 
+test("PG-2: the body takes the cursor at once, so a search opened right after Enter or a click keeps it", async ({ page }) => {
+  await signIn(page);
+  await createPage(page, "Cursor at once");
+  await expect(body(page)).toBeFocused();
+  // Late frames, as on a busy computer: focus that waits for one would come back after the search has opened.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) => window.setTimeout(() => frame(run), 300);
+  });
+  const box = page.getByRole("dialog", { name: "Search" }).getByRole("combobox", { name: "Search" });
+  const searchKeepsTheCursor = async () => {
+    await expect(body(page)).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(box).toBeFocused();
+    await page.waitForTimeout(700); // longer than a late frame
+    await expect(box).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
+  };
+
+  await page.getByLabel("Page title").press("Enter");
+  await searchKeepsTheCursor();
+
+  await page.getByLabel("Page title").focus();
+  const bounds = (await body(page).boundingBox())!;
+  await page.mouse.click(bounds.x + 20, bounds.y + bounds.height + 60);
+  await searchKeepsTheCursor();
+});
+
 test("PG-2: an empty body shows a placeholder that never becomes part of the page", async ({ page, browser }) => {
   await emptyPage(page, "Placeholder");
   await expect.poll(() => drawn(page)).toContain(PLACEHOLDER);
