@@ -54,10 +54,11 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 - unit: pasting HTML that contains a `<script>` tag and a table yields only plain text and allowed elements.
 - unit: a stored document with every element, mark and attribute loads into the schema with nothing lost, and the test fails when an element is added without being added to that document.
 
-**PG-3 · Markdown input** (M1). Markdown shortcuts work while typing: ` #  `, ` ##  `, ` ###  `, ` -  `, ` 1.  `, ` []  `, three backticks, `---`, `**bold**` and `*italic*`. The typed characters convert into formatting at once and disappear, as in Notion; the editor never shows Markdown syntax. Pasted Markdown turns into the elements of PG-2.
+**PG-3 · Markdown input** (M1). Markdown shortcuts work while typing: ` #  `, ` ##  `, ` ###  `, ` -  `, ` 1.  `, ` []  `, three backticks, `---`, `**bold**` and `*italic*`. The typed characters convert into formatting at once and disappear, as in Notion; the editor never shows Markdown syntax. Pasted Markdown turns into the elements of PG-2. In a text with thousands of `*`, `_` or `~` that are never closed, further ones stay plain text, so that converting it does not hold up the server or the browser.
 
 - e2e: each shortcut produces its element.
 - unit: a Markdown file using every supported element converts to the editor format and back to identical Markdown.
+- unit: 20,000 characters with unclosed `**`, `_` or `~~`, or mixtures of them, convert in under 0.5 s and lose no text; 10,000 short paragraphs convert in under 1 s.
 
 **PG-4 · @-links** (M1). Typing `@` opens a list of up to 10 pages and rows whose titles match the characters typed after it, except the page being edited. Picking one inserts an ordinary link: its text is the target's title at that moment, and its URL is `/p/<id>`. There is no special link type, so the text stays as it was if the target is renamed later, while the URL keeps working because it uses the ID. Pasting a mincio page URL also inserts such a link, with the target's title as its text. A link to a page in the trash opens a notice with a Restore button; a link to a permanently deleted page opens a "Page not found" notice. A click on a link to a page opens it in the same tab; links to other sites open in a new tab.
 
