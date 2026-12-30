@@ -79,7 +79,7 @@ A first OIDC sign-in creates an account, or links one with the same email, but o
 
 ## Connect an AI app
 
-The MCP endpoint is `<PUBLIC_URL>/mcp`, with the tools `search`, `read_page` and `query_database`. The AI sees what its user sees. A key or app allowed to write also gets `create_page`, `create_row`, `edit_page`, `update_row`, `rename_page`, `move_page` and `trash_page`, and for database columns `create_database`, `add_property`, `rename_property` and `rename_option` (SPEC.md, AI-6, AI-7 and AI-8).
+The MCP endpoint is `<PUBLIC_URL>/mcp`, with the tools `search`, `read_page` and `query_database`. The AI sees what its user sees. A key or app allowed to write also gets `create_page`, `create_row`, `edit_page`, `update_row`, `rename_page`, `move_page` and `trash_page`, `create_rows` for up to 100 rows at once, and for database columns `create_database`, `add_property`, `rename_property` and `rename_option` (SPEC.md, AI-6, AI-7, AI-8 and AI-10).
 
 - **Chat apps with remote MCP** (Claude, Le Chat, …): add `<PUBLIC_URL>/mcp` as a connector, sign in and approve; tick "Also allow changes" only if the app should write. Revoke under Settings.
 - **Claude Code, scripts, local models**: create an API key under Settings (tick "Allow writing" for write access) and send `Authorization: Bearer <key>`:

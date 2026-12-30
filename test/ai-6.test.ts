@@ -9,8 +9,8 @@ import { uuidv7 } from "../src/shared/uuid.ts";
 import { createKey, mcpClient, oauthToken, running, tokenScopes, type Running } from "./helpers.ts";
 
 const READ_TOOLS = ["query_database", "read_page", "search"];
-// The write tools of AI-6 and, last, the four of AI-7.
-const WRITE_TOOLS = ["create_page", "create_row", "edit_page", "move_page", "rename_page", "trash_page", "update_row", "add_property", "create_database", "rename_option", "rename_property"];
+// The write tools of AI-6, the four of AI-7 and, last, the one of AI-10.
+const WRITE_TOOLS = ["create_page", "create_row", "edit_page", "move_page", "rename_page", "trash_page", "update_row", "add_property", "create_database", "rename_option", "rename_property", "create_rows"];
 const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS].sort();
 
 const fixture = readFileSync(new URL("./fixtures/pg-3-all-elements.md", import.meta.url), "utf8").trimEnd();
