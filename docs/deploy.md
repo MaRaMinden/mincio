@@ -12,6 +12,8 @@ To try mincio on your own computer, the README's [Run it](../README.md#run-it) i
   - forwards **WebSockets** (`/api/collab`, live page editing);
   - does not buffer **server-sent events** (`/api/events`, which updates other people's screens);
   - accepts request bodies of at least **5 MB** (image uploads; nginx's default is 1 MB).
+
+  It should also send `Strict-Transport-Security: max-age=31536000` (HSTS), so browsers never try plain HTTP again. In nginx: `add_header Strict-Transport-Security "max-age=31536000" always;`; [deploy/Caddyfile](../deploy/Caddyfile) has the Caddy line.
 - **Small hardware is enough:** 1–2 CPU cores and 1–2 GB of free RAM for a team of up to 10.
 
 ## Run it
@@ -104,6 +106,17 @@ docker compose pull && docker compose up -d
 If the update changes the database, mincio saves a `pre-migration` snapshot first. `/health` shows the version now running.
 
 **Roll back:** set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration-*` snapshot (above) and `docker compose up -d`. Without the restore, an older version refuses to start on a database a newer one has changed, and names the change; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` overrides that, but only use it when the release notes say the versions are compatible.
+
+A new image does not change the server's own compose file, `.env` or proxy configuration. When the repository's examples change, make those changes by hand.
+
+### Changes to make on a server set up before 1.0.0
+
+- **Port line** (only if the reverse proxy runs on the same machine): `127.0.0.1:3000:3000` under `ports:`. **Check first where the proxy runs:** a proxy on another machine, or in a container that connects through the host's address, loses access ([Run it](#run-it)).
+- **Log rotation:** copy the `x-logging` block and each service's `logging:` line from [docker-compose.yml](../docker-compose.yml).
+- **HSTS** (if the proxy does not send it yet): add the header to the proxy ([What mincio needs](#what-mincio-needs)).
+- **`TRUSTED_PROXIES`** (only if the proxy appends to `X-Forwarded-For`, as nginx does): set it in `.env` ([Run it](#run-it)). It works from the release that has this setting.
+
+Then `docker compose up -d`, and restart or reload the proxy.
 
 ## Checklist for the person hosting it
 
