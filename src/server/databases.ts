@@ -256,6 +256,11 @@ function requireSelect(db: DB, id: string): PropertyRow {
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** DB-2: the other option that renaming `from` to `to` merges it into, or undefined when it is a plain rename. */
+export function mergeTarget(names: string[], from: string, to: string): string | undefined {
+  return names.find((n) => n !== from && sameName(n, to));
+}
+
 /** Applies a property, cell or option mutation. Every one is idempotent (CO-4). */
 export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[] {
   const none: ChangeEvent[] = [];
@@ -428,7 +433,7 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       if (to === m.from) return none;
       // Renaming onto another option (ignoring case) merges into it. That keeps a replayed rename
       // working after the target exists (CO-4); the UI warns before it sends such a rename.
-      const target = names.find((n) => n !== m.from && sameName(n, to));
+      const target = mergeTarget(names, m.from, to);
       if (target !== undefined) {
         setOptions(db, property.id, names.filter((n) => n !== m.from));
         db.prepare("update cell_values set text_value = ? where property_id = ? and text_value = ?").run(target, property.id, m.from);

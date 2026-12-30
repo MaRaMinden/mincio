@@ -38,7 +38,12 @@ type PageRecord = {
 
 /** A Markdown link to a page: `[Title](/p/<id>)`. */
 export function pageLink(id: string, title: string): string {
-  return `[${displayTitle(title).replace(/[\\[\]]/g, "\\$&")}](/p/${id})`;
+  return `[${markdownText(displayTitle(title))}](/p/${id})`;
+}
+
+/** A name a user typed, so that it cannot start or end a link in a Markdown answer. */
+export function markdownText(text: string): string {
+  return text.replace(/[\\[\]]/g, "\\$&");
 }
 
 /** The body of a page (a Yjs update) as Markdown of PG-2 elements (PG-3). */
