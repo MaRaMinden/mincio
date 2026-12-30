@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pageIdFromUrl } from "../src/shared/pages.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { signedIn as baseSignedIn } from "./helpers.ts";
+import { lookupTitles } from "../src/server/pages.ts";
+import { queryPlan, setup, signedIn as baseSignedIn } from "./helpers.ts";
 
 type Sent = { type: string; [key: string]: unknown };
 type Hit = { id: string; kind: string; title: string; parentTitle: string | null };
@@ -83,4 +84,11 @@ test("PG-4: /api/titles leaves out the page named in exclude", async () => {
   assert.deepEqual((await titles("pag")).map((h) => h.id).sort(), [a, b].sort());
   assert.deepEqual((await titles("pag", a)).map((h) => h.id), [b]);
   assert.deepEqual((await titles("", a)).map((h) => h.id), [b]);
+});
+
+test("PG-4: the recent pages a link picker offers are read from a covering index, already in order", () => {
+  const { db } = setup();
+  const plan = queryPlan(db, () => lookupTitles(db, ""), null);
+  assert.match(plan, /SCAN p USING COVERING INDEX/);
+  assert.doesNotMatch(plan, /TEMP B-TREE/);
 });
