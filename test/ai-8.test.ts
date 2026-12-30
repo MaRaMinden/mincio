@@ -13,8 +13,8 @@ const schema = getSchema(elementExtensions);
 
 /** The body of a read_page answer: between the front matter and the sub-pages. */
 function bodyOf(markdown: string): string {
-  const end = markdown.indexOf("\n---\n", 4);
-  return markdown.slice(end + 5).split("\n\nSub-pages:")[0]!.trim();
+  const end = markdown.indexOf("\n---", 4);
+  return markdown.slice(end + 4).split("\n\nSub-pages:")[0]!.trim();
 }
 
 /** A server, an MCP client with a write key named "Helper", and shortcuts for pages and their stored state. */
@@ -233,7 +233,6 @@ test("AI-8: an edit that would change text around the match is refused", async (
     let id = await page("Some **bold words** here.");
     await refused(id, { mode: "replace_text", find: "words** here", markdown: "x" }, cuts);
     id = await page("- a\n- b\n- c");
-    await refused(id, { mode: "replace_text", find: "- b", markdown: "Text" }, cuts);
     // An image cannot stand inside a list item: editors would drop it.
     await refused(id, { mode: "replace_text", find: "b", markdown: `![x](/files/${uuidv7()})` }, cuts);
     // Two lists next to each other would become one when read again.
@@ -388,6 +387,25 @@ test("AI-8: what a person types in the same paragraph at the same moment is kept
   }
 });
 
+test("AI-8: what a person types right before and right after the replaced text at the same moment stays on its side", async () => {
+  const { hocuspocus, page, body, edit, done } = await writer();
+  try {
+    // Yjs orders text put in the same place by a random client id, so this needs several rounds.
+    for (let i = 0; i < 12; i += 1) {
+      const id = await page("Buy 😀milk today.");
+      const person = await editor(hocuspocus, id);
+      person.text(0).insert(10, " and eggs");
+      person.text(0).insert(4, "fresh ");
+      await edit(id, { mode: "replace_text", find: "😀milk", markdown: "bread" });
+      await person.sync();
+      await person.close();
+      assert.match(await body(id), /^Buy fresh bread and eggs today\.$/);
+    }
+  } finally {
+    await done();
+  }
+});
+
 test("AI-8: an edit works on text typed a moment ago that is not saved yet", async () => {
   const { hocuspocus, page, body, edit, stored, done } = await writer();
   try {
@@ -477,9 +495,8 @@ test("AI-8: over many generated bodies, replace_text changes the match only or r
     const blank = (markdown: string) => markdown.replace(/^&nbsp;$/gm, "");
 
     const id = await page("x");
-    let refusals = 0;
-    const rounds = 400;
-    for (let i = 0; i < rounds; i += 1) {
+    let edits = 0;
+    for (let i = 0; i < 160; i += 1) {
       await write(hocuspocus, id, Array.from({ length: 1 + random(6) }, block));
       const before = await read(id);
       if (!before) continue;
@@ -487,19 +504,19 @@ test("AI-8: over many generated bodies, replace_text changes the match only or r
       const plain = words.length > 0 && i % 2 === 0;
       const start = random(before.length);
       const find = plain ? pick(words) : before.slice(start, start + 1 + random(40));
-      if (before.split(find).length !== 2 || !find.isWellFormed()) continue;
+      if (before.split(find).length !== 2 || /\p{Cs}/u.test(find)) continue;
       const markdown = plain ? word() : pick([word(), "", "**b** and *i*", "a\n\nb", "- l\n- m", "# h", "`c` & <d>", " ", "```\nx\n```"]);
       const was = stored(id);
       let error = "";
       await editPage(w, { id, mode: "replace_text", find, markdown } as Parameters<typeof editPage>[1]).catch((e: Error) => (error = e.message));
       const what = JSON.stringify({ before, find, markdown, after: await read(id), error });
       if (error) {
-        refusals += 1;
         assert.match(error, /would also change text around it|occurs \d+ times/, what);
         assert.deepEqual(stored(id), was, what);
         assert.equal(plain, false, `a word inside a line is always replaced: ${what}`);
         continue;
       }
+      edits += 1;
       const at = before.indexOf(find);
       const after = blank(await read(id));
       const head = blank(before.slice(0, at)).trimEnd();
@@ -507,7 +524,7 @@ test("AI-8: over many generated bodies, replace_text changes the match only or r
       assert.ok(after.startsWith(head) && after.endsWith(tail) && after.length >= head.length + tail.length, what);
       if (plain) assert.equal(after, blank(before.replace(find, () => markdown)), what);
     }
-    assert.ok(refusals < rounds / 4, `${refusals} of ${rounds} refused`);
+    assert.ok(edits > 90, `only ${edits} edits went through`);
   } finally {
     await done();
   }

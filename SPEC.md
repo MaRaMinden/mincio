@@ -245,7 +245,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 | --- | --- | --- |
 | `create_page` | `title` (up to 500 characters); `parent_id` (optional: a page; without it, the top level); `markdown` (optional body, up to 100,000 characters) | `Created [Title](/p/<id>).` |
 | `create_row` | `database_id`; `title`; `cells` (optional: property name → value); `markdown` (optional body) | `Created [Title](/p/<id>) in [Database](/p/<id>).` |
-| `edit_page` | `id` (a page or row); `markdown` (1 to 100,000 characters, so `replace` never empties a body); `mode`: `append` (default) or `replace` | `Updated [Title](/p/<id>).` |
+| `edit_page` | `id` (a page or row); `markdown` (1 to 100,000 characters, so `replace` never empties a body; may be empty with the two modes of AI-8); `mode`: `append` (default), `replace`, `replace_text` or `replace_section` (AI-8); `find` with `replace_text` and `heading` with `replace_section` | `Updated [Title](/p/<id>).` |
 | `update_row` | `id` (a row); `cells`: property name → value; properties left out stay as they are | `Updated [Title](/p/<id>).` |
 | `rename_page` | `id` (a page, database or row); `title` | `Renamed to [Title](/p/<id>).` |
 | `move_page` | `id` (a page or database); `parent_id` (a page, or `null` for the top level) | `Moved [Title](/p/<id>) under [Parent](/p/<id>).` or `… to the top level.` |
@@ -260,6 +260,26 @@ Cell values: text as a string; number as a number or a numeric string; select as
 - unit: an AI write records the credential's user as `created_by`, sends the same change events as the same change made in the app, and sets the AI marker; a person's rename, cell edit or body edit clears it.
 - unit: an AI link marks both linked rows; a person's unlink, option rename, option delete or property delete clears the marker of every row whose cells it changed.
 - e2e: text added with `edit_page` shows within 1 s in a browser that has the page open, together with "Edited by AI (<key name>)".
+
+**AI-8 · Targeted AI edits** (M5). Two modes of `edit_page` change only the part of the body they name. The rest of the Yjs document stays untouched, so text that people type elsewhere in the page at the same time survives and merges as with `append`. The part is found, checked and changed in one step on the live document, so text typed a moment ago counts too, and an edit that fails changes nothing.
+
+| Mode | Extra input | What it does |
+| --- | --- | --- |
+| `replace_text` | `find`: text as it appears in `read_page`'s Markdown (1–2,000 characters) | Replaces the one place where `find` occurs with `markdown`. `find` must occur exactly once in the body (overlapping places count each); matching is exact, including case. An empty `markdown` deletes the text. |
+| `replace_section` | `heading`: the text of a heading in the body (1–2,000 characters) | Replaces everything under that heading, subsections included, up to the next heading of the same or a higher level, with `markdown`; the heading itself stays. The heading must exist exactly once. An empty `markdown` empties the section. |
+
+`replace_text` works as if the Markdown were edited as text: `find` may include formatting (`**bold**`), list markers and blank lines, and span blocks; in the middle of a line `# ` stays text, and several blocks split the paragraph; inside a code block `markdown` is taken literally. The front matter and the "Sub-pages:" list are not body and never match. Outside the match the body's Markdown stays identical (a blank line may appear as `&nbsp;` or the other way round). An edit that cannot keep to that is refused, for example a `find` that starts inside bold text and ends outside it, or one that spans blocks holding text that Markdown reads as something else. Inside one paragraph, list item or heading only the replaced characters change, so typing in the same paragraph is kept as well. Where an edit joins blocks or turns one into another element, keystrokes still on their way to the server in that very block can be lost, as when a person joins them.
+
+`replace_section` compares `heading` with real headings at the top level of the body, never with lines in a code block: exactly, including case, but without spaces around it, and either as plain text or with the formatting `read_page` shows ("Open questions" and "**Open** questions" both match), without the `#` signs.
+
+Errors follow AI-3, for example "The text you gave to find occurs 3 times; include more of the surrounding text so it occurs once." or "No heading 'Next steps' in this page. Headings: Summary, Decisions, Open questions." (at most 30 headings, then "and <n> more"). `find` and `heading` are errors with any other mode. The AI marker (AI-6) is set as for any other AI body edit, but not when nothing changed.
+
+- mcp: `replace_text` changes exactly the matched text and leaves the rest of the body identical in `read_page`; a `find` that occurs 0 times or more than once returns its one-sentence error and changes nothing.
+- mcp: `replace_section` replaces the content between the heading and the next heading of the same or higher level, keeps the heading and the following sections, and handles the last section of the page; an unknown or duplicated heading returns its error.
+- mcp: an edit that would change text around the match is refused and changes nothing.
+- unit: what people type while an edit is under way, in other paragraphs and in the same one, is kept.
+- e2e: while a person types in the first paragraph of a page, `replace_text` on its last paragraph shows within 1 s, and the person's typing is kept.
+- unit: `replace_text` and `replace_section` set the AI marker like other AI edits; a later edit by a person clears it.
 - e2e: a key created in settings with "Allow writing" is listed as "can write"; the consent page of an app that asks for `write` shows an unticked "Also allow changes" box, and Allow without ticking it gives a token without `write`.
 - manual: on a local instance, connect Claude Code with a write key, let it create a page and a row; both show the AI marker, and the page can be trashed and restored.
 
