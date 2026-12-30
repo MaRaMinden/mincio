@@ -112,7 +112,7 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("database.create"), id, parentId: id.nullable(), title }),
   z.object({ type: z.literal("row.create"), id, databaseId: id, title }),
   // DB-2: properties and cells. A relation property (DB-3) has its own create mutation below; the type of a property never changes.
-  z.object({ type: z.literal("property.create"), id, databaseId: id, name: z.string().max(200), propertyType: z.enum(["text", "number", "select"]) }),
+  z.object({ type: z.literal("property.create"), id, databaseId: id, name: z.string().max(200), propertyType: z.enum(["text", "number", "select", "date"]) }),
   z.object({ type: z.literal("property.rename"), id, name: z.string().max(200) }),
   z.object({ type: z.literal("property.delete"), id }),
   // DB-5: moves columns by setting absolute positions (at most one per property), so a replay changes nothing.

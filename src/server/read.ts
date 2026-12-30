@@ -2,7 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import { docToMarkdown } from "../shared/markdown.ts";
-import { type Filter, MAX_TEXT, opsFor, type Property, type Sort } from "../shared/databases.ts";
+import { type Filter, isDateValue, MAX_TEXT, opsFor, type Property, type Sort } from "../shared/databases.ts";
 import { compareTitles, displayTitle, type SearchResult } from "../shared/pages.ts";
 import { BODY_FIELD } from "./collab.ts";
 import type { DB } from "./db.ts";
@@ -246,7 +246,7 @@ export function searchMarkdown(db: DB, query: string, limit: number, databaseId?
 }
 
 const MAX_CELL = 200;
-const FILTER_OPS = ["contains", "equals", "lt", "gt", "any_of", "relation_contains", "is_empty", "is_not_empty"];
+const FILTER_OPS = ["contains", "equals", "lt", "gt", "before", "after", "any_of", "relation_contains", "is_empty", "is_not_empty"];
 
 /** "a, b or c" */
 const orList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}` : (items[0] ?? ""));
@@ -282,7 +282,7 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
   if (input.sort) {
     const property = byName(input.sort.property);
     if (property?.type === "relation") {
-      throw new ReadError(400, `The relation property '${property.name}' cannot be sorted; sort by Name or a text, number or select property.`);
+      throw new ReadError(400, `The relation property '${property.name}' cannot be sorted; sort by Name or a text, number, select or date property.`);
     }
     if (property) sort = { property: property.id, direction: input.sort.direction };
     else if (input.sort.property.trim().toLowerCase() === "name") sort = { property: "title", direction: input.sort.direction };
@@ -365,8 +365,16 @@ function filterFor(
     case "equals":
     case "lt":
     case "gt":
+    case "before":
+    case "after":
+      if (property.type === "date") {
+        if (typeof value !== "string" || !isDateValue(value)) {
+          throw new ReadError(400, `${on} needs a date as YYYY-MM-DD, today, today+N or today-N as its value.`);
+        }
+        return { property: property.id, op: op as "equals" | "before" | "after", value };
+      }
       if (typeof value !== "number" || !Number.isFinite(value)) throw new ReadError(400, `${on} needs a number as its value.`);
-      return { property: property.id, op, value };
+      return { property: property.id, op: op as "equals" | "lt" | "gt", value };
     case "any_of": {
       if (!Array.isArray(value) || value.length < 1 || value.length > 100 || value.some((v) => typeof v !== "string")) {
         throw new ReadError(400, `${on} needs a list of 1 to 100 option names as its value.`);

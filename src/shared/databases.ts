@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-export type PropertyType = "text" | "number" | "select" | "relation";
+export type PropertyType = "text" | "number" | "select" | "relation" | "date";
 
 /** DB-2: the types `property.create` makes. A relation (DB-3) has its own mutation: it needs a target and a counterpart. */
-export const CREATABLE_TYPES = ["text", "number", "select"] as const;
+export const CREATABLE_TYPES = ["text", "number", "select", "date"] as const;
 
 /** DB-2: a database has its title plus at most this many properties. */
 export const MAX_PROPERTIES = 50;
@@ -67,6 +67,32 @@ export type RowResponse = {
   aiEditedBy?: string;
 };
 
+/** DB-8: whether `text` is a real calendar day as YYYY-MM-DD (so not 2027-02-30). */
+export function isDay(text: string): boolean {
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  // Date moves an impossible day into the next month, so it does not come back as written.
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}
+
+/** DB-8: a date filter's value: a day, or relative to today (`today`, `today+30`, `today-7`), at most 100 years away. */
+const MAX_DAYS = 36_500;
+const RELATIVE = /^today(?:([+-])(\d{1,5}))?$/;
+
+export function isDateValue(value: string): boolean {
+  const relative = RELATIVE.exec(value);
+  return relative ? Number(relative[2] ?? 0) <= MAX_DAYS : isDay(value);
+}
+
+/** DB-8: a date value as the day it means at `now`. "Today" is the local date of this process (the server, TZ). */
+export function resolveDate(value: string, now = new Date()): string {
+  const relative = RELATIVE.exec(value);
+  if (!relative) return value;
+  const days = Number(relative[2] ?? 0) * (relative[1] === "-" ? -1 : 1);
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+  return `${String(day.getFullYear()).padStart(4, "0")}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+}
+
 /** DB-2: what typing `input` into a cell of `type` means: the value to store (null for empty), or why it is refused. */
 export function parseCell(type: PropertyType, input: string): { ok: true; value: CellValue | null } | { ok: false; error: string } {
   const text = input.trim();
@@ -83,6 +109,9 @@ export function parseCell(type: PropertyType, input: string): { ok: true; value:
       return { ok: true, value: text === "" ? null : text };
     case "relation":
       return { ok: false, error: "Links are edited in the relation column" };
+    case "date":
+      if (text !== "" && !isDay(text)) return { ok: false, error: "Enter a date as YYYY-MM-DD" };
+      return { ok: true, value: text === "" ? null : text };
   }
 }
 
@@ -108,6 +137,8 @@ export function propertyNameError(others: { name: string }[], name: string): str
 export const FilterSchema = z.union([
   z.object({ property: z.string(), op: z.literal("contains"), value: z.string().min(1).max(MAX_TEXT) }),
   z.object({ property: z.string(), op: z.enum(["equals", "lt", "gt"]), value: z.number().finite() }),
+  // DB-8: "equals" ("is") also takes a date; which value fits depends on the property's type (filterError).
+  z.object({ property: z.string(), op: z.enum(["equals", "before", "after"]), value: z.string().refine(isDateValue) }),
   z.object({ property: z.string(), op: z.literal("any_of"), value: z.array(z.string()).min(1).max(100) }),
   z.object({ property: z.string(), op: z.literal("relation_contains"), value: z.string().min(1) }), // a row ID
   z.object({ property: z.string(), op: z.enum(["is_empty", "is_not_empty"]) }),
@@ -123,6 +154,7 @@ export function opsFor(type: PropertyType): FilterOp[] {
     case "number": return ["equals", "lt", "gt", "is_empty", "is_not_empty"];
     case "select": return ["any_of", "is_empty", "is_not_empty"];
     case "relation": return ["relation_contains", "is_empty", "is_not_empty"];
+    case "date": return ["equals", "before", "after", "is_empty", "is_not_empty"];
   }
 }
 
@@ -131,6 +163,10 @@ export function filterError(properties: Pick<Property, "id" | "name" | "type">[]
   const property = properties.find((p) => p.id === filter.property);
   if (!property) return `Unknown property '${filter.property}'.`;
   if (!opsFor(property.type).includes(filter.op)) return `The filter '${filter.op}' does not fit the ${property.type} property '${property.name}'.`;
+  // DB-8: "equals" takes a number or a date, as the property's type says.
+  if (filter.op === "equals" && (typeof filter.value === "number") !== (property.type === "number")) {
+    return `The filter 'equals' on '${property.name}' needs a ${property.type === "number" ? "number" : "date"}.`;
+  }
   return null;
 }
 
@@ -142,7 +178,7 @@ export const SortSchema = z.object({ property: z.string().min(1), direction: z.e
 export type Sort = z.infer<typeof SortSchema>;
 
 /** DB-5: relations cannot be sorted. */
-export const SORTABLE_TYPES: PropertyType[] = ["text", "number", "select"];
+export const SORTABLE_TYPES: PropertyType[] = ["text", "number", "select", "date"];
 
 /** DB-5: why a database with `properties` cannot be sorted by `sort`, or null if it can. */
 export function sortError(properties: Pick<Property, "id" | "name" | "type">[], sort: Sort): string | null {

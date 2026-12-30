@@ -2,7 +2,8 @@
 // menu, and the dialogs to add, rename and delete properties and to edit select options.
 // DB-3 adds the relation cell, its link picker and the relation choice in "Add property"; DB-5 adds Move left and Move right to the header menu;
 // DB-7 refines how and when a cell saves (see `Cell`).
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
 import {
@@ -21,17 +22,29 @@ import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
 import { useTree } from "./tree.ts";
 
-const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation" };
+const TYPE_NAMES: Record<PropertyType, string> = { text: "Text", number: "Number", select: "Select", relation: "Relation", date: "Date" };
+
+/** DB-8: a YYYY-MM-DD day in the browser's local format. Built from its parts, so no time zone shifts the day. */
+export function localDay(value: string): string {
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
+  const date = new Date(2000, 0, 1);
+  date.setFullYear(year, month - 1, day);
+  return date.toLocaleDateString();
+}
 
 /** What a row looks like to a cell: the row page and the table both have these three things. */
 export type CellRow = { id: string; title: string; cells: Record<string, CellValue>; links: Record<string, LinkedRow[]> };
 
 const show = (value: CellValue | undefined) => (value === undefined ? "" : String(value));
 
+/** DB-8: the keys that change a date input's value. A change without one of them comes from the date picker. */
+const changesDate = (key: string) => /^(\d|ArrowUp|ArrowDown|PageUp|PageDown|Home|End|Backspace|Delete)$/.test(key);
+
 /**
  * One cell, the same in the table and on the row page. Text and number cells are inputs; a select cell is
  * a chip that turns into an input (with the options as suggestions) when clicked, or an input at once on
- * the row page. Enter or leaving the cell saves, Escape gives the change up (DB-7 refines this).
+ * the row page. A date cell (DB-8) works like a select cell, with the browser's date picker as its input.
+ * Enter or leaving the cell saves, Escape gives the change up (DB-7 refines this).
  * An entry that is not valid, such as "abc" in a number cell, stays in the cell with a message.
  */
 export function Cell({ property, row, variant }: { property: Property; row: CellRow; variant: "table" | "row" }) {
@@ -40,68 +53,164 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(variant === "row");
   const label = `${property.name} of ${displayTitle(row.title)}`;
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Once the server's value changes, it is what the cell shows (CO-3), unless the user has typed
   // something that is not saved yet: that stays, and saving it later wins over the other change.
   const unsaved = useRef(false);
+  // The value on its way to the server, so that saving it again (leaving the cell) sends nothing.
+  const sent = useRef<CellValue | null>(undefined);
   useEffect(() => {
+    sent.current = undefined;
     if (!unsaved.current) setDraft(null);
   }, [server]);
 
+  // DB-8: whether the date is being typed. If not, a change comes from the picker and is saved at once.
+  const typed = useRef(false);
+  // Browsers fire "change" when a day is chosen in the picker, not while moving about in it (React's
+  // onChange is "input"), so it is listened to directly.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (property.type !== "date" || !input) return;
+    const picked = () => {
+      if (!typed.current && !input.validity.badInput) save(input.value);
+    };
+    input.addEventListener("change", picked);
+    return () => input.removeEventListener("change", picked);
+  });
+
+  // DB-8: React must not write to a date input. Firefox forgets that a date is half typed as soon as anything
+  // does, and leaving the cell would then save it as empty. So the input is uncontrolled and gets its value
+  // here, only while the user has not changed it.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (property.type === "date" && input && draft === null && input.value !== show(server)) input.value = show(server);
+  });
+
   if (property.type === "relation") return <RelationCell property={property} row={row} label={label} />;
 
-  function commit() {
-    if (draft === null) return;
+  /** Saves the draft. False when a date stays in the cell because it is incomplete. */
+  function commit(input: HTMLInputElement) {
+    // DB-8: a half-typed date reads as "", which must not clear the saved date.
+    if (input.validity.badInput) {
+      setError("Enter a complete date");
+      return false;
+    }
+    if (draft !== null) save(draft);
+    return true;
+  }
+
+  function save(value: string) {
     unsaved.current = false;
-    const parsed = parseCell(property.type, draft);
-    if (!parsed.ok) return setError(parsed.error);
+    const parsed = parseCell(property.type, value);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
     setError(null);
-    if (parsed.value === (server ?? null)) {
+    if (parsed.value === (sent.current === undefined ? (server ?? null) : sent.current)) {
+      if (sent.current === undefined) setDraft(null);
+      return;
+    }
+    // DB-7: if the server refuses it, the cell goes back to its saved value
+    const onError = () => {
+      sent.current = undefined;
       setDraft(null);
-    } else if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value: draft }, { onError: () => setDraft(null) })) {
-      return; // DB-7: if the server refuses it, the cell goes back to its saved value
-    } else {
-      setDraft(null); // refused while offline: the old value stays
+    };
+    if (enqueue({ type: "cell.set", rowId: row.id, propertyId: property.id, value }, { onError })) sent.current = parsed.value;
+    else setDraft(null); // refused while offline: the old value stays
+  }
+
+  function finish(input: HTMLInputElement) {
+    if (commit(input) && variant === "table") setEditing(false);
+  }
+
+  /** DB-8: opens the browser's date picker. It needs the click that called this, so the input is rendered at once. */
+  function openPicker() {
+    if (!inputRef.current) flushSync(() => setEditing(true));
+    const input = inputRef.current!;
+    input.focus();
+    typed.current = false;
+    try {
+      input.showPicker();
+    } catch {
+      // A browser without it: the input has the focus, so the date can be typed.
     }
   }
 
-  function finish() {
-    commit();
-    if (variant === "table") setEditing(false);
-  }
-
-  if (property.type === "select" && variant === "table" && !editing) {
-    return (
+  const date = property.type === "date";
+  // DB-8: a date cell has its calendar button next to the text and next to the input, and it stays the same
+  // element when one turns into the other.
+  const withCalendar = (value: ReactNode) =>
+    date ? (
+      <span className="cell-date">
+        {value}
+        <button
+          type="button"
+          className="cell-calendar"
+          aria-label={`Choose ${property.name} date of ${displayTitle(row.title)}`}
+          // Keeps the focus where it is, so clicking while typing does not leave the cell.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={openPicker}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <rect x="2" y="3" width="12" height="11" rx="1.5" />
+            <path d="M2 6.5h12M5 1.5v3M11 1.5v3" />
+          </svg>
+        </button>
+      </span>
+    ) : (
+      value
+    );
+  // Select and date cells show their value in the table and turn into an input when clicked.
+  const opens = property.type === "select" || date;
+  if (opens && variant === "table" && !editing) {
+    return withCalendar(
       <button type="button" className="cell-select" aria-label={label} onClick={() => setEditing(true)}>
-        {server !== undefined && <span className="chip">{show(server)}</span>}
-      </button>
+        {server !== undefined && (date ? localDay(show(server)) : <span className="chip">{show(server)}</span>)}
+      </button>,
     );
   }
 
   const listId = `options-${property.id}-${row.id}`;
-  return (
+  return withCalendar(
     // In the table the cell is as wide as its value (UI-2): the hidden copy of the text sizes it.
-    <span className={variant === "table" ? "cell cell-fit" : "cell"} data-value={variant === "table" ? (draft ?? show(server)) : undefined}>
+    // A date input has a width of its own.
+    <span className={variant === "table" && !date ? "cell cell-fit" : "cell"} data-value={variant === "table" && !date ? (draft ?? show(server)) : undefined}>
       <input
+        ref={inputRef}
         className="cell-input"
+        type={date ? "date" : undefined}
         aria-label={label}
         aria-invalid={error ? true : undefined}
         inputMode={property.type === "number" ? "decimal" : undefined}
         list={property.type === "select" ? listId : undefined}
-        autoFocus={property.type === "select" && variant === "table"}
-        value={draft ?? show(server)}
+        autoFocus={opens && variant === "table"}
+        value={date ? undefined : (draft ?? show(server))}
         onChange={(e) => {
           unsaved.current = true;
           setDraft(e.target.value);
+          // Firefox's Clear fires no "change".
+          if (date && !typed.current && e.target.value === "" && !e.target.validity.badInput) save("");
         }}
+        onFocus={() => (typed.current = false)}
+        // A click on the input may open the browser's own picker.
+        onPointerDown={() => (typed.current = false)}
         // Switching to another window also blurs the input: that is not leaving the cell, so the draft stays.
-        onBlur={() => document.hasFocus() && finish()}
+        onBlur={(e) => document.hasFocus() && finish(e.currentTarget)}
         onKeyDown={(e) => {
+          // With Alt, the arrow opens the picker.
+          if (!e.altKey && changesDate(e.key)) typed.current = true;
           if (e.key === "Enter") {
             e.preventDefault();
-            finish();
+            finish(e.currentTarget);
           } else if (e.key === "Escape") {
             unsaved.current = false;
+            if (date) {
+              // Half-typed parts are not in the value, so React would leave them: empty the input, then restore it.
+              e.currentTarget.value = "";
+              e.currentTarget.value = show(server);
+            }
             setDraft(null);
             setError(null);
             if (variant === "table") setEditing(false);
@@ -116,7 +225,7 @@ export function Cell({ property, row, variant }: { property: Property; row: Cell
         </datalist>
       )}
       {error && <span className="cell-error error" role="alert">{error}</span>}
-    </span>
+    </span>,
   );
 }
 

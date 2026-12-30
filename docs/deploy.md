@@ -39,6 +39,7 @@ The compose file publishes the port on the machine itself (`127.0.0.1:3000:3000`
 | `PUBLIC_URL` | The HTTPS address people open, without a trailing slash, e.g. `https://mincio.example.org`. Sign-in, the AI connection and the Authentik redirect depend on it being exact. |
 | `BETTER_AUTH_SECRET` | 32+ random characters: `openssl rand -base64 32`. Keep it; changing it signs everyone out and breaks AI connections. |
 | `MINCIO_VERSION` | The release to run: `1.0.0` pins one exactly (recommended for a team), `1` follows the newest 1.x. Never `main` or `latest` for real work. |
+| `TZ` | Optional: the time zone, e.g. `Europe/Berlin` (default UTC). It decides what "today" is in date filters such as "overdue". |
 | `TRUSTED_PROXIES` | Optional: addresses or CIDR ranges of proxies that append to `X-Forwarded-For`, comma-separated (above). For one proxy on the same machine: `127.0.0.1`; with several in a chain, list each one before the last. Never a range your users are in. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional: sign-in with Authentik or another OIDC provider (below). |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Optional: where nightly backups go (default `/data/backups`) and how many to keep (default 7). |

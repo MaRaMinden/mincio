@@ -2,22 +2,54 @@
 // its editor, "+ Filter" adds one, × removes it. The filters are a plain list of `Filter` (src/shared/databases.ts)
 // kept by the table, so DB-6 can put the same list in the URL; this file only edits it.
 import { useEffect, useRef, useState } from "react";
-import { opsFor, type Filter, type FilterOp, type Property, type RowsResponse } from "../shared/databases.ts";
+import { isDateValue, opsFor, type Filter, type FilterOp, type Property, type RowsResponse } from "../shared/databases.ts";
 import { displayTitle } from "../shared/pages.ts";
 import { api } from "./api.ts";
 import { useRows } from "./databases.ts";
 import { Menu } from "./Menu.tsx";
+import { localDay } from "./properties.tsx";
 
 const OP_LABELS: Record<FilterOp, string> = {
   contains: "contains",
   equals: "equals",
   lt: "is less than",
   gt: "is greater than",
+  before: "before",
+  after: "after",
   any_of: "is any of",
   relation_contains: "contains row",
   is_empty: "is empty",
   is_not_empty: "is not empty",
 };
+
+/** DB-8: "equals" reads "is" for a date. */
+const opLabel = (property: Property, op: FilterOp) => (property.type === "date" && op === "equals" ? "is" : OP_LABELS[op]);
+
+/** DB-8: how a date filter's value is chosen: a day, today, or a number of days before or after today. */
+type When = "date" | "today" | "ahead" | "ago";
+const WHEN_LABELS: Record<When, string> = { date: "a date", today: "today", ahead: "days from today", ago: "days ago" };
+
+function whenOf(value: string): { when: When; text: string } {
+  const relative = /^today(?:([+-])(\d+))?$/.exec(value);
+  if (!relative) return { when: "date", text: value };
+  if (!relative[1]) return { when: "today", text: "" };
+  return { when: relative[1] === "+" ? "ahead" : "ago", text: relative[2]! };
+}
+
+/** The filter value of what was chosen, or null while it is incomplete. */
+function dateValueOf(when: When, text: string): string | null {
+  if (when === "today") return "today";
+  const value = when === "date" ? text : /^\d+$/.test(text) ? `today${when === "ahead" ? "+" : "-"}${Number(text)}` : "";
+  return isDateValue(value) ? value : null;
+}
+
+/** "today", "30 days from today", "1 day ago" or the day itself. */
+function dateText(value: string): string {
+  const { when, text } = whenOf(value);
+  if (when === "date") return localDay(value);
+  if (when === "today") return "today";
+  return `${text} ${text === "1" ? "day" : "days"} ${when === "ahead" ? "from today" : "ago"}`;
+}
 
 function editorOps(property: Property): FilterOp[] {
   return opsFor(property.type);
@@ -50,12 +82,14 @@ function useRowTitles(properties: Property[], filters: Filter[]): Record<string,
 
 /** "Status is any of: Lead, Contacted": the text of a chip. */
 export function filterLabel(property: Property, filter: Filter, rowTitles: Record<string, string> = {}): string {
-  const op = OP_LABELS[filter.op];
+  const op = opLabel(property, filter.op);
   switch (filter.op) {
     case "contains": return `${property.name} ${op} “${filter.value}”`;
     case "equals":
     case "lt":
-    case "gt": return `${property.name} ${op} ${filter.value}`;
+    case "gt":
+    case "before":
+    case "after": return `${property.name} ${op} ${property.type === "date" ? dateText(String(filter.value)) : filter.value}`;
     case "any_of": return `${property.name} ${op}: ${filter.value.join(", ")}`;
     case "relation_contains": return `${property.name} contains ${rowTitles[filter.value] ?? "a row"}`;
     default: return `${property.name} ${op}`;
@@ -63,11 +97,14 @@ export function filterLabel(property: Property, filter: Filter, rowTitles: Recor
 }
 
 /** What the editor holds while a filter is being typed; only a complete draft becomes a `Filter`. */
-type Draft = { op: FilterOp; text: string; selected: string[]; row: string };
+type Draft = { op: FilterOp; text: string; selected: string[]; row: string; when: When };
 
 function draftOf(property: Property, filter?: Filter): Draft {
-  if (!filter) return { op: editorOps(property)[0]!, text: "", selected: [], row: "" };
+  const empty = { text: "", selected: [], row: "", when: "date" as const };
+  if (!filter) return { ...empty, op: editorOps(property)[0]! };
+  if (property.type === "date" && "value" in filter) return { ...empty, op: filter.op, ...whenOf(String(filter.value)) };
   return {
+    ...empty,
     op: filter.op,
     text: filter.op === "contains" || filter.op === "equals" || filter.op === "lt" || filter.op === "gt" ? String(filter.value) : "",
     selected: filter.op === "any_of" ? filter.value : [],
@@ -79,9 +116,17 @@ function filterOf(property: Property, d: Draft): Filter | null {
   const base = { property: property.id };
   switch (d.op) {
     case "contains": return d.text === "" ? null : { ...base, op: d.op, value: d.text };
+    case "before":
+    case "after":
     case "equals":
     case "lt":
-    case "gt": return d.text.trim() === "" || !Number.isFinite(Number(d.text)) ? null : { ...base, op: d.op, value: Number(d.text) };
+    case "gt": {
+      if (property.type === "date") {
+        const value = dateValueOf(d.when, d.text);
+        return value === null ? null : { ...base, op: d.op as "equals" | "before" | "after", value };
+      }
+      return d.text.trim() === "" || !Number.isFinite(Number(d.text)) ? null : { ...base, op: d.op as "equals" | "lt" | "gt", value: Number(d.text) };
+    }
     case "any_of": return d.selected.length === 0 ? null : { ...base, op: d.op, value: d.selected };
     case "relation_contains": return d.row === "" ? null : { ...base, op: d.op, value: d.row };
     case "is_empty":
@@ -134,11 +179,35 @@ function FilterEditor({ property, filter, onChange, onClose }: { property: Prope
         <span>Operator</span>
         <select value={draft.op} onChange={(e) => update({ ...draft, op: e.target.value as FilterOp })}>
           {editorOps(property).map((op) => (
-            <option key={op} value={op}>{OP_LABELS[op]}</option>
+            <option key={op} value={op}>{opLabel(property, op)}</option>
           ))}
         </select>
       </label>
-      {(draft.op === "contains" || draft.op === "equals" || draft.op === "lt" || draft.op === "gt") && (
+      {property.type === "date" && (draft.op === "equals" || draft.op === "before" || draft.op === "after") && (
+        <>
+          <label className="field">
+            <span>Value</span>
+            <select value={draft.when} onChange={(e) => update({ ...draft, when: e.target.value as When, text: "" })}>
+              {Object.entries(WHEN_LABELS).map(([when, label]) => (
+                <option key={when} value={when}>{label}</option>
+              ))}
+            </select>
+          </label>
+          {draft.when !== "today" && (
+            <label className="field">
+              <span>{draft.when === "date" ? "Date" : "Days"}</span>
+              <input
+                key={draft.when === "date" ? "date" : "days"}
+                type={draft.when === "date" ? "date" : "text"}
+                inputMode={draft.when === "date" ? undefined : "numeric"}
+                value={draft.text}
+                onChange={(e) => update({ ...draft, text: e.target.value })}
+              />
+            </label>
+          )}
+        </>
+      )}
+      {property.type !== "date" && (draft.op === "contains" || draft.op === "equals" || draft.op === "lt" || draft.op === "gt") && (
         <label className="field">
           <span>Value</span>
           <input
