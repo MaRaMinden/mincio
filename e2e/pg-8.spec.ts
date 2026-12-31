@@ -309,6 +309,18 @@ test("PG-8: the drawing editor has no image tool, library, embeds, share links o
   await page.keyboard.press("Delete");
   await expect.poll(() => ink(page)).toBe(0);
 
+  // Nor frames, by their key; the letter still works in text.
+  await page.keyboard.press("f");
+  await expect(editor(page).locator('label:has([data-testid="toolbar-selection"]) input')).toBeChecked();
+  await drag(page, [450, 250], [650, 380]);
+  await page.keyboard.press("t");
+  await canvas(page).click({ position: { x: 500, y: 450 } });
+  await page.keyboard.type("off");
+  await expect(editor(page).locator("textarea")).toHaveValue("off");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Delete");
+  await expect.poll(() => ink(page)).toBe(0);
+
   // An image and a web address to embed.
   await canvas(page).click({ position: { x: 300, y: 550 } });
   const paste = (kind: "image" | "text", value: string) =>

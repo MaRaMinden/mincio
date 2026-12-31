@@ -1,6 +1,6 @@
 import { Excalidraw, exportToBlob, MainMenu } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import { useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type Ref } from "react";
+import { useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type Ref } from "react";
 import { parseScene, type Scene } from "../../shared/drawings.ts";
 import { showError } from "../tree.ts";
 
@@ -37,6 +37,12 @@ function refuseImages(event: ClipboardEvent) {
   showError("A drawing cannot hold images, so nothing was pasted.");
 }
 
+/** The frame tool is hidden in app.css, but its key would still pick it. */
+function refuseFrames(event: KeyboardEvent) {
+  if (event.key.toLowerCase() !== "f" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (!(event.target as Element).matches("input, textarea")) event.stopPropagation();
+}
+
 /**
  * PG-8: Excalidraw with what a page's drawing needs: shapes, arrows, lines, free drawing and text. What it has no
  * option for (library, embeds, links to its own sites) is hidden in app.css.
@@ -71,7 +77,7 @@ export default function DrawingCanvas({ scene, ref }: { scene: string | null; re
   }));
 
   return (
-    <div className="drawing-canvas" onDragOverCapture={refuseDrop} onDropCapture={refuseDrop} onPasteCapture={refuseImages}>
+    <div className="drawing-canvas" onDragOverCapture={refuseDrop} onDropCapture={refuseDrop} onPasteCapture={refuseImages} onKeyDownCapture={refuseFrames}>
       <Excalidraw
         excalidrawAPI={(value: Api) => void (api.current = value)}
         initialData={initialData}
