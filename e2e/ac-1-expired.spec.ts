@@ -99,3 +99,11 @@ test("AC-1: a page that does not exist still shows \"Page not found\" while sign
   await page.goto(`/p/${crypto.randomUUID()}`);
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
 });
+
+test("AC-1: an open page shows sign-in within 15 s of the session ending, without a click", async ({ page }) => {
+  await signIn(page);
+  await createPage(page, unique("Expiry untouched"));
+  await expect(page.getByRole("textbox", { name: "Page body" })).toBeVisible();
+  await expireSession(page);
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 15_000 });
+});
