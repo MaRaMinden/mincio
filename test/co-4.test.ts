@@ -20,14 +20,14 @@ async function signedIn() {
 function state(db: DB) {
   return {
     pages: db
-      .prepare("select id, parent_id, kind, title, created_by, deleted_at is not null as trashed from pages order by id")
+      .prepare("select id, parent_id, kind, title, created_by, hidden_from_ai, deleted_at is not null as trashed from pages order by id")
       .all(),
     // The trash lists the root of each deleted set, so this also compares which pages were deleted
     // together (PG-6). Sorted by id: the trash's order comes from deletion times, which a replay renews.
     trash: listTrash(db).map((p) => p.id).sort(),
     files: db.prepare("select id from files order by id").all(),
     // DB-2: properties (without their column position: a move of a property that does not exist yet is skipped the first time, and a replay applies it once the property is created) and cells.
-    properties: db.prepare("select id, database_id, name, type, options from properties order by id").all(),
+    properties: db.prepare("select id, database_id, name, type, options, hidden_from_ai from properties order by id").all(),
     cells: db.prepare("select * from cell_values order by row_id, property_id").all(),
     // DB-6: saved views.
     views: db.prepare("select id, database_id, name, filters, sort from views order by id").all(),
@@ -119,6 +119,7 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
   "page.delete": (pick, ids) => ({ type: "page.delete", id: pick(ids) }),
   "page.restore": (pick, ids) => ({ type: "page.restore", id: pick(ids) }),
   "page.purge": (pick, ids) => ({ type: "page.purge", id: pick(ids) }),
+  "page.hideFromAi": (pick, ids) => ({ type: "page.hideFromAi", id: pick(ids), hidden: pick([true, false]) }),
   "database.create": (pick, ids) => ({ type: "database.create", id: pick(ids), parentId: pick([null, ...ids]), title: pick(["A", "b", ""]) }),
   "row.create": (pick, ids) => ({ type: "row.create", id: pick(ids), databaseId: pick(ids), title: pick(["A", "b", ""]) }),
   "property.create": (pick, ids) => ({
@@ -129,6 +130,7 @@ const generators: Record<MutationType, (pick: <T>(xs: readonly T[]) => T, ids: s
     propertyType: pick(["text", "number", "select"] as const),
   }),
   "property.rename": (pick, ids) => ({ type: "property.rename", id: pick(ids), name: pick(["Status", "Score", "Other"]) }),
+  "property.hideFromAi": (pick, ids) => ({ type: "property.hideFromAi", id: pick(ids), hidden: pick([true, false]) }),
   "property.delete": (pick, ids) => ({ type: "property.delete", id: pick(ids) }),
   "property.move": (pick, ids) => ({
     type: "property.move",
@@ -236,6 +238,11 @@ test("CO-4: replaying a recorded sequence of every kind of mutation twice gives 
     { type: "view.rename", id: view2, name: "Won" },
     { type: "view.update", id: view, filters: [], sort: null },
     { type: "view.delete", id: view2 },
+    // AI-11: hidden from AI.
+    { type: "page.hideFromAi", id: d, hidden: true },
+    { type: "page.hideFromAi", id: d, hidden: false },
+    { type: "page.hideFromAi", id: row, hidden: true },
+    { type: "property.hideFromAi", id: prop, hidden: true },
   ];
   for (const m of sequence) assert.ok(apply(db, m, userId), `${m.type} is accepted the first time`);
   assert.deepEqual(new Set(sequence.map((m) => m.type)), new Set(VARIANTS), "the sequence covers every mutation variant");
