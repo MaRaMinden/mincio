@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, changingSession } from "./api.ts";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -22,10 +22,12 @@ export function Settings() {
     setMessage(null);
     try {
       // Other browsers and devices are signed out; this one stays signed in.
-      await api("/api/auth/change-password", {
-        method: "POST",
-        body: JSON.stringify({ currentPassword, newPassword, revokeOtherSessions: true }),
-      });
+      await changingSession(() =>
+        api("/api/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({ currentPassword, newPassword, revokeOtherSessions: true }),
+        }),
+      );
       setCurrentPassword("");
       setNewPassword("");
       setMessage({ ok: true, text: "Your password has been changed." });

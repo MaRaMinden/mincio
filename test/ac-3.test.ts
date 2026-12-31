@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { connect } from "node:net";
 import { test } from "node:test";
 import { createServer, request } from "node:http";
 import { isPublicApiRoute } from "../src/server/app.ts";
@@ -108,5 +109,36 @@ test("AC-3: /mcp returns 401 without credentials", async () => {
     const response = await app.request("/mcp", { method, ...init });
     assert.equal(response.status, 401, `${method} /mcp should answer 401`);
     assert.deepEqual(Object.keys(await response.json()), ["error"], `${method} /mcp should return no data`);
+  }
+});
+
+test("AC-3: a connection that drops while its session is checked does not stop the server", async () => {
+  // Without a handler, the socket's error is an uncaught exception, which ends the process.
+  const instance = setup();
+  const server = createServer();
+  server.on("upgrade", instance.collab.upgrade);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as { port: number };
+  const uncaught: Error[] = [];
+  const note = (error: Error) => void uncaught.push(error);
+  process.on("uncaughtException", note);
+  try {
+    for (let i = 0; i < 30; i++) {
+      const client = connect(port, "localhost");
+      client.on("error", () => {});
+      await new Promise<void>((resolve) => client.once("connect", resolve));
+      client.write(
+        "GET /api/collab HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost:3000\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+          "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+      );
+      await new Promise((resolve) => (i % 2 ? setImmediate(resolve) : setTimeout(resolve, i % 5)));
+      client.resetAndDestroy();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.deepEqual(uncaught.map((error) => error.message), []);
+  } finally {
+    process.off("uncaughtException", note);
+    server.closeAllConnections();
+    server.close();
   }
 });
