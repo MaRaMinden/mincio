@@ -266,7 +266,7 @@ test("PG-8: the drawing editor makes no request to another origin and causes no 
     w.violations = [];
     document.addEventListener("securitypolicyviolation", (e) => w.violations.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
-  await createPage(page, unique("Closed off"));
+  await createPage(page, unique("Shut out"));
   await body(page).click();
   await insertDrawing(page);
   await drawRectangle(page);
@@ -352,7 +352,7 @@ test("PG-8: the drawing editor has no image tool, library, embeds, share links o
 test("PG-8: undo brings back the drawing as it was before the last Done, and select and Delete removes it", async ({ page }) => {
   desktopOnly();
   await signIn(page);
-  const first = await pageWithDrawing(page, unique("Undo"));
+  const first = await pageWithDrawing(page, unique("Step back"));
   // The button works from the keyboard.
   await editButton(page).focus();
   await page.keyboard.press("Enter");
@@ -607,7 +607,7 @@ test("PG-8: the lock of someone whose connection dies without a word ends after 
 
 test("PG-8: if the drawing was deleted meanwhile, Done adds it at the end of the page and says so", async ({ browser }) => {
   desktopOnly();
-  const { a, b } = await twoPeople(browser, unique("Deleted"));
+  const { a, b } = await twoPeople(browser, unique("Removed"));
   await editButton(a).click();
   await expect(canvas(a)).toBeVisible();
   await drawRectangle(a, [450, 450], [700, 520]);
