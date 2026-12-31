@@ -174,7 +174,8 @@ function ApiKeys({ created, setCreated }: { created: string | null; setCreated: 
       <h2 id="api-keys-heading">API keys</h2>
       <p className="muted hint">
         For Claude Code, local models and scripts, which send the key as <code>Authorization: Bearer &lt;key&gt;</code>. A key can only read, unless you allow writing when you create it:
-        then the AI can also create and change pages and rows and move them to the trash. Its changes show “Edited by AI”.
+        then the AI can also create and change pages, rows and databases (with their columns and select options), and move them to the trash. Its changes show “Edited by AI”.
+        What it overwrites or merges cannot be restored: there is no page history.
       </p>
       <form className="settings-form" onSubmit={create}>
         <div className="field">

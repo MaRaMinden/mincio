@@ -71,7 +71,8 @@ export function OAuthConsent() {
       {asksWrite && (
         <label className="checkbox">
           <input type="checkbox" checked={allowWrite} onChange={(e) => setAllowWrite(e.target.checked)} /> Also allow changes: create and
-          change pages and rows, and move them to the trash. Its changes show “Edited by AI”.
+          change pages, rows and databases (with their columns and select options), and move them to the trash. Its changes show “Edited by AI”.
+          What it overwrites or merges cannot be restored: there is no page history.
         </label>
       )}
       <p className="consent-warning">Only allow this if you just started it from your AI app.</p>
