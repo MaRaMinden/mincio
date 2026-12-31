@@ -160,7 +160,7 @@ Writing (AI-6, AI-7, AI-8, AI-10):
 
 Relations (DB-3): the two columns of a relation are hidden separately. Hiding one leaves its counterpart readable, and an AI change to the counterpart still changes the shared links. A link to a hidden row stays in place whatever an AI writes to the cell, and an AI cannot add one: the row's id is answered like an unknown one. If a relation's target database is hidden, the schema leaves out `target`, an AI cannot change the column's cells ("An AI cannot change the cells of Cases; leave it out, or ask a person."), and `relation_contains` is not available on it.
 
-Limits, decided on purpose. Mentions of hidden content inside visible content are not masked, and the settings say so:
+Limits, decided on purpose. Mentions of hidden content inside visible content are not masked; the settings say so for the first three:
 
 - An @-link in a visible page keeps its text (the hidden page's title) and its URL.
 - A visible relation column still shows the titles of linked rows that are hidden, on their own or with their database. Hide that column too if the titles are sensitive.
