@@ -181,9 +181,12 @@ Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, 
 - `user reset-password <email>` prints a new password and ends that user's sessions.
 - `user remove <email>` deletes the account, its sessions and its API keys; the user's pages stay.
 
-Users can change their own password in settings; it must have at least 12 characters, and their other browsers and devices are signed out. "Sign out" is in the sidebar. When a session ends (it expired, or `reset-password` ended it), the next request shows the sign-in page instead of the app, and signing in returns to the same address; a change refused that way says "You were signed out. The change was not saved."
+Users can change their own password in settings; it must have at least 12 characters, and their other browsers and devices are signed out. "Sign out" is in the sidebar. When a session ends (it expired, or `reset-password` ended it), the next request shows the sign-in page instead of the app, and signing in returns to the same address; a change refused that way says "You were signed out. The change was not saved." Open pages end with their session too: within 10 s the server closes the live connection of a tab whose session has ended, so nothing typed there is stored any more, and it sends that tab no further change events.
 
 - unit: each command does what it says, and a removed user's pages still exist.
+- unit: after `reset-password`, `remove`, a password change on another device or expiry, the open pages of the ended session close and nothing typed there is stored; the device that changed the password stays connected.
+- unit: the change-event stream of an ended session ends and sends nothing more.
+- e2e: an open page shows the sign-in page within 15 s of its session ending, without a click.
 - e2e: a user changes their password in settings; the old one stops working, and a new password under 12 characters is refused.
 - e2e: when the session ends, the app shows the sign-in page and keeps the address, a refused change says it was not saved, and signing in returns to the page.
 - e2e: Settings has a "Source" link to the repository that opens in a new tab (AGPL-3.0 §13).

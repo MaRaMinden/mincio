@@ -27,7 +27,7 @@ async function live(email: string) {
   server.on("upgrade", s.collab.upgrade);
   const id = uuidv7();
   assert.equal((await s.send({ type: "page.create", id, parentId: null, title: "Open" })).status, 200);
-  const sockets: HocuspocusProviderWebsocket[] = [];
+  const opened: { destroy(): void }[] = [];
   const open = async (cookie: string) => {
     class WithCookie extends WebSocket {
       constructor(url: string) {
@@ -35,9 +35,9 @@ async function live(email: string) {
       }
     }
     const websocketProvider = new HocuspocusProviderWebsocket({ url: `ws://localhost:${(server.address() as AddressInfo).port}/api/collab`, WebSocketPolyfill: WithCookie });
-    sockets.push(websocketProvider);
     const document = new Y.Doc();
     const provider = new HocuspocusProvider({ websocketProvider, name: id, document });
+    opened.push(provider, websocketProvider);
     provider.attach();
     await until("the page opens", () => provider.synced);
     const state = { closed: false };
@@ -47,7 +47,7 @@ async function live(email: string) {
   /** The page body as the server holds it now. */
   const body = () => s.collab.hocuspocus.documents.get(id)?.getXmlFragment("default").toString() ?? "";
   const close = () => {
-    for (const socket of sockets) socket.destroy();
+    for (const o of opened) o.destroy();
     (server as unknown as { closeAllConnections(): void }).closeAllConnections();
     server.close();
   };

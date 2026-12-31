@@ -43,6 +43,8 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 });
 
 server.on("upgrade", collab.upgrade);
+// AC-1: an open page does not outlive its session by more than 10 s.
+setInterval(collab.closeEndedSessions, 10_000).unref();
 
 // Save page bodies changed in the last 2 s before the process exits (docker stop sends SIGTERM).
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

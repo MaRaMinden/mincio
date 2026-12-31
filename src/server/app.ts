@@ -13,6 +13,7 @@ import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 import { readFile, storeFile } from "./files.ts";
 import { createCollab } from "./collab.ts";
+import { sessionCheck } from "./sessions.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
 import { mcpFetch } from "./mcp.ts";
 import { gitSha, VERSION } from "./version.ts";
@@ -28,11 +29,12 @@ type User = { id: string; email: string; name: string };
  * or OAuth token may change data only through the MCP write tools, and only if `write` (the user allowed it
  * for that key or app); `name` is the key's or app's name for the AI marker.
  */
-type Principal = { user: User; via: "session" | "api-key" | "oauth"; write: boolean; name: string | null };
+type Principal = { user: User; via: "session" | "api-key" | "oauth"; write: boolean; name: string | null; sessionId: string | null };
 
 type Env = {
   Variables: {
     user: User;
+    sessionId: string | null;
   };
 };
 
@@ -74,6 +76,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   const mcpResource = `${config.publicUrl}/mcp`;
   const findUser = db.prepare('select id, email, name from "user" where id = ?');
   const hasConsent = db.prepare('select 1 from "oauthConsent" where "userId" = ? and "clientId" = ?');
+  const sessionIsLive = sessionCheck(db);
   const clientName = db.prepare('select name from "oauthClient" where "clientId" = ?').pluck();
 
   /**
@@ -96,7 +99,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     const { headers } = request;
     const session = await auth.api.getSession({ headers });
     // A browser session at /mcp only reads (AI-6): writes need a key or app the user allowed to write.
-    if (session) return { user: { id: session.user.id, email: session.user.email, name: session.user.name }, via: "session", write: false, name: null };
+    if (session) return { user: { id: session.user.id, email: session.user.email, name: session.user.name }, via: "session", write: false, name: null, sessionId: session.session.id };
 
     const bearer = headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
     if (!bearer) return null;
@@ -127,7 +130,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
       }
     }
     const user = userId ? (findUser.get(userId) as User | undefined) : undefined;
-    return user ? { user, via, write, name } : null;
+    return user ? { user, via, write, name, sessionId: null } : null;
   }
 
   app.use("*", async (c, next) => {
@@ -164,6 +167,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     const keyAllowed = API_KEY_ROUTES.some((r) => r.method === c.req.method && r.path.test(c.req.path));
     if (principal?.via !== "session" && !(keyAllowed && principal?.via === "api-key")) return c.json({ error: "Not signed in" }, 401);
     c.set("user", principal.user);
+    c.set("sessionId", principal.sessionId);
     await next();
   });
 
@@ -316,6 +320,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
   });
 
   // Change events: one stream per open browser; each event names what to reload.
+  // AC-1: the stream ends with its session, which is checked before anything is sent.
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {
       const queue: ChangeEvent[] = [];
@@ -329,7 +334,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
         wake?.();
       });
       await stream.writeSSE({ event: "ready", data: "{}" });
-      while (!stream.aborted) {
+      while (!stream.aborted && sessionIsLive(c.get("sessionId") ?? "")) {
         const event = queue.shift();
         if (event) {
           await stream.writeSSE({ event: "change", data: JSON.stringify(event) });
