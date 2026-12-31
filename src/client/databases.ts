@@ -13,6 +13,13 @@ export function notifyDatabase(id: string | null) {
   for (const listener of listeners) listener(id);
 }
 
+/** Calls `listener` whenever any database changed. Returns the unsubscribe function. */
+export function onDatabaseChange(listener: () => void): () => void {
+  const each = () => listener();
+  listeners.add(each);
+  return () => void listeners.delete(each);
+}
+
 /** Loads `path` now and again whenever a database changes. `databaseId` limits reloads to events for it. */
 function useLoaded<T>(path: string | null, databaseId?: string, options: { fallback?: string; keepData?: boolean } = {}) {
   const { fallback, keepData } = options;

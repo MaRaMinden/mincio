@@ -360,8 +360,8 @@ test("AI-6: Markdown that cannot be converted is refused by create_page and edit
     assert.equal(count(), before);
 
     const id = /\/p\/([0-9a-f-]+)\)/.exec((await mcp.call("create_page", { title: "Kept", markdown: "Kept text" })).text)![1]!;
-    for (const mode of ["append", "replace"]) {
-      const edited = await mcp.call("edit_page", { id, mode, markdown });
+    for (const edit of [{ mode: "append" }, { mode: "replace" }, { mode: "replace_text", find: "Kept text" }]) {
+      const edited = await mcp.call("edit_page", { id, ...edit, markdown });
       assert.equal(edited.isError, true);
       assert.match(edited.text, /^Its markdown cannot be converted[^\n]+\.$/);
     }
