@@ -94,6 +94,31 @@ docker compose start mincio
 
 Check that the data is there before deleting anything. **Try this once** before the team moves real work in (a restore drill), and once from the off-site copy too.
 
+## Markdown export
+
+`export <dir>` writes the whole workspace as Markdown files, safe while mincio runs: one file per page and row, with images and working links between the files (DS-3 in the [spec](spec/quality.md)). It is a readable copy and a way out of mincio; restoring needs a [backup](#backups). Committed to git once a week, it also shows what changed: ask an AI to summarise `git diff HEAD~1`.
+
+**The export holds everything,** whoever wrote it and whatever it is about. Every person and every AI you give the folder or the git repository to can read all of it, also what was deleted from mincio later, because git keeps it. Push it only to a private repository.
+
+Set it up once, as root, in the folder with `docker-compose.yml` (here `/opt/mincio`):
+
+```sh
+git init export
+git -C export config user.name mincio
+git -C export config user.email mincio@localhost
+chown 1000 export    # the user mincio runs as in the container writes here
+git config --global --add safe.directory "$PWD/export"
+```
+
+Make the folder visible in the container: add `- ./export:/export` under `volumes:` of the `mincio` service, then `docker compose up -d`. This job exports and commits every Monday at 05:00, if anything changed:
+
+```sh
+# /etc/cron.d/mincio-export
+0 5 * * 1 root cd /opt/mincio && docker compose exec -T mincio node src/server/cli.ts export /export && cd export && git add -A && (git diff --cached --quiet || git commit -qm "Weekly export")
+```
+
+An export replaces the files of the one before and leaves everything else in the folder alone. It knows its own files from `.mincio-export`, so keep that file in the repository.
+
 ## Updates and rollback
 
 Releases follow [SemVer](https://semver.org): patch versions fix bugs, minor versions add features (their database changes only add tables and columns), a major version may need manual steps and says so in its [release notes](https://github.com/MaRaMinden/mincio/releases).

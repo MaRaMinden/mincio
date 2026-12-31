@@ -63,6 +63,8 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 - **Page bodies** are Yjs documents. Hocuspocus merges edits, shows cursors and saves the document to SQLite about 2 seconds after the last change. Each save also stores the page's plain text for search and which pages it links to (PG-7).
 - **Database data** is plain SQL: row titles are in `pages`, values in `cell_values` and links in `relations`. Filtering and sorting run as SQL queries. Every edit is an HTTP call. After it, the server sends a "database changed" event, and open tables of that database reload their rows.
 
+The Markdown export (DS-3) runs in a process of its own (`src/server/cli.ts`, `export.ts`). It opens the database read-only and reads everything in one transaction, through the same functions as the read tools (`read.ts`).
+
 ### Data model
 
 The columns are in `migrations/`; this is what each table is for.
@@ -83,7 +85,7 @@ The columns are in `migrations/`; this is what each table is for.
 
 ## Milestones
 
-The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (PG-7, DB-8, AI-6, AI-7, AI-8 and AI-10) were finished before the release and ship in 1.0.0.
+The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (PG-7, DB-8, AI-6, AI-7, AI-8, AI-10 and DS-3) were finished before the release and ship in 1.0.0.
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |

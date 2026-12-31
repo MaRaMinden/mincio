@@ -24,7 +24,7 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 - **Permissions:** every member can read and edit everything. No roles, guests, private pages or public pages, and one workspace per instance.
 - **Page history:** no earlier versions of a page or a cell. The trash brings back deleted pages and rows, and a nightly backup brings back the whole workspace, not a single page.
 - **Offline work:** during a short disconnect you can keep typing in an open page; everything else needs a connection, and a page cannot be opened or reloaded offline.
-- **Import and export:** no CSV and no Markdown file download. AI apps and scripts can read pages as Markdown and add rows in bulk, and all data sits in one SQLite file.
+- **Import and export:** no import, no CSV and no download in the app. A server command [exports the whole workspace as Markdown files](docs/deploy.md#markdown-export), AI apps and scripts can read pages as Markdown and add rows in bulk, and all data sits in one SQLite file.
 - **Databases:** tables only, with no board or calendar views, formulas or rollups, and no database views embedded in a page.
 - **Pages:** no tables inside a page, comments or templates, and no attachments except PNG and JPEG images up to 5 MB.
 - **Search:** covers titles and page text, not database cells (filters do that), and matches words, not meaning.
@@ -56,7 +56,7 @@ docker compose exec mincio node src/server/cli.ts user add you@example.org "Your
 
 mincio backs itself up every night, and before an update changes the database. Copying the backups to another machine is up to you.
 
-[docs/deploy.md](docs/deploy.md) has everything else: running it for a team behind HTTPS, all settings, [accounts and sign-in with Authentik](docs/deploy.md#accounts), [backups and restore](docs/deploy.md#backups), [updates and rollback](docs/deploy.md#updates-and-rollback). [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
+[docs/deploy.md](docs/deploy.md) has everything else: running it for a team behind HTTPS, all settings, [accounts and sign-in with Authentik](docs/deploy.md#accounts), [backups and restore](docs/deploy.md#backups), [Markdown export](docs/deploy.md#markdown-export), [updates and rollback](docs/deploy.md#updates-and-rollback). [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
 
 ## Connect an AI app
 

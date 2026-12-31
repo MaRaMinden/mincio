@@ -86,7 +86,7 @@ async function seeded() {
   const w = await workspace();
   const { send } = w;
   w.page(1, "Handbook");
-  w.page(2, "Travel: how & why?", { parent: 1, body: `Back to **[Handbook](/p/${ID(1)})**.` });
+  w.page(2, "Travel: how & why?", { parent: 1, body: `Back to [**Handbook**](/p/${ID(1)}).` });
   w.page(3, "packing list", { parent: 2 });
   w.page(9, "Old");
   w.database(5, "Companies");
@@ -136,7 +136,7 @@ Sub-pages:
     [`Handbook (${short(1)})/Travel how & why (${short(2)}).md`]:
       front(2, "Travel: how & why?", "page", ['ai_edited_by: "Claude"']) +
       `
-Back to **[Handbook](../Handbook%20%28${short(1)}%29.md)**.
+Back to [**Handbook**](../Handbook%20%28${short(1)}%29.md).
 
 Sub-pages:
 
@@ -230,7 +230,7 @@ test("DS-3: a rename changes only the page's title, updated line, file and folde
     ]),
   );
   const own = `${folder}${newName}.md`;
-  expected[own] = expected[own]!.replace('title: "Travel: how & why?"', 'title: "Trips"').replace(`updated: ${CREATED}`, `updated: ${updated}`);
+  expected[own] = expected[own]!.replace('title: "Travel: how & why?"', 'title: "Trips"').replace(`updated: ${CREATED}`, `updated: ${updated}`).replace('ai_edited_by: "Claude"\n', ""); // AI-6: a person renamed it
   expected[MANIFEST] = Object.keys(expected).filter((path) => path !== MANIFEST).sort().map((path) => `${path}\n`).join("");
   assert.deepEqual(tree(w.out), expected);
 });

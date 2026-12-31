@@ -2,7 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import { docToMarkdown } from "../shared/markdown.ts";
-import { type Filter, isDateValue, MAX_TEXT, opsFor, type Property, type Sort } from "../shared/databases.ts";
+import { type Filter, isDateValue, MAX_TEXT, opsFor, type Property, type RowResponse, type RowsResponse, type Sort } from "../shared/databases.ts";
 import { compareTitles, displayTitle, type SearchResult } from "../shared/pages.ts";
 import { BODY_FIELD } from "./collab.ts";
 import type { DB } from "./db.ts";
@@ -46,13 +46,13 @@ export function markdownText(text: string): string {
   return text.replace(/[\\[\]]/g, "\\$&");
 }
 
-/** The body of a page (a Yjs update) as Markdown of PG-2 elements (PG-3). */
-function bodyMarkdown(doc: Buffer | null): string {
+/** The body of a page (a Yjs update) as Markdown of PG-2 elements (PG-3); DS-3 changes its links and images first. */
+export function bodyMarkdown(doc: Buffer | null, change = (body: JSONContent) => body): string {
   if (!doc) return "";
   const ydoc = new Y.Doc();
   Y.applyUpdate(ydoc, doc);
   const json = yXmlFragmentToProsemirrorJSON(ydoc.getXmlFragment(BODY_FIELD)) as JSONContent;
-  return docToMarkdown(json).trim();
+  return docToMarkdown(change(json)).trim();
 }
 
 /** The untrashed pages and databases directly below a page, or at the top level, alphabetically. */
@@ -63,7 +63,7 @@ function children(db: DB, parentId: string | null): { id: string; title: string;
   return rows.sort(compareTitles);
 }
 
-const linkLine = (p: { id: string; title: string; kind: Kind }) => `- ${pageLink(p.id, p.title)}${p.kind === "database" ? " · database" : ""}`;
+export const linkLine = (p: { id: string; title: string; kind: Kind }, link = pageLink) => `- ${link(p.id, p.title)}${p.kind === "database" ? " · database" : ""}`;
 
 /**
  * AI-3 `read_page`, complete and untruncated: YAML front matter, the body as Markdown, then
@@ -94,7 +94,7 @@ export function pageMarkdown(db: DB, id: string): string {
   const body = bodyMarkdown(page.doc);
   if (body) parts.push(body);
   const subPages = children(db, page.id);
-  if (subPages.length) parts.push(`Sub-pages:\n\n${subPages.map(linkLine).join("\n")}`);
+  if (subPages.length) parts.push(`Sub-pages:\n\n${subPages.map((p) => linkLine(p)).join("\n")}`);
   parts.push(...linkedFrom(db, page.id));
   return parts.join("\n\n");
 }
@@ -102,15 +102,19 @@ export function pageMarkdown(db: DB, id: string): string {
 /** PG-7: the "Linked from:" list of `read_page`, or nothing for a page without backlinks. */
 function linkedFrom(db: DB, id: string): string[] {
   const links = listBacklinks(db, id);
-  return links.length ? [`Linked from:\n\n${links.map(linkLine).join("\n")}`] : [];
+  return links.length ? [`Linked from:\n\n${links.map((p) => linkLine(p)).join("\n")}`] : [];
 }
 
 const q = JSON.stringify;
 
-/** AI-3: a row's property values as front matter lines (text and select as strings, number as a number or empty, relation as links). */
 function rowFrontMatter(db: DB, id: string): string[] {
   const row = getRow(db, id);
-  if (!row || !row.properties.length) return ["properties: {}"];
+  return row ? cellLines(row) : ["properties: {}"];
+}
+
+/** AI-3: a row's property values as front matter lines (text and select as strings, number as a number or empty, relation as links). */
+export function cellLines(row: Pick<RowResponse, "properties" | "cells" | "links">, link = pageLink): string[] {
+  if (!row.properties.length) return ["properties: {}"];
   const lines = ["properties:"];
   for (const p of row.properties) {
     const key = `  ${q(p.name)}:`;
@@ -118,7 +122,7 @@ function rowFrontMatter(db: DB, id: string): string[] {
     if (p.type === "relation") {
       const links = row.links[p.id] ?? [];
       if (!links.length) lines.push(`${key} []`);
-      else lines.push(key, ...links.map((l) => `    - ${q(pageLink(l.id, l.title))}`));
+      else lines.push(key, ...links.map((l) => `    - ${q(link(l.id, l.title))}`));
     } else if (p.type === "number") lines.push(typeof value === "number" ? `${key} ${value}` : key);
     else lines.push(`${key} ${q(typeof value === "string" ? value : "")}`);
   }
@@ -126,13 +130,13 @@ function rowFrontMatter(db: DB, id: string): string[] {
 }
 
 /** AI-3: a database's properties with types and options, and the number of rows not in the trash. */
-function databaseFrontMatter(db: DB, id: string): string[] {
+export function databaseFrontMatter(db: DB, id: string, link = pageLink): string[] {
   const properties = listProperties(db, id);
   const lines = properties.length ? ["properties:"] : ["properties: {}"];
   for (const p of properties) {
     lines.push(`  ${q(p.name)}:`, `    type: ${p.type}`);
     if (p.options) lines.push(`    options: [${p.options.map((o) => q(o.name)).join(", ")}]`);
-    if (p.relation) lines.push(`    target: ${q(pageLink(p.relation.targetDatabaseId, p.relation.targetTitle))}`);
+    if (p.relation) lines.push(`    target: ${q(link(p.relation.targetDatabaseId, p.relation.targetTitle))}`);
   }
   const rows = db.prepare("select count(*) from pages where parent_id = ? and kind = 'row' and deleted_at is null").pluck().get(id) as number;
   lines.push(`rows: ${rows}`);
@@ -142,7 +146,7 @@ function databaseFrontMatter(db: DB, id: string): string[] {
 /** AI-3 `read_page` without an id: the top-level pages as links. */
 export function topLevelMarkdown(db: DB): string {
   const pages = children(db, null);
-  return pages.length ? `Top-level pages:\n\n${pages.map(linkLine).join("\n")}` : "There are no pages yet.";
+  return pages.length ? `Top-level pages:\n\n${pages.map((p) => linkLine(p)).join("\n")}` : "There are no pages yet.";
 }
 
 /**
@@ -263,10 +267,26 @@ const FILTER_OPS = ["contains", "equals", "lt", "gt", "before", "after", "any_of
 /** "a, b or c" */
 const orList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}` : (items[0] ?? ""));
 
-/** A table cell: one line, `|` escaped, at most 200 characters (cut off with "…"). */
-function cell(text: string): string {
+/** A table cell: one line, `|` escaped, at most 200 characters (cut off with "…") unless `max` says otherwise. */
+function cell(text: string, max = MAX_CELL): string {
   const flat = text.replace(/\s*[\r\n]+\s*/g, " ").trim();
-  return (flat.length > MAX_CELL ? `${flat.slice(0, MAX_CELL - 1)}…` : flat).replace(/\|/g, "\\|");
+  return (flat.length > max ? `${flat.slice(0, max - 1)}…` : flat).replace(/\|/g, "\\|");
+}
+
+/** AI-3: the first two lines of a table of rows. */
+export function tableHead(properties: Property[], max = MAX_CELL): string[] {
+  const head = ["id", "Name", ...properties.map((p) => cell(p.name, max))];
+  return [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`];
+}
+
+/** AI-3: a row as a line of the table; `show` writes its name and its linked rows (DS-3: as links). */
+export function tableLine(properties: Property[], row: RowsResponse["rows"][number], show = (_id: string, title: string) => displayTitle(title), max = MAX_CELL): string {
+  const cells = properties.map((p) => {
+    if (p.type === "relation") return cell((row.links[p.id] ?? []).map((l) => show(l.id, l.title)).join("; "), max);
+    const value = row.cells[p.id];
+    return value === undefined ? "" : cell(String(value), max);
+  });
+  return `| ${[row.id, cell(show(row.id, row.title), max), ...cells].join(" | ")} |`;
 }
 
 export type QueryInput = { databaseId: string; filters: unknown[]; sort?: { property: string; direction: "asc" | "desc" }; limit?: number; offset: number };
@@ -313,8 +333,7 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
   if (total === 0) return filters.length ? "No rows match the filters." : "The database has no rows.";
   if (offset >= total) throw new ReadError(400, `offset ${offset} is past the last row, which is row ${total}; use a smaller offset.`);
 
-  const head = ["id", "Name", ...result.properties.map((p) => cell(p.name))];
-  const lines = [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`];
+  const lines = tableHead(result.properties);
   const tail = (shown: number) => {
     const first = offset + 1;
     const last = offset + shown;
@@ -323,12 +342,7 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
   let length = lines.join("\n").length;
   let shown = 0;
   for (const row of rows) {
-    const cells = result.properties.map((p) => {
-      if (p.type === "relation") return cell((row.links[p.id] ?? []).map((l) => displayTitle(l.title)).join("; "));
-      const value = row.cells[p.id];
-      return value === undefined ? "" : cell(String(value));
-    });
-    const line = `| ${[row.id, cell(displayTitle(row.title)), ...cells].join(" | ")} |`;
+    const line = tableLine(result.properties, row);
     // NF-5: without a limit, stop before the answer passes 8,000 characters (always keeping one row); the last line says where to go on.
     if (input.limit === undefined && shown > 0 && length + 1 + line.length + 2 + tail(shown + 1).length > MAX_ANSWER) break;
     lines.push(line);

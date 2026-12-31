@@ -14,7 +14,7 @@ mincio is a small, self-hosted workspace for a team of up to 10. It has Markdown
 - **Mainstream tech.** Pick what fits the functional and non-functional requirements best and what AI models know best, not what is newest.
 - **One process, one file.** One server process and one SQLite file that holds everything, images included. The database runs in WAL mode, so copying the file while the app runs can miss recent writes; backups use SQLite's online backup (DS-1).
 - **Fast.** Few dependencies, filtering on the server and a small first load (targets in [quality.md](docs/spec/quality.md)).
-- **Portable data.** Every page is readable as Markdown through MCP and over HTTP (AI-3, AI-5), and all data sits in one SQLite file that standard tools can read.
+- **Portable data.** Every page is readable as Markdown through MCP and over HTTP (AI-3, AI-5), a server command exports the whole workspace as Markdown files (DS-3), and all data sits in one SQLite file that standard tools can read.
 
 ## Scope of v1
 
@@ -22,12 +22,12 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 
 | Area | In v1 | Out of v1 |
 | --- | --- | --- |
-| Pages | Page tree, collaborative Markdown editor, @-links to other pages, backlinks, images, trash | Slash menu, Markdown file download, tables inside pages, comments, page history, templates, public pages |
+| Pages | Page tree, collaborative Markdown editor, @-links to other pages, backlinks, images, trash | Slash menu, Markdown file download in the app (the export of DS-3 is a server command), tables inside pages, comments, page history, templates, public pages |
 | Databases | Table view; text, number, select, relation and date properties; filter, sort and saved views; each row opens as a page; columns can be reordered | More property types (text fields cover URLs, emails and phones), board and calendar views, formulas, rollups, database views embedded in a page, CSV import and export |
 | Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (only if real use shows the need; prepared by CO-4), full offline mode, showing who is editing a cell, chat |
 | Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
 | Search | One search box (Ctrl/Cmd+K) over titles and page text | Search inside database cells, favourites, recent pages |
-| Ops | One Docker image, health endpoint, in-app backups and a snapshot before each migration (DS-1) | Point-in-time restore, metrics, scaling beyond one server |
+| Ops | One Docker image, health endpoint, in-app backups and a snapshot before each migration (DS-1), Markdown export with a server command (DS-3) | Point-in-time restore, metrics, scaling beyond one server |
 | AI access | Built-in MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP; writing for keys and apps the user allows (AI-6, AI-7, AI-8, AI-10) | AI writing without the user's permission per key or app, AI deleting permanently, built-in AI chat, semantic (embedding) search |
 
 ## Requirements
@@ -41,5 +41,5 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 | [Collaboration](docs/spec/collaboration.md) | CO-1 Co-editing · CO-2 Short disconnects · CO-3 Live database updates · CO-4 Offline-ready design |
 | [Accounts and access](docs/spec/access.md) | AC-1 Password sign-in · AC-2 Authentik sign-in (OIDC) · AC-3 Access |
 | [Search and AI access](docs/spec/ai.md) | SE-1 Search box · AI-1 MCP endpoint · AI-2 AI sign-in · AI-3 Tool contract · AI-5 Markdown over HTTP · AI-6 AI writes · AI-7 AI database schema · AI-8 Targeted AI edits · AI-10 Many rows at once |
-| [Performance, security, data and releases](docs/spec/quality.md) | NF-1 First load · NF-2 Filter and sort · NF-3 Opening a page · NF-4 Live edits · NF-5 AI tool calls · SEC-1 Passwords and sessions · SEC-2 Allowed content · SEC-3 AI credentials · DS-1 Backups · DS-2 Migrations · REL-1 Releases and rollback |
+| [Performance, security, data and releases](docs/spec/quality.md) | NF-1 First load · NF-2 Filter and sort · NF-3 Opening a page · NF-4 Live edits · NF-5 AI tool calls · SEC-1 Passwords and sessions · SEC-2 Allowed content · SEC-3 AI credentials · DS-1 Backups · DS-2 Migrations · DS-3 Markdown export · REL-1 Releases and rollback |
 | [User interface](docs/spec/ui.md) | UI-1 Screens · UI-2 Design tokens |

@@ -11,11 +11,11 @@ export function sortKey(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLocaleLowerCase();
 }
 
-/** Opens the single SQLite file that holds all of mincio's data. */
-export function openDatabase(dataDir: string): DB {
-  mkdirSync(dataDir, { recursive: true });
-  const db = new Database(join(dataDir, "mincio.db"));
-  db.pragma("journal_mode = WAL");
+/** Opens the single SQLite file that holds all of mincio's data; `readonly` (DS-3) neither creates nor changes it. */
+export function openDatabase(dataDir: string, { readonly = false } = {}): DB {
+  if (!readonly) mkdirSync(dataDir, { recursive: true });
+  const db = new Database(join(dataDir, "mincio.db"), { readonly });
+  if (!readonly) db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
   // DB-4: SQLite's lower() only folds ASCII; the team writes German, so "contains" folds the whole of Unicode.

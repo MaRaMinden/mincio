@@ -60,9 +60,15 @@ export function imageIds(doc: Y.Doc): string[] {
 }
 
 /**
- * PG-7: the ids of the pages a page body links to, each once: links to `/p/<id>` (PG-4) and to full
- * URLs on this instance's own `origin`, also with a query, such as the filters of a database.
+ * PG-7: the id of the page a link leads to: `/p/<id>` (PG-4) or a full URL on this instance's own
+ * `origin`, also with a query, such as the filters of a database. Null for any other link.
  */
+export function linkedPageId(href: unknown, origin: string): string | null {
+  const url = typeof href === "string" ? URL.parse(href, origin) : null;
+  return url && pageIdFromUrl(url.origin + url.pathname, origin);
+}
+
+/** PG-7: the ids of the pages a page body links to, each once. */
 function linkedPageIds(doc: Y.Doc, origin: string): Set<string> {
   const ids = new Set<string>();
   const walk = (node: Y.XmlElement | Y.XmlFragment) => {
@@ -70,9 +76,7 @@ function linkedPageIds(doc: Y.Doc, origin: string): Set<string> {
       if (child instanceof Y.XmlElement) walk(child);
       if (!(child instanceof Y.XmlText)) continue;
       for (const { attributes } of child.toDelta() as { attributes?: { link?: { href?: unknown } } }[]) {
-        const href = attributes?.link?.href;
-        const url = typeof href === "string" ? URL.parse(href, origin) : null;
-        const id = url && pageIdFromUrl(url.origin + url.pathname, origin);
+        const id = linkedPageId(attributes?.link?.href, origin);
         if (id) ids.add(id);
       }
     }
