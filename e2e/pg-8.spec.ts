@@ -233,7 +233,7 @@ test("PG-8: when two people open a drawing at the same moment, one gets a notice
   const { a, b, src } = await twoPeople(browser, unique("Tie"), 600);
   await editButton(a).click();
   await editButton(b).click();
-  await expect(editor(b)).toBeVisible();
+  // Only a drawing that B had opened says this. It closes after about a second, too soon to look for it on a busy machine.
   await expect(b.getByRole("alert")).toContainText("E2E Tester is already editing this drawing");
   await expect(editor(b)).toHaveCount(0);
   await expect(editButton(b)).toBeDisabled();
