@@ -5,7 +5,7 @@ Assistant      Copyright 2020 The Assistant Project Authors (https://github.com/
 Cascadia Code  (c) 2020 Microsoft Corporation (https://github.com/microsoft/cascadia-code). SIL Open Font License 1.1.
 ComicShanns    Copyright (c) 2018 Shannon Miwa, 2023 Jesus Gonzalez, 2023 Rodrigo Batista de Moraes, 2024 Fini Jastrow, 2024 Kyle Beechly. MIT License.
 Excalifont     Copyright (c) 2024 by Excalidraw (https://plus.excalidraw.com/excalifont). SIL Open Font License 1.1.
-Liberation     Liberation Sans, digitized data (c) 2007 Ascender Corporation (https://github.com/liberationfonts). Its own licence, see there.
+Liberation     Liberation Sans, digitized data (c) 2007 Ascender Corporation (https://github.com/liberationfonts). SIL Open Font License 1.1.
 Lilita One     Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names "Lilita One". SIL Open Font License 1.1.
 Nunito         Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito). SIL Open Font License 1.1.
 Virgil         Copyright (c) 2011 by Your Own Font Foundry (https://github.com/excalidraw/virgil). SIL Open Font License 1.1.

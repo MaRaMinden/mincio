@@ -78,6 +78,7 @@ type Network = { cut(options?: { silently?: boolean }): Promise<void>; restore()
 async function person(browser: Browser, account?: string, delay = 0): Promise<{ page: Page; network: Network }> {
   const page = await (await browser.newContext()).newPage();
   let isCut = false;
+  let isSilent = false;
   const open = new Map<{ close(): Promise<void> }, { close(): Promise<void> }>();
   await page.routeWebSocket(/\/api\/collab/, (ws) => {
     if (isCut) return void ws.close();
@@ -87,7 +88,7 @@ async function person(browser: Browser, account?: string, delay = 0): Promise<{ 
     server.onMessage((message) => void setTimeout(() => !isCut && ws.send(message), delay));
     ws.onClose(() => {
       open.delete(ws);
-      void server.close();
+      if (!isSilent) void server.close();
     });
     server.onClose(() => void ws.close());
   });
@@ -97,6 +98,7 @@ async function person(browser: Browser, account?: string, delay = 0): Promise<{ 
     network: {
       async cut({ silently = false } = {}) {
         isCut = true;
+        isSilent = silently;
         await page.context().setOffline(true);
         for (const [ws, server] of open) {
           await ws.close();
@@ -105,7 +107,7 @@ async function person(browser: Browser, account?: string, delay = 0): Promise<{ 
         open.clear();
       },
       async restore() {
-        isCut = false;
+        isCut = isSilent = false;
         await page.context().setOffline(false);
       },
     },
@@ -552,7 +554,11 @@ test("PG-8: drawing with a finger on a phone works, and Done saves", async ({ pa
   const touch = await page.context().newCDPSession(page);
   const at = (i: number) => [{ x: area.x + 80 + i * 10, y: area.y + 250 + Math.round(40 * Math.sin(i / 2)) }];
   await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
-  for (let i = 1; i < 20; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+  // At the pace of a finger: moves without time between them are a fling to the browser, which then swallows the next tap.
+  for (let i = 1; i < 20; i++) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+    await page.waitForTimeout(16);
+  }
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(() => ink(page)).toBeGreaterThan(100);
   await editor(page).getByRole("button", { name: "Done", exact: true }).tap();
