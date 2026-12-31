@@ -1,6 +1,6 @@
 # mincio – v1 spec and architecture
 
-This file is now the only source of truth. Change it through pull requests.
+This file is the only source of truth. Change it through pull requests.
 
 ## Summary
 
@@ -24,15 +24,15 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 | --- | --- | --- |
 | Pages | Page tree, collaborative Markdown editor, @-links to other pages, images, trash | Slash menu, Markdown file download, backlinks, tables inside pages, comments, page history, templates, public pages |
 | Databases | Table view; text, number, select, relation and date properties; filter, sort and saved views; each row opens as a page; columns can be reordered | More property types (text fields cover URLs, emails and phones), board and calendar views, formulas, rollups, CSV import and export |
-| Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (planned right after v1, prepared by CO-4), full offline mode, showing who is editing a cell, chat |
+| Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (only if real use shows the need; prepared by CO-4), full offline mode, showing who is editing a cell, chat |
 | Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
 | Search | One search box (Ctrl/Cmd+K) over titles and page text | Search inside database cells, favourites, recent pages |
 | Ops | One Docker image, health endpoint, in-app backups and a snapshot before each migration (DS-1) | Point-in-time restore, metrics, scaling beyond one server |
-| AI access | Built-in MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP; after v1, writing for keys and apps the user allows (AI-6) | AI writing without the user's permission per key or app, AI deleting permanently, built-in AI chat, semantic (embedding) search |
+| AI access | Built-in MCP server (search and read pages and database rows), OAuth sign-in for AI apps, personal API keys, pages as Markdown over HTTP; writing for keys and apps the user allows (AI-6, AI-7, AI-8, AI-10) | AI writing without the user's permission per key or app, AI deleting permanently, built-in AI chat, semantic (embedding) search |
 
 ## Functional requirements
 
-Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance or on the team's instance; see “Local first” under Milestones). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`. Behaviour marked was decided while writing the spec and awaits the owner's review.
+Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance or on the team's instance; see “Local first” under Milestones). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`.
 
 ### Pages
 
@@ -163,7 +163,7 @@ A relation cell shows the linked rows as accent links, each comma staying with t
 
 - e2e: a cell edited in browser A shows its new value in browser B within 1 s.
 
-**CO-4 · Offline-ready design** (M1 for pages, M2 for databases). v1 does not work offline beyond CO-2, but it is built so that working through a spotty connection can be added right after v1 without a rewrite:
+**CO-4 · Offline-ready design** (M1 for pages, M2 for databases). v1 does not work offline beyond CO-2, but it is built so that working through a spotty connection can be added later without a rewrite, if real use shows the need:
 
 Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, rows, properties, options and views, so nothing needs the server to exist. Second, every database change in the browser goes through one mutation queue, also when online; the queue sends mutations in order and shows an error if one fails. Third, every mutation is idempotent: creates carry their client-generated ID, updates set absolute values, and moves set absolute positions, so sending the same mutation twice changes nothing. The IDs of pages deleted permanently stay known, so a create sent again cannot bring them back, and a restore or move never changes a page's place as a side effect. The one exception to the queue is the upload of an image (PG-5): its bytes are too large for a JSON mutation, so they go to `PUT /api/files/<id>` with a client-made ID, and a second upload of the same ID changes nothing.
 
@@ -171,7 +171,7 @@ Three rules apply. First, the browser generates the IDs (UUIDv7) for new pages, 
 - unit: replaying any recorded sequence of mutations twice gives the same state as replaying it once.
 - unit: the client code makes no database change outside the mutation queue (an import check in CI).
 
-**After v1: spotty-connection support.** With CO-4 in place, this adds three things: page text stored in the browser with `y-indexeddb`, so edits survive reloads and longer gaps; a service worker that opens the app and recently viewed pages without a connection; and a mutation queue that waits and replays when the connection returns, dropping mutations whose row or property was deleted meanwhile, with a notice. Full offline work, including filtering and search on data never opened before, is not planned.
+**Not now: spotty-connection support.** It is built only if real use shows the need. With CO-4 in place, it would add three things: page text stored in the browser with `y-indexeddb`, so edits survive reloads and longer gaps; a service worker that opens the app and recently viewed pages without a connection; and a mutation queue that waits and replays when the connection returns, dropping mutations whose row or property was deleted meanwhile, with a notice. Full offline work, including filtering and search on data never opened before, is not planned.
 
 ### Accounts and access
 
@@ -192,9 +192,17 @@ Users can change their own password in settings; it must have at least 12 charac
 
 - e2e, against a mock OIDC provider: a first sign-in creates an account, a sign-in with an existing email links to that account, and a sign-in whose email Authentik has not verified does not link and signs nobody in.
 
-**AC-3 · Access** (M0). Everyone who is signed in can read and edit everything. Every HTTP, WebSocket and MCP request without a valid session, API key or OAuth token gets status 401 and no data.
+**AC-3 · Access** (M0). Everyone who is signed in can read and edit everything. Every HTTP, WebSocket and MCP request without a valid session, API key or OAuth token gets status 401 and no data, with these exceptions, which hold no workspace data:
 
-- unit: every route in the route list returns 401 without credentials.
+- `/health` (REL-1);
+- `/api/config`, which tells the sign-in page whether to show the Authentik button;
+- `/api/auth/*`: sign-in and the OAuth endpoints, where Better Auth itself checks what needs a session;
+- `/.well-known/*`: OAuth discovery for AI apps (AI-2);
+- the files of the web app itself (HTML, scripts, styles, fonts), which any other GET outside `/api`, `/mcp` and `/files` returns.
+
+Checks:
+
+- unit: every route in the route list, apart from these exceptions, returns 401 without credentials.
 
 ### Search
 
@@ -503,7 +511,7 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 | `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
 | `pages_fts` | Search index (FTS5), kept in step by triggers | `id`, `title`, `plain_text` |
 | `pages_fts_map` | The rowid of each page in `pages_fts` | `id`, `page_id` |
-| `purged_pages` | IDs of pages, rows and properties deleted permanently, so a create sent again cannot bring them back (CO-4) | `id` |
+| `purged_pages` | IDs of pages, databases, rows, properties and views deleted permanently, so a create sent again cannot bring them back (CO-4) | `id` |
 | `schema_migrations` | Migrations already applied (DS-2) | Managed by the migration runner |
 | Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens | Managed by Better Auth |
 
@@ -522,7 +530,7 @@ One package:
 
 ## Milestones, publishing and hosting
 
-v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work after v1 goes into M4 · Hardening after 1.0 and M5 · Later (AI-6 is the first M5 requirement).
+The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in this file (DB-8, AI-6, AI-7, AI-8 and AI-10) were finished before the release and ship in 1.0.0.
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
@@ -531,7 +539,7 @@ v1 was built in four milestones, M0 to M3. Each ends with something the team cou
 | M2 · Databases | Properties, two-sided relations, table, filter, sort, change events; saved views, column order, row pages, MCP tools for rows | CRM data entered and in use |
 | M3 · Search and release 1.0 | Search box, README, public repository; version tag, deployment guide | v1.0 tagged, the team's instance runs it |
 | M4 · Hardening after 1.0 | Accessibility, UX, operations and performance fixes found in use and in reviews | — |
-| M5 · Later | New requirements once real use asks for them (AI-6 first) | — |
+| M5 · Later | New requirements once real use asks for them; those in this file ship in 1.0.0 | — |
 
 A milestone starts when the previous one's automated checks pass and its manual checks are done locally.
 
@@ -541,7 +549,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 
 ### How the AI-driven build works
 
-1. At the start of M0, this spec moves into the repository as `SPEC.md` and becomes the only source of truth. Spec changes go through pull requests, so a requirement and its tests change together.
+1. `SPEC.md` in the repository is the only source of truth. Spec changes go through pull requests, so a requirement and its tests change together.
 2. Each milestone becomes GitHub issues, one per requirement ID tagged with that milestone.
 3. Claude Code implements one issue per pull request, with its tests, and keeps `CLAUDE.md` up to date. Every test names the ID it covers.
 4. GitHub Actions runs type checks and the unit, e2e and mcp tests. A script lists requirement IDs that have no passing test. A failing pull request is not merged.
@@ -550,7 +558,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 
 ### Publishing
 
-- A public GitHub repository under AGPL-3.0, with a README covering what mincio is, a screenshot and setup with `docker compose up`.
+- A public GitHub repository under AGPL-3.0, with a README covering what mincio is and is not, screenshots and setup with `docker compose up`.
 - Each version tag builds a Docker image and publishes it to the GitHub Container Registry (REL-1 lists the image tags).
 - The repository includes an example `docker-compose.yml` and `.env.example`.
 
@@ -572,7 +580,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | Property type changes | Not possible; create a new property instead |
 | Column order | "Move left" and "Move right" in the column menu |
 | Page tree | Sorted alphabetically; pages move with a "Move to…" picker |
-| CSV import and export | After v1 |
+| CSV import and export | Not in v1; only if real use shows the need |
 | Sign-in | Email and password, with accounts created by a server command; Authentik (OIDC) optional |
 | Email (SMTP) | Not needed in v1 |
 | Permissions | Every member can read and edit everything |
@@ -581,11 +589,11 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 | Licence | AGPL-3.0 |
 | Code hosting | GitHub |
 | Name and domain | mincio; the subdomain is decided later |
-| AI access | MCP server built into mincio, usable with any MCP client and any model; read-only by default; writing only for a key or app the user allowed to write, with an "Edited by AI" marker and trash but no permanent deletion (AI-6, decided after v1); no built-in AI chat |
+| AI access | MCP server built into mincio, usable with any MCP client and any model; read-only by default; writing only for a key or app the user allowed to write, with an "Edited by AI" marker and trash but no permanent deletion (AI-6); no built-in AI chat |
 | AI authentication | OAuth sign-in for chat apps (Claude apps, Le Chat); personal API keys for Claude Code, local models and scripts |
 | AI search | Keyword search (FTS5) in v1; semantic search with embeddings later, if keyword search proves too weak |
-| Spec location | This doc until M0 starts; then SPEC.md in the repository is the only source, changed through pull requests |
-| Offline | v1 handles short drops for page text only, with an offline-ready design (CO-4); spotty-connection support right after v1; no full offline mode |
+| Spec location | `SPEC.md` in the repository is the only source of truth, changed through pull requests |
+| Offline | v1 handles short drops for page text only, with an offline-ready design (CO-4); spotty-connection support not now, only if real use shows the need; no full offline mode |
 
 ### Sources
 
