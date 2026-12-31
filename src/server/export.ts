@@ -49,6 +49,9 @@ function fileName(title: string, id: string): string {
   return (name || "Untitled") + end;
 }
 
+/** A title as the text of a link: on one line, and without a backtick or "<" that could start something across its end. */
+const linkText = (title: string) => markdownText(displayTitle(title).replace(/\s*[\r\n]+\s*/g, " ")).replace(/[`<]/g, "\\$&");
+
 /** Whether a line of the manifest has the form of a path the export writes: never `..`, `.git` or a path outside the folder. */
 function isExportPath(path: string): boolean {
   if (/^files\/[0-9a-f-]{36}\.(png|jpg)$/.test(path)) return true;
@@ -110,7 +113,7 @@ function render(db: DB, origin: string): { files: Map<string, string>; images: M
     const relative = (path: string) => encodePath(posix.relative(posix.dirname(file), path));
     /** The relative link to a page's file, or null for a page that is not exported. */
     const pageUrl = (id: string | null) => (id !== null && paths.has(id) ? relative(`${paths.get(id)}.md`) : null);
-    const link = (id: string, title: string) => `[${markdownText(displayTitle(title))}](${pageUrl(id) ?? `/p/${id}`})`;
+    const link = (id: string, title: string) => `[${linkText(title)}](${pageUrl(id) ?? `/p/${id}`})`;
     /** PG-4, PG-5: a body with its links and images made relative; what is not exported stays as it is. */
     const relink = (node: JSONContent): JSONContent => {
       const next = { ...node };

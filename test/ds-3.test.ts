@@ -6,6 +6,7 @@ import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { getSchema } from "@tiptap/core";
+import { MarkdownManager } from "@tiptap/markdown";
 import { prosemirrorJSONToYDoc } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import { openDatabase, type DB } from "../src/server/db.ts";
@@ -291,6 +292,38 @@ test("DS-3: file names are safe on every system, at most 255 bytes long, and lin
   assert.deepEqual(targets("Index.md", files[`Index (${short(500)}).md`]!), expected);
   for (const path of Object.keys(files)) assert.ok(Buffer.byteLength(path) <= 255, path);
   assert.ok(files[expected[7]!]!.includes(`title: ${JSON.stringify(titles[7]![0])}`), "the front matter has the title as it is");
+});
+
+test("DS-3: a title that would break a link, with line breaks, backticks or an address in <>, still gives links that work", async () => {
+  const w = await workspace();
+  const titles = ["one\n\ntwo", "a\r\n- b", "x `y", "z` w", "<https://example.org>"];
+  w.page(1, "Parent");
+  w.database(2, "Left");
+  w.database(3, "Right");
+  w.send({ type: "relation.create", id: ID(4), pairId: ID(5), databaseId: ID(2), targetDatabaseId: ID(3), name: "Links" });
+  w.row(6, 2, "All");
+  titles.forEach((title, i) => {
+    w.page(10 + i, title, { parent: 1 });
+    w.row(20 + i, 3, title);
+    w.send({ type: "relation.link", propertyId: ID(4), rowId: ID(6), targetRowId: ID(20 + i) });
+  });
+  w.run();
+  const files = markdownFiles(w.out);
+  const marked = new MarkdownManager({ extensions: elementExtensions }).instance;
+  /** The files a Markdown parser finds links to, after the front matter. */
+  const parsed = (path: string) => {
+    const found: string[] = [];
+    marked.walkTokens(marked.lexer(files[path]!.split("---\n\n").slice(1).join("---\n\n")), (token) => {
+      if (token.type === "link") found.push(posix.join(posix.dirname(path), decodeURIComponent(token.href as string)));
+    });
+    return found.sort();
+  };
+  const below = (folder: string) => Object.keys(files).filter((path) => path.startsWith(`${folder}/`)).sort();
+  const [parent, left, right] = [`Parent (${short(1)})`, `Left (${short(2)})`, `Right (${short(3)})`];
+  assert.equal(below(parent).length, titles.length);
+  assert.deepEqual(parsed(`${parent}.md`), below(parent), "the list of sub-pages");
+  assert.deepEqual(parsed(`${left}.md`), [...below(left), ...below(right)].sort(), "a relation cell");
+  assert.ok(files[below(parent).find((path) => path.includes(short(10)))!]!.includes('title: "one\\n\\ntwo"'), "the front matter has the title as it is");
 });
 
 test("DS-3: only links to exported pages are rewritten: not those to trashed or unknown pages or other sites, nor text", async () => {
