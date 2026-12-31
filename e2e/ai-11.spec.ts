@@ -121,6 +121,19 @@ test("AI-11: the link of a locked switch goes to where hiding can be turned off,
   await expectOn(a);
 });
 
+test("AI-11: a long title of the hidden page above wraps and does not make the page wider than a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await signIn(page);
+  const [parent, child] = [uuidv7(), uuidv7()];
+  const title = "Personnel".repeat(20);
+  await mutate(page, { type: "page.create", id: parent, parentId: null, title });
+  await mutate(page, { type: "page.create", id: child, parentId: parent, title: "Notes" });
+  await mutate(page, { type: "page.hideFromAi", id: parent, hidden: true });
+  await page.goto(`/p/${child}`);
+  await expectLocked(page, title);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
 test("AI-11: databases and rows have the switch too, and it reaches browser B within 1 s", async ({ browser }) => {
   const row = uuidv7();
   const { a, b, database } = await twoBrowsersOnOneDatabase(browser, async (page) => {

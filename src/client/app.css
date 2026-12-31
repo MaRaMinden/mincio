@@ -89,7 +89,7 @@ button { font: inherit; }
 /* AI-6: "Edited by AI (…)" right under the title. */
 .ai-marker { font-size: var(--size-small); margin: calc(-1 * var(--space-4)) 0 var(--space-4); }
 /* AI-11: the "Hide from AI" switch under the title, and the mark of a hidden column. */
-.ai-access { font-size: var(--size-small); margin: calc(-1 * var(--space-4)) 0 var(--space-4); }
+.ai-access { overflow-wrap: anywhere; font-size: var(--size-small); margin: calc(-1 * var(--space-4)) 0 var(--space-4); }
 .switch { display: inline-flex; align-items: center; gap: var(--space-2); font: inherit; color: inherit; background: none; border: none; border-radius: var(--radius-control); padding: 0; cursor: pointer; vertical-align: bottom; }
 .switch:disabled { cursor: default; }
 .switch[aria-checked="true"] { color: var(--text); font-weight: 500; }
