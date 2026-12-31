@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { uuidv7 } from "../src/shared/uuid.ts";
 import { account, signIn } from "./helpers.ts";
 
 test("AC-1: a user signs in with email and password and signs out again", async ({ page }) => {
@@ -91,4 +92,40 @@ test("AC-1: Settings has a Source link to the repository that opens in a new tab
   await expect(source).toHaveAttribute("href", "https://github.com/MaRaMinden/mincio");
   await expect(source).toHaveAttribute("target", "_blank");
   await expect(source).toHaveAttribute("rel", /noopener/);
+});
+
+test("AC-1: changing the password keeps this browser signed in, also when the page tree reloads at that moment", async ({ page }) => {
+  const { email, password } = account("e2e-settings-account.json");
+  const other = "another-password-for-ac-1";
+  await page.goto("/settings");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Change password" })).toBeVisible();
+
+  // While the server swaps the session, a request that still carries the old one gets a 401.
+  let changing = false;
+  let refused = () => {};
+  await page.route("**/api/pages", (route) => {
+    if (!changing) return route.continue();
+    return route.fulfill({ status: 401, json: { error: "Not signed in" } }).then(refused);
+  });
+  await page.route("**/api/auth/change-password", async (route) => {
+    changing = true;
+    const answered = new Promise<void>((resolve) => (refused = resolve));
+    const created = await page.request.post("/api/mutations", {
+      data: { type: "page.create", id: uuidv7(), parentId: null, title: "Reload the tree" },
+      headers: { origin: new URL(page.url()).origin },
+    });
+    expect(created.ok()).toBe(true);
+    await answered;
+    changing = false;
+    await route.continue();
+  });
+  for (const [from, to] of [[password, other], [other, password]]) {
+    await page.getByLabel("Current password").fill(from!);
+    await page.getByLabel("New password").fill(to!);
+    await page.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toHaveText("Your password has been changed.");
+  }
 });
