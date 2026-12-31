@@ -145,7 +145,7 @@ Turning hiding on takes effect at once; turning it off asks for confirmation. Th
 
 For every AI credential, and any request to `/mcp`, hidden content behaves as if it did not exist, from the next request on:
 
-- `search` returns no hidden pages, databases or rows and no snippets from them; a hidden `database_id` answers like an unknown one.
+- `search` returns no hidden pages, databases or rows and no snippets from them; a hidden `database_id` answers like an unknown one. The order of the hits does not tell which words hidden content holds: in a search for several words each word weighs the same, however many pages hold it.
 - `read_page` of a hidden id returns the same error as an unknown id. Sub-page lists, the top-level list and "Linked from" (PG-7) leave hidden pages out.
 - A hidden column appears in no schema, front matter or table. Filtering or sorting by it returns the "unknown property" error, and no error message lists its name.
 - A hidden row appears in no `query_database` result and in no row count. Limits and paging count only what is visible.
@@ -166,6 +166,7 @@ Limits, decided on purpose. Mentions of hidden content inside visible content ar
 - A visible relation column still shows the titles of linked rows that are hidden, on their own or with their database. Hide that column too if the titles are sensitive.
 - Text a person copied from a hidden page into a visible one is readable.
 - A visible select column shows all its options, also one that only hidden rows use.
+- The order of search hits still depends a little on the average length of all pages, hidden and trashed ones included. That says how much text there is, not what it says.
 
 Also not covered: an AI that acts through a person's browser session (for example a browser extension driving the app), content an AI read before it was hidden, and anyone with access to the server or the database file. After a rollback to a version without AI-11 (REL-1), AI can read hidden content again until the update is back; the marks are kept.
 
@@ -178,6 +179,8 @@ Not included: settings per key or app, permissions between people (AC-3), and ma
 - mcp: a hidden row is in no output of `search` or `query_database` and in no row count, its id returns the same error as an unknown id, and `update_row` on a linking row keeps the link to it.
 - unit: `GET /api/pages/<id>.md` returns the same as for an unknown id for a hidden page with an API key, and the full page with a session.
 - unit: moving a page under a hidden page hides it from AI, and moving it out makes it visible again; no AI credential can change the setting.
+- mcp: every tool gives the same answers as in a workspace in which the hidden content was never made, also in the order of search hits.
+- unit: people find, see and change hidden content in the app as before.
 - unit: a page trashed on its own stays hidden after the hidden page above it is deleted permanently and it is restored.
 - e2e: the switch under the title of a page, database and row turns hiding on, shows the locked state with a link to the parent on a sub-page, and reaches browser B within 1 s; turning it off asks for confirmation.
 - e2e: "Hide from AI" in the column menu marks the column header and the property on the row page.

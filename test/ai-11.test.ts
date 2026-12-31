@@ -696,3 +696,173 @@ test("AI-11: the order of search hits does not tell which words hidden content h
     assert.deepEqual([await order("zqguess zqother"), await order("zqgu zqot")], before);
   });
 });
+
+/** What the AI may see is the same in both workspaces of the test below; with `secrets`, everything else is hidden between it. */
+async function seedTwin({ make, link, hidePage, hideProperty, send }: Started, secrets: boolean) {
+  const ids: Record<string, string> = {};
+  // Hiding and trashing come last: the bodies are written by the AI, which cannot write what is hidden.
+  const last: (() => Promise<void>)[] = [];
+  const add = async (name: string, make: Promise<string>) => {
+    ids[name] = await make;
+    // Rows are listed in the order of their creation time, in milliseconds.
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  };
+  /** A hidden page, database or row. In the workspace without secrets its name stands for an id that does not exist. */
+  const secret = async (name: string, make: () => Promise<string>, mark = true) => {
+    if (!secrets) return void (ids[name] = uuidv7());
+    await add(name, make());
+    if (mark) last.push(() => hidePage(ids[name]!));
+  };
+  const secretly = async (run: () => Promise<unknown>) => void (secrets && (await run()));
+
+  await secret("zqFirst", () => make.page("Zqfirst", null, "The zqfirst harbour plan."));
+  await add("team", make.page("Team", null, "The harbour team has a plan."));
+  await secret("zqPay", () => make.page("Zqpay", ids.team, `Zqpay for the [harbour](/p/${ids.team}) plan.`));
+  await secret("zqDeep", () => make.page("Zqdeep", ids.zqPay, `Harbour plan, zqdeep, see [Team](/p/${ids.team}).`), false);
+  await secret("zqDeeper", () => make.page("Zqdeeper", ids.zqDeep, "Harbour plan, zqdeeper."), false);
+  await secret("zqTrashedDeep", () => make.page("Zqtrasheddeep", ids.zqDeep, "Harbour plan, zqtrasheddeep."), false);
+  await secretly(async () => last.push(() => send({ type: "page.delete", id: ids.zqTrashedDeep! })));
+  await add("notes", make.page("Notes", ids.team, `Harbour notes for [Team](/p/${ids.team}).\n\n## Plan\n\nOne line.`));
+  await add("free", make.page("Free", null, "Nothing under this one."));
+  await add("gone", make.page("Gone", null, "Harbour plan of old."));
+  await send({ type: "page.delete", id: ids.gone! });
+  await secret("zqGone", () => make.page("Zqgone", ids.team, "Harbour plan, zqgone."));
+  await secretly(async () => last.push(() => send({ type: "page.delete", id: ids.zqGone! })));
+
+  await add("people", make.database("People"));
+  await add("deals", make.database("Deals", ids.team));
+  await secret("zqClients", () => make.database("Zqclients", ids.team));
+  await secret("zqClientsBelow", () => make.database("Zqclientsbelow", ids.zqPay), false);
+  await secretly(async () => {
+    ids.zqEarly = await make.property(ids.deals!, "Zqearly", "select");
+    ids.zqCase = await make.property(ids.zqClients!, "Status", "select");
+  });
+  const status = await make.property(ids.deals!, "Status", "select");
+  const amount = await make.property(ids.deals!, "Amount", "number");
+  const due = await make.property(ids.deals!, "Due", "date");
+  const contacts = await make.relation(ids.deals!, ids.people!, "Contacts");
+  // Relations that lead from hidden content to visible databases: the counterpart sits in the visible one and is hidden there.
+  await secretly(async () => hideProperty((await make.relation(ids.zqClients!, ids.people!, "Zqwho")).pairId));
+  await secretly(async () => hideProperty(ids.zqEarly!));
+  await secretly(async () => hideProperty(await make.property(ids.people!, "Zqphone")));
+  await secret("zqClient", () => make.row(ids.zqClients!, "Zqclient", { [ids.zqCase!]: "Zqoption" }, "Harbour plan, zqclient."), false);
+  await secret("zqClientBelow", () => make.row(ids.zqClientsBelow!, "Zqclientbelow", {}, "Harbour plan."), false);
+
+  await secret("zqAnn", () => make.row(ids.people!, "Zqann", {}, `Zqann, see [Team](/p/${ids.team}).`));
+  await add("ada", make.row(ids.people!, "Ada", {}, "Ada knows the harbour plan."));
+  await add("ben", make.row(ids.people!, "Ben"));
+  await secret("zqDeal", () => make.row(ids.deals!, "Zqdeal", { [status]: "Lead", [amount]: "7", [due]: "2027-01-02", [ids.zqEarly!]: "Zqstage" }, "Harbour plan, zqdeal."));
+  await add("acme", make.row(ids.deals!, "Acme", { [status]: "Lead", [amount]: "5", [due]: "2027-01-01" }, "Acme and the harbour plan."));
+  await add("bolt", make.row(ids.deals!, "Bolt", { [status]: "Won", [amount]: "9" }));
+  await secret("zqLast", () => make.row(ids.deals!, "Zqlast", { [status]: "Won" }));
+  await secretly(async () => last.push(() => send({ type: "page.delete", id: ids.zqLast! })));
+  await link(contacts.id, ids.acme!, ids.ada!);
+  await secretly(() => send({ type: "cell.set", rowId: ids.acme!, propertyId: ids.zqEarly!, value: "Zqacmestage" }));
+  for (const run of last) await run();
+  return ids;
+}
+
+test("AI-11: every tool gives an AI the answers of a workspace in which the hidden content was never made", async () => {
+  await withServer((a) =>
+    withServer(async (b) => {
+      const [secrets, twin] = [await seedTwin(a, true), await seedTwin(b, false)];
+      const names = Object.keys(twin);
+      const targets = ["", UNKNOWN, ...names.map((n) => `@${n}`)];
+      const words = ["Status", "Zqearly", "Zqphone", "People", "Zqwho", "Name", "Contacts", "Nosuch"];
+      const calls: [string, Record<string, unknown>][] = [];
+      const add = (tool: string, ...inputs: Record<string, unknown>[]) => inputs.forEach((args) => calls.push([tool, args]));
+
+      const reads = (ids: string[]) => {
+        add("read_page", {}, { offset: 100_000 });
+        for (const id of ids) {
+          add("read_page", { id }, { id, offset: 100_000 });
+          add("search", { query: "harbour", database_id: id }, { query: "zqdeal", database_id: id });
+          add("query_database", { database_id: id }, { database_id: id, limit: 1 }, { database_id: id, offset: 2 });
+          add("query_database", { database_id: "@deals", filters: [{ property: "Contacts", op: "relation_contains", value: id }] }, { database_id: "@people", filters: [{ property: "Deals", op: "relation_contains", value: id }] });
+        }
+        for (const query of ["harbour", "harbour plan", "the harbour plan", "h p", "zq", "z", "zqdeep", "zqdeal", "lead", "team", "zqpay plan", "zqstage"]) add("search", { query, limit: 50 }, { query, limit: 1 }, { query, limit: 3 });
+        for (const database_id of ["@deals", "@people"]) for (const property of words) {
+          for (const direction of ["asc", "desc"]) add("query_database", { database_id, sort: { property, direction } });
+          for (const op of ["is_empty", "is_not_empty"]) add("query_database", { database_id, filters: [{ property, op }] });
+          add("query_database", { database_id, filters: [{ property, op: "contains", value: "zq" }] }, { database_id, filters: [{ property, op: "any_of", value: ["Zqstage"] }] }, { database_id, filters: [{ property, op: "any_of", value: ["Lead", "Won"] }] });
+        }
+        for (const [op, value] of [["gt", 6], ["lt", 8], ["equals", 7]]) add("query_database", { database_id: "@deals", filters: [{ property: "Amount", op, value }] });
+        add("query_database", { database_id: "@deals", filters: [{ property: "Due", op: "after", value: "2027-01-01" }] });
+      };
+
+      reads(targets);
+      for (const id of targets.filter((t) => t !== "@free")) {
+        add("create_page", { title: "New", parent_id: id }, { title: "New", parent_id: id, markdown: "The harbour." });
+        add("create_row", { database_id: id, title: "New" }, { database_id: id, title: "New", cells: { Status: "Lead" } }, { database_id: "@deals", title: "New", cells: { Contacts: [id] } });
+        add("create_rows", { database_id: id, rows: [{ title: "New" }, { title: "Other", cells: { Zqearly: "x" } }] }, { database_id: "@deals", rows: [{ title: "New", cells: { Contacts: ["@ada", id] } }] });
+        for (const more of [{ mode: "append" }, { mode: "replace_text", find: "zq" }, { mode: "replace_section", heading: "Plan" }]) add("edit_page", { id, markdown: "The new harbour plan.", ...more });
+        add("update_row", { id, cells: {} }, { id, cells: { Name: "Renamed" } }, { id, cells: { Status: "Lost" } }, { id, cells: { Zqearly: "x" } }, { id: "@bolt", cells: { Contacts: [id] } }, { id: "@ben", cells: { Deals: [id] } });
+        add("rename_page", { id, title: `Harbour ${targets.indexOf(id)}` });
+        add("move_page", { id, parent_id: "@free" }, { id, parent_id: null }, { id: "@notes", parent_id: id }, { id: "@team", parent_id: id }, { id: "@acme", parent_id: id }, { id, parent_id: id });
+        add("create_database", { title: "New", parent_id: id }, { title: "Made", properties: [{ name: "Who", type: "relation", target_database_id: id }] });
+        add("add_property", { database_id: id, name: "Added", type: "text" }, { database_id: "@deals", name: `Link ${targets.indexOf(id)}`, type: "relation", target_database_id: id });
+        for (const name of id === "@deals" || id === "@people" ? words : ["Status"]) {
+          add("rename_option", { database_id: id, property: name, name: "Lead", new_name: "Lead" }, { database_id: id, property: name, name: "Zqstage", new_name: "Zqstage" });
+          add("rename_property", { database_id: id, name, new_name: "Status" });
+        }
+      }
+      add("rename_option", { database_id: "@deals", property: "Status", name: "Lead", new_name: "Prospect" }, { database_id: "@deals", property: "Status", name: "Won", new_name: "Prospect" });
+      // A visible page over hidden content is not trashed, which has its own test.
+      for (const id of targets) if (!["@team", "@notes", "@people", "@deals"].includes(id)) add("trash_page", { id });
+      reads(targets.filter((t) => t.startsWith("@") && !t.startsWith("@zq")));
+
+      const covered = new Set(calls.map(([tool]) => tool));
+      assert.deepEqual((await a.mcp.tools()).filter((tool) => !covered.has(tool)), [], "every tool is called");
+      /** One answer, with ids by name: those of the seed, then new ones by the call that made them. */
+      const answers = (w: Started, ids: Record<string, string>) => {
+        const known = new Map(Object.entries(ids).map(([name, id]) => [id, `@${name}`]));
+        let made = 0;
+        return async ([tool, args]: [string, Record<string, unknown>]) => {
+          const json = JSON.stringify(args).replace(/"@(\w+)"/g, (_, name: string) => `"${ids[name]}"`);
+          const { isError, text } = await w.mcp.call(tool, JSON.parse(json) as Record<string, unknown>);
+          const named = text.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, (id) => {
+            if (id !== UNKNOWN && !known.has(id)) known.set(id, `new${++made}`);
+            return known.get(id) ?? id;
+          });
+          return { isError, text: named.replace(/updated: \S+/, "updated:") };
+        };
+      };
+      const [withSecrets, without] = [answers(a, secrets), answers(b, twin)];
+      const differences: string[] = [];
+      let succeeded = 0;
+      for (const call of calls) {
+        const [got, expected] = [await withSecrets(call), await without(call)];
+        if (!got.isError) succeeded++;
+        if (JSON.stringify(got) !== JSON.stringify(expected)) differences.push(`${JSON.stringify(call)}\n  with hidden content: ${got.text}\n  without: ${expected.text}`);
+      }
+      assert.ok(succeeded > 200, `the calls work: ${succeeded} of ${calls.length}`);
+      assert.deepEqual(differences, []);
+    }),
+  );
+});
+
+test("AI-11: people find and see hidden content in the app as before", async () => {
+  await withServer(async (w) => {
+    const ids = await seed(w);
+    const get = async (path: string) => (await w.s.get(path)).text();
+    const found = JSON.parse(await get("/api/search?q=zqbody")) as { text: { id: string }[] };
+    assert.deepEqual(found.text.map((h) => h.id), [ids.personnel]);
+    assert.match(await get("/api/search?q=zqsal"), /Zqsalaries/);
+    assert.match(await get("/api/titles?q=zqrow"), new RegExp(ids.hiddenRow));
+    const tree = (JSON.parse(await get("/api/pages")) as { pages: TreePage[] }).pages.map((p) => p.id);
+    for (const id of [ids.personnel, ids.salaries, ids.clients]) assert.ok(tree.includes(id));
+    assert.match(await get("/api/trash"), /Zqold/);
+    assert.match(await get(`/api/pages/${ids.team}/backlinks`), /Zqpersonnel/);
+    const companies = JSON.parse(await get(`/api/databases/${ids.companies}/rows`)) as RowsResponse;
+    assert.deepEqual([companies.total, companies.rows.map((r) => r.title)], [3, ["Acme", "Bolt", "Zqrow"]]);
+    assert.deepEqual(companies.properties.map((p) => p.name), ["Status", "Contacts", "Cases", "Zqphone", "Zqstage"]);
+    assert.equal(companies.rows[2]!.cells[ids.phone], "zqrowvalue");
+    const filter = encodeURIComponent(JSON.stringify([{ property: ids.phone, op: "contains", value: "zqphone" }]));
+    assert.equal((JSON.parse(await get(`/api/databases/${ids.companies}/rows?filters=${filter}`)) as RowsResponse).total, 1);
+    const row = JSON.parse(await get(`/api/rows/${ids.hiddenRow}`)) as RowResponse;
+    assert.deepEqual([row.cells[ids.phone], row.links[ids.contacts.id]?.map((l) => l.title)], ["zqrowvalue", ["Ada"]]);
+    // And they change it as before.
+    await w.send({ type: "cell.set", rowId: ids.hiddenRow, propertyId: ids.phone, value: "new" });
+    await w.send({ type: "page.rename", id: ids.salaries, title: "Pay" });
+  });
+});
