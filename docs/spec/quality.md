@@ -36,7 +36,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - `cli backup <file>` writes a backup on demand.
 - Every night at 03:00 server time the server writes `nightly-<time>.db` into `BACKUP_DIR` (default: `backups/` inside the data folder) and keeps the newest `BACKUP_KEEP` (default 7, at least 1).
 - At startup, when migrations are pending on a database that already has data, the server first writes `pre-migration-<time>-to-<last migration>.db` into `BACKUP_DIR`. If that fails, the app does not migrate. Rolling a release back means the previous image tag plus this snapshot.
-- Restoring: stop the app, replace `mincio.db` with a backup (delete `mincio.db-wal` and `mincio.db-shm`), start the app. The steps are in the README and docs/deploy.md.
+- Restoring: stop the app, replace `mincio.db` with a backup (delete `mincio.db-wal` and `mincio.db-shm`), start the app. The steps are in docs/deploy.md.
 - The host copies `BACKUP_DIR` off the machine every night (its own backup system, or for example restic to a second provider; docs/deploy.md). This is documentation only, with no app code.
 
 - unit: a backup opens and holds the data, including writes still in the WAL.

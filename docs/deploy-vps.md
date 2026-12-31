@@ -93,19 +93,7 @@ Before enabling Authentik sign-in on staging or production, follow the two Authe
 
 ## 6. Backups and restore
 
-The app writes a backup to `/data/backups/` every night (newest `BACKUP_KEEP`, default 7) and a `pre-migration-<time>-to-<migration>.db` snapshot whenever a start would run migrations. On the VPS, the volume is `<project>_staging_data` (`docker volume inspect`). Each file is a complete database.
-
-**Restore** (replace `app-staging` with `app-production` as needed):
-
-```sh
-cd /opt/mincio
-docker compose stop app-staging
-docker compose run --rm --no-deps --entrypoint sh app-staging -c \
-  'rm -f /data/mincio.db-wal /data/mincio.db-shm && cp /data/backups/<file>.db /data/mincio.db'
-docker compose start app-staging
-```
-
-Check that the data is there before deleting anything. **Roll back a release:** set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration-*` snapshot as above, and `docker compose up -d`. Without the restore the old version refuses to start on the newer database and names the migration; `MINCIO_ALLOW_UNKNOWN_MIGRATIONS=1` overrides that, but only for a release that is known to be compatible. The file name shows the migration it was taken for. Do one drill like this before real work moves in.
+What mincio backs up by itself, how to restore and how to roll back: [deploy.md](deploy.md#backups). On this VPS, run those commands in `/opt/mincio` with `app-staging` or `app-production` in place of `mincio`; the volumes are `<project>_staging_data` and `<project>_production_data` (`docker volume inspect`). Do one restore drill before real work moves in.
 
 **Off-site copy.** The backups share a disk with the data, so copy them to a second provider from the host. With [restic](https://restic.net) to any S3-compatible bucket or SFTP target:
 
@@ -117,4 +105,4 @@ Check that the data is there before deleting anything. **Roll back a release:** 
   && restic forget --keep-daily 14 --keep-weekly 8 --prune
 ```
 
-Restore from it with `restic restore latest --target /tmp/restore`, then put a file back as above. Try a restore from the second provider once, too.
+Restore from it with `restic restore latest --target /tmp/restore`, then put a file back as described there. Try a restore from the second provider once, too.

@@ -1,6 +1,6 @@
-# mincio – architecture and decisions
+# mincio – architecture
 
-How mincio is built and why. What it does is in [SPEC.md](../SPEC.md), which wins wherever the two differ. IDs such as PG-2 or REL-1 are requirements there. Read this when you change the stack, the data model or the way data syncs; a normal feature or fix does not need it.
+How mincio is built and why. What it does is in [SPEC.md](../SPEC.md), which wins wherever the two differ, and product decisions are only there. IDs such as PG-2 or REL-1 are requirements there. Read this when you change the stack, the data model or the way data syncs; a normal feature or fix does not need it.
 
 ## Tech stack
 
@@ -65,34 +65,22 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 
 ### Data model
 
-| Table | Holds | Columns |
-| --- | --- | --- |
-| `pages` | Pages, databases and rows | `id`, `parent_id`, `kind` (page, database, row), `title`, `doc` (Yjs state), `plain_text`, `deleted_at`, `created_by`, `created_at`, `updated_at`, `ai_edited_by` (AI-6) |
-| `properties` | A database's columns | `id`, `database_id`, `name`, `type` (text, number, select, relation, date), `position`, `options` (JSON: the select options, or for a relation the other database and the paired property) |
-| `cell_values` | One value per row and property | `row_id`, `property_id`, `text_value`, `number_value`; select values and dates (`YYYY-MM-DD`) are stored as text |
-| `relations` | Links between rows; each link is stored once and read from both sides | `row_id`, `property_id`, `target_row_id` |
-| `views` | Saved views | `id`, `database_id`, `name`, `filters`, `sort` (JSON) |
-| `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
-| `pages_fts` | Search index (FTS5), kept in step by triggers | `id`, `title`, `plain_text` |
-| `pages_fts_map` | The rowid of each page in `pages_fts` | `id`, `page_id` |
-| `purged_pages` | IDs of pages, databases, rows, properties and views deleted permanently, so a create sent again cannot bring them back (CO-4) | `id` |
-| `schema_migrations` | Migrations already applied (DS-2) | Managed by the migration runner |
-| Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens | Managed by Better Auth |
+The columns are in `migrations/`; this is what each table is for.
 
-Pages sort alphabetically, and rows by creation time unless a sort is set. Each column has a `position` number; "Move left" and "Move right" swap it with the neighbouring column's.
+| Table | Holds |
+| --- | --- |
+| `pages` | Pages, databases and rows alike (`kind`), so all three share titles, the tree, trash and page bodies. The body is a Yjs document with a plain-text copy for search |
+| `properties` | A database's columns; select options, or a relation's target and paired property, as JSON |
+| `cell_values` | One value per row and property; select values and dates (`YYYY-MM-DD`) are stored as text |
+| `relations` | Links between rows; each link is stored once and read from both sides |
+| `views` | Saved views |
+| `files` | Images |
+| `pages_fts`, `pages_fts_map` | Search index (FTS5), kept in step by triggers, and the index row of each page |
+| `purged_pages` | IDs of everything deleted permanently, so a create sent again cannot bring it back (CO-4) |
+| `schema_migrations` | Migrations already applied (DS-2) |
+| Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens |
 
-### Code layout
-
-One package:
-
-- `src/client`: React app
-- `src/server`: Hono routes, Hocuspocus, sign-in, SQL, user commands, MCP tools
-- `src/shared`: Zod schemas and types used by both
-- `migrations/`: numbered `.sql` files
-- `e2e/`: Playwright tests
-- `deploy/`: `docker-compose.yml`, `Caddyfile` for the VPS example (docs/deploy-vps.md)
-
-## Milestones, publishing and hosting
+## Milestones
 
 The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (DB-8, AI-6, AI-7, AI-8 and AI-10) were finished before the release and ship in 1.0.0.
 
@@ -115,45 +103,7 @@ The editor is collaborative from the first day. Adding Yjs to a finished editor 
 
 Claude Code writes and maintains the code, one requirement ID per pull request, by the rules in [CLAUDE.md](../CLAUDE.md). GitHub Actions runs every check, and a pull request that fails is not merged. A milestone is done when every automated check of its IDs passes and its manual checks are signed off; its gate, and the checks that need the team's instance, are met at the end of M3 (Local first).
 
-### Publishing
-
-- A public GitHub repository under AGPL-3.0, with a README covering what mincio is and is not, screenshots and setup with `docker compose up`.
-- Each version tag builds a Docker image and publishes it to the GitHub Container Registry (REL-1 lists the image tags).
-- The repository includes an example `docker-compose.yml` and `.env.example`.
-
-### Hosting
-
-- mincio runs on any Docker host with HTTPS in front and a persistent volume for its data; docs/deploy.md says what the host needs and must take care of (pinned version, off-site backups, Authentik rules).
-- The team's instance runs on a team member's server, with Authentik sign-in, on a pinned release (REL-1).
-- A staging instance that follows `main` is optional. docs/deploy-vps.md sets one up next to production on a VPS with Caddy; `deploy-staging.yml` redeploys it once its secrets exist.
-- Configuration is set through environment variables: the public URL and, if Authentik is used, the OIDC issuer URL, client ID and secret.
-- An uptime monitor checks the `/health` endpoint.
-
-## Decisions
-
-| Topic | Decision |
-| --- | --- |
-| Linkable databases | Two-sided relation properties between databases; no embedded views |
-| @-links | To any page, including database rows |
-| Property types | Title, text, number, select, relation and date; URLs, emails and phone numbers go into text fields |
-| Property type changes | Not possible; create a new property instead |
-| Column order | "Move left" and "Move right" in the column menu |
-| Page tree | Sorted alphabetically; pages move with a "Move to…" picker |
-| CSV import and export | Not in v1; only if real use shows the need |
-| Sign-in | Email and password, with accounts created by a server command; Authentik (OIDC) optional |
-| Email (SMTP) | Not needed in v1 |
-| Permissions | Every member can read and edit everything |
-| Team size | Up to 10 people working at the same time |
-| Data safety | In-app nightly backups and pre-migration snapshots, off-site copy by the host (its own backup system, or restic) |
-| Licence | AGPL-3.0 |
-| Code hosting | GitHub |
-| Name and domain | mincio; the subdomain is decided later |
-| AI access | MCP server built into mincio, usable with any MCP client and any model; read-only by default; writing only for a key or app the user allowed to write, with an "Edited by AI" marker and trash but no permanent deletion (AI-6); no built-in AI chat |
-| AI authentication | OAuth sign-in for chat apps (Claude apps, Le Chat); personal API keys for Claude Code, local models and scripts |
-| AI search | Keyword search (FTS5) in v1; semantic search with embeddings later, if keyword search proves too weak |
-| Offline | v1 handles short drops for page text only, with an offline-ready design (CO-4); spotty-connection support not now, only if real use shows the need; no full offline mode |
-
-### Sources
+## Sources
 
 - [Hocuspocus 4 release notes](https://github.com/ueberdosis/hocuspocus/releases)
 - [Tiptap Markdown extension docs](https://tiptap.dev/docs/editor/markdown)

@@ -48,53 +48,19 @@ cp .env.example .env    # set PUBLIC_URL and BETTER_AUTH_SECRET (openssl rand -b
 docker compose up -d    # http://localhost:3000
 ```
 
-Port 3000 is published on `127.0.0.1` only, so it can be reached from the same machine and nowhere else: remote access goes through a reverse proxy that does HTTPS. If the proxy runs on another machine, change the port line in `docker-compose.yml` (for example to `"<this machine's private address>:3000:3000"`) and firewall it, because Docker's published ports bypass `ufw`. If the proxy appends to `X-Forwarded-For` (nginx), set `TRUSTED_PROXIES` in `.env` ([.env.example](.env.example)).
-
-[docker-compose.yml](docker-compose.yml) runs `ghcr.io/maraminden/mincio:${MINCIO_VERSION:-1}` on `127.0.0.1:3000` with data in the `mincio_data` volume. To run it for a team on a server, follow [docs/deploy.md](docs/deploy.md): HTTPS in front, a pinned version, backups off the machine, Authentik. [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
-
-Update: `docker compose pull && docker compose up -d`. `MINCIO_VERSION` in `.env` picks the release: `1` (the default) follows the newest 1.x, `1.2.3` stays exactly there. Releases follow [SemVer](https://semver.org): patch versions fix bugs, minor versions add features (their database changes only add tables and columns), a major version may need manual steps and says so in its [release notes](https://github.com/MaRaMinden/mincio/releases). Prerelease tags such as `1.0.0-rc.1` never move `1` or `latest`. The running version is shown by `/health`.
-
-### Backups and restore
-
-The server backs itself up: every night at 03:00 it writes a copy of the database to `/data/backups/` (`BACKUP_DIR`) and keeps the newest 7 (`BACKUP_KEEP`). Before an update runs database migrations it also saves `pre-migration-<time>-to-<migration>.db` there. Take one by hand any time, even while mincio runs (copying the live file is not safe):
-
-```sh
-docker compose exec mincio node src/server/cli.ts backup /data/backups/manual.db
-```
-
-Restore: stop the app, put a backup in place of the database, start it.
-
-```sh
-docker compose stop mincio
-docker compose run --rm --no-deps --entrypoint sh mincio -c \
-  'rm -f /data/mincio.db-wal /data/mincio.db-shm && cp /data/backups/<file>.db /data/mincio.db'
-docker compose start mincio
-```
-
-The backups sit in the same volume as the data, so also copy them to another machine ([docs/deploy.md](docs/deploy.md#backups)). To roll back an update, set `MINCIO_VERSION` to the previous version, restore the newest `pre-migration` snapshot and `docker compose up -d`. A version refuses to start on a database a newer version migrated (it names the migration); restoring the snapshot fixes that.
-
-### Accounts
-
-There is no sign-up page. The command prints the password:
+This starts the newest 1.x release on `127.0.0.1:3000`, reachable from the same machine only, with data in the `mincio_data` volume. There is no sign-up page; create an account on the command line, which prints the password:
 
 ```sh
 docker compose exec mincio node src/server/cli.ts user add you@example.org "Your Name"
 ```
 
-Also `user reset-password <email>` and `user remove <email>`.
+mincio backs itself up every night, and before an update changes the database. Copying the backups to another machine is up to you.
 
-### Sign-in with Authentik or another OIDC provider (optional)
-
-In the provider, create a confidential OAuth2/OpenID client with scopes `openid email profile` and redirect URI `<PUBLIC_URL>/api/auth/callback/authentik`. Put `OIDC_ISSUER` (e.g. `https://auth.example.org/application/o/mincio`), `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` into `.env` and restart.
-
-A first OIDC sign-in creates an account, or links one with the same email, but only if the provider reports that email as verified (`email_verified`); an unverified email is refused. Two settings in Authentik keep this safe:
-
-- **Bind the mincio application to a group** (Applications → mincio → Policy / Group / User Bindings). Everyone Authentik lets into the application gets full access to the workspace, so only the team's group may be bound.
-- **Turn off self-service email changes** (Authentik: System → Settings, "Allow users to change email"; or remove the email field from the user settings flow). Otherwise a user could set a teammate's address and be linked to that teammate's mincio account.
+[docs/deploy.md](docs/deploy.md) has everything else: running it for a team behind HTTPS, all settings, [accounts and sign-in with Authentik](docs/deploy.md#accounts), [backups and restore](docs/deploy.md#backups), [updates and rollback](docs/deploy.md#updates-and-rollback). [docs/deploy-vps.md](docs/deploy-vps.md) is a worked example on a fresh VPS.
 
 ## Connect an AI app
 
-The MCP endpoint is `<PUBLIC_URL>/mcp`, with the tools `search`, `read_page` and `query_database`. The AI sees what its user sees. A key or app allowed to write also gets `create_page`, `create_row`, `edit_page`, `update_row`, `rename_page`, `move_page` and `trash_page`, `create_rows` for up to 100 rows at once, and for database columns `create_database`, `add_property`, `rename_property` and `rename_option` (SPEC.md, AI-6, AI-7, AI-8 and AI-10).
+The MCP endpoint is `<PUBLIC_URL>/mcp`. The AI sees what its user sees: it can search, read pages and query databases, and change them only with a key or app allowed to write. [docs/spec/ai.md](docs/spec/ai.md) describes every tool.
 
 - **Chat apps with remote MCP** (Claude, Le Chat, …): add `<PUBLIC_URL>/mcp` as a connector, sign in and approve; tick "Also allow changes" only if the app should write. Revoke under Settings.
 - **Claude Code, scripts, local models**: create an API key under Settings (tick "Allow writing" for write access) and send `Authorization: Bearer <key>`:

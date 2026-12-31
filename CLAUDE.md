@@ -5,6 +5,7 @@ mincio is a minimal, fast, self-hosted Notion alternative for a team of up to 10
 ## The contract
 
 - The spec is the only source of truth: `SPEC.md` (scope, what is out of scope, list of all IDs) and one file per area in `docs/spec/`. A requirement has an ID (`PG-3`), a milestone and checks. Read only the ones you need: `sed -n '/^\*\*PG-3 /,/^\*\*[A-Z]*-[0-9]\|^#/p' docs/spec/*.md` (NF-1 to NF-5: `grep '^| NF-' docs/spec/quality.md`). A new ID also goes into the list in `SPEC.md`; `npm run requirements` checks that.
+- Write each fact in one place and link to it from elsewhere: behaviour and scope in the spec, how it is built in `docs/architecture.md`, hosting in `docs/deploy.md`, table columns in `migrations/`, rules here. Exceptions, to update together: the README's features and "What it does not do" (summary for newcomers), `.env.example` (settings), and `docs/spec/ui.md` with `tokens.css`.
 - One requirement ID per pull request. If the spec is unclear or wrong, change it in the same PR and say so there; never quietly do something else.
 - Each ID outside the NF table has one issue, titled `ID · Name`, in its milestone (`gh issue create --milestone`). Its body is only a link to SPEC.md plus what is open; never copy the spec's text.
 - A proposal can be an issue first, its body starting "Proposed; not in SPEC.md yet". The PR that builds it moves the text to `docs/spec/` and leaves the link.
