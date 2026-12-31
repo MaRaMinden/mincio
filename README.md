@@ -7,19 +7,34 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 **Features:**
 
 - **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page and a trash.
-- **Databases** with text, number, select and relation properties, two-sided relations between databases, filters, sorting, saved views and a page for every row.
+- **Databases** with text, number, select, date and relation properties, two-sided relations between databases, filters, sorting, saved views and a page for every row.
 - **Search** with Ctrl/Cmd+K over titles and page text.
-- **AI access, read-only by default.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. A key or app you explicitly allow to write can also create and change pages and rows and move them to the trash; what it changed shows "Edited by AI" until a person edits it.
+- **AI access, read-only by default.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. A key or app you explicitly allow to write can also create and change pages, rows (up to 100 at once) and databases with their columns and select options, and move them to the trash. What it changed shows "Edited by AI" until a person edits it. What it overwrites or merges cannot be restored: there is no page history.
 
 **Scope:** built for one team of up to 10 under [SPEC.md](SPEC.md); features outside it are declined; forks welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-**Status:** v1 release candidate, not yet tagged. Requirements: [SPEC.md](SPEC.md).
+**Status:** version 1. The [releases page](https://github.com/MaRaMinden/mincio/releases) lists what is published. As long as 1.0.0 is not listed there, the default image tag `1` does not exist yet; set `MINCIO_VERSION=main` in `.env` to try the current state.
 
-![A page in mincio](docs/design/page.png)
+![A page in mincio with headings, lists, tasks and a link to a database](docs/screenshots/page.png)
+
+![A database in mincio as a table with select, date and relation columns, filtered and sorted in a saved view](docs/screenshots/database.png)
+
+## What it does not do
+
+- **Permissions:** every member can read and edit everything. No roles, guests, private pages or public pages, and one workspace per instance.
+- **Page history:** no earlier versions of a page or a cell. The trash brings back deleted pages and rows, and a nightly backup brings back the whole workspace, not a single page.
+- **Offline work:** during a short disconnect you can keep typing in an open page; everything else needs a connection, and a page cannot be opened or reloaded offline.
+- **Import and export:** no CSV and no Markdown file download. AI apps and scripts can read pages as Markdown and add rows in bulk, and all data sits in one SQLite file.
+- **Databases:** tables only, with no board or calendar views, formulas or rollups, and no database views embedded in a page.
+- **Pages:** no tables inside a page, comments, templates or backlinks, and no attachments except PNG and JPEG images up to 5 MB.
+- **Search:** covers titles and page text, not database cells (filters do that), and matches words, not meaning.
+- **AI:** no built-in chat; you bring your own AI app.
+- **Accounts and email:** no sign-up page (accounts are created on the server or by OIDC sign-in), no password reset by email, no notifications or reminders; mincio sends no email. It has no two-factor sign-in of its own; an OIDC provider can add that.
+- **Scale and platforms:** one server process for up to 10 people. It runs in the browser, on phones too, with no native apps, in English only and without a dark mode.
 
 ## FAQ
 
-- **Why is AI access read-only by default?** In my experience, AI used for knowledge management creates unhandleable amounts of slop. So an AI can only write if you allow it for that one key or app, every AI change is marked "Edited by AI" until a person has touched it, and an AI can move things to the trash but never delete them.
+- **Why is AI access read-only by default?** In my experience, AI used for knowledge management creates unhandleable amounts of slop. So an AI can only write if you allow it for that one key or app, every AI change is marked "Edited by AI" until a person has touched it, and an AI can move pages, rows and databases to the trash but never delete them permanently, nor delete a column. That does not protect against everything: text and cells an AI overwrites, and select options it merges, can only be brought back from a backup.
 - **Why call it mincio?** It's an anagrammatic portmanteau of minimalist, collaboration and AI. Also, mincio is a [river in northern italy](https://en.wikipedia.org/wiki/Mincio), and Jeff Bozo should lick eggs.
 - **Why does it not have feature X?** I'm trying to be radically parsimonious with this and only build something with a proven benefit for our own team. Feel free to fork / contribute!
 

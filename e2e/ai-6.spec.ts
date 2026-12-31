@@ -105,3 +105,35 @@ test("AI-6: the consent page of an app that asks for write shows an unticked Als
   const scopes = (JSON.parse(Buffer.from(access_token.split(".")[1]!, "base64url").toString()) as { scope: string }).scope.split(" ");
   expect(scopes).not.toContain("write");
 });
+
+test("AI-6: settings and the consent page say that a writing AI can change databases and columns and that overwritten text cannot be restored", async ({ page, baseURL }) => {
+  // The app registers itself before anyone signs in, as AI apps do.
+  const registration = await page.request.post(`${baseURL}/api/auth/oauth2/register`, {
+    data: { client_name: "Writing chat", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", application_type: "native", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+  });
+  const { client_id } = await registration.json();
+  await signIn(page, "e2e-ai-write-account.json");
+  await openSettings(page);
+  const settings = page.getByRole("region", { name: "API keys" });
+  await expect(settings).toContainText(/databases/);
+  await expect(settings).toContainText(/columns/);
+  await expect(settings).toContainText(/overwrites or merges cannot be restored/);
+
+  const authorize = new URLSearchParams({
+    client_id,
+    redirect_uri: REDIRECT,
+    response_type: "code",
+    scope: "openid offline_access write",
+    resource: `${baseURL}/mcp`,
+    code_challenge: createHash("sha256").update(randomBytes(32).toString("base64url")).digest("base64url"),
+    code_challenge_method: "S256",
+    state: "t",
+  });
+  // Already signed in, so the consent page comes straight away.
+  await page.goto(`/api/auth/oauth2/authorize?${authorize}`);
+  await expect(page.getByRole("checkbox", { name: "Also allow changes" })).toBeVisible();
+  const consent = page.locator("label").filter({ hasText: "Also allow changes" });
+  await expect(consent).toContainText(/databases/);
+  await expect(consent).toContainText(/columns/);
+  await expect(consent).toContainText(/overwrites or merges cannot be restored/);
+});
