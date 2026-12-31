@@ -8,6 +8,7 @@ import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
+import { sessionCheck } from "./sessions.ts";
 
 /** AI-6: the Hocuspocus context of an AI's body write: the key or app name for the AI marker. */
 export type AiContext = { ai: string };
@@ -16,6 +17,9 @@ type Events = { emit(event: ChangeEvent): void };
 
 /** The WebSocket path page bodies sync through. */
 export const COLLAB_PATH = "/api/collab";
+
+/** Carries the session id from the checked upgrade request to the open connection; a value the browser sends is overwritten. */
+const SESSION_HEADER = "x-mincio-session";
 
 /** The Yjs field Tiptap's Collaboration extension keeps the page body in. */
 export const BODY_FIELD = "default";
@@ -103,6 +107,10 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
     },
   });
 
+  // AC-1: the open connections and the session each was opened with.
+  const sessionIsLive = sessionCheck(db);
+  const open = new Map<{ close(code?: number, reason?: string): void }, string>();
+
   type Peer = { collab?: ReturnType<typeof hocuspocus.handleConnection> };
   // Hands accepted WebSockets to Hocuspocus, as @hocuspocus/server's own Server does.
   const ws = crossws({
@@ -110,12 +118,14 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       open(peer) {
         const connection = hocuspocus.handleConnection(peer.websocket as unknown as WebSocketLike, peer.request as Request);
         (peer as unknown as Peer).collab = connection;
+        open.set(peer, peer.request.headers.get(SESSION_HEADER) ?? "");
         (peer.websocket as unknown as { on?: (event: string, listener: () => void) => void }).on?.("pong", () => connection.touch());
       },
       message(peer, message) {
         (peer as unknown as Peer).collab?.handleMessage(message.uint8Array());
       },
       close(peer, event) {
+        open.delete(peer);
         (peer as unknown as Peer).collab?.handleClose({
           code: event.code ?? 1000,
           reason: event.reason ?? "",
@@ -128,6 +138,8 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
 
   /** The HTTP server's "upgrade" listener. AC-3: no WebSocket without a valid session. */
   async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+    // A browser may drop the connection while its session is checked; without a handler that error stops the server.
+    socket.on("error", () => socket.destroy());
     try {
       if (new URL(req.url ?? "/", "http://localhost").pathname !== COLLAB_PATH) return void socket.destroy();
       // Cookies would also travel with a WebSocket opened by another site, so the origin must be ours.
@@ -139,11 +151,20 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       }
       const session = await auth.api.getSession({ headers });
       if (!session) return unauthorized(socket, 401, "Not signed in");
+      req.headers[SESSION_HEADER] = session.session.id;
       await ws.handleUpgrade(req, socket, head);
     } catch (error) {
       console.error(error);
       socket.destroy();
     }
+  }
+
+  /**
+   * AC-1: closes the connections whose session has ended (password reset, account removed, signed out
+   * elsewhere, expired). main.ts calls it every few seconds: the account commands run in another process.
+   */
+  function closeEndedSessions() {
+    for (const [peer, sessionId] of open) if (!sessionIsLive(sessionId)) peer.close(1008, "Session ended");
   }
 
   /** Closes every connection and waits (up to 5 s) until all changed page bodies are saved. */
@@ -155,5 +176,5 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
     while (hocuspocus.getDocumentsCount() > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
   }
 
-  return { hocuspocus, upgrade, close };
+  return { hocuspocus, upgrade, closeEndedSessions, close };
 }
