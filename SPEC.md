@@ -1,6 +1,6 @@
-# mincio – v1 spec and architecture
+# mincio – v1 spec
 
-This file is the only source of truth. Change it through pull requests.
+This file is the only source of truth for what mincio does and does not do. Change it through pull requests. Why it is built the way it is (tech stack, architecture, data model, milestones, decisions) is in [docs/architecture.md](docs/architecture.md).
 
 ## Summary
 
@@ -32,7 +32,7 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 
 ## Functional requirements
 
-Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance or on the team's instance; see “Local first” under Milestones). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`.
+Every requirement has an ID, the milestone it belongs to and checks. Each check says how it is verified: **unit** (Node test against server code), **e2e** (Playwright in a real browser), **mcp** (a real MCP client against a running server) or **manual** (a person, on a local instance or, where the check says so, on the team's instance). Every automated test names the ID it covers, for example `DB-3: deleting a row hides its links`.
 
 ### Pages
 
@@ -226,7 +226,7 @@ The tools are few and return Markdown, so they cost few tokens; their behaviour 
 
 **AI-1 · MCP endpoint** (M1). mincio serves MCP over Streamable HTTP at `/mcp`, using the official TypeScript SDK. It supports the current protocol revision (2026-07-28) and the previous one (2025-11-25). Support for 2025-11-25 is dropped once every AI app the team uses speaks 2026-07-28.
 
-- mcp: an SDK client on each revision lists exactly the three tools below (with a read-only credential; AI-6 adds write tools).
+- mcp: an SDK client on each revision lists exactly the read tools of AI-3 (with a read-only credential; AI-6 adds write tools).
 
 **AI-2 · AI sign-in** (M1). AI access is read-only by default: with a key or app the user has not allowed to write (AI-6), no tool can create, change or delete anything. The AI acts as one user and sees what that user sees. Chat apps such as Claude Desktop, Cowork, claude.ai and Mistral Le Chat use OAuth: the user signs in to mincio and approves read access (and, if the app asks, write access, AI-6) on a consent page. Anyone may register an app under any name, so the consent page also shows the host the access is sent to (the host of the app's `client_id` URL for apps identified by a metadata document, otherwise the host of its redirect address), warns to allow only a connection the user just started from their AI app, and marks self-registered apps as unverified. Claude Code, apps running local models and scripts use a personal API key sent as `Authorization: Bearer <key>`. Users create keys in their settings with a name; a key is shown once and can be revoked. Revoking a key or an app's authorization takes effect on the next request. Settings has "Connect an AI app" at the top of the AI part: the MCP URL (`<origin>/mcp`) with a Copy button, the line for chat apps "Add a custom connector with this URL, then click Allow", and the command `claude mcp add --transport http mincio <url> --header "Authorization: Bearer <key>"`, which holds a new key in place of `<key>` while that key is shown. "Copied" shows only if copying worked, also over plain http. Without connected apps it says "No apps connected yet".
 
@@ -257,7 +257,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 - unit: the response is identical to the complete `read_page` output for the same page.
 
-**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the seven tools below, the four of AI-7 and the one of AI-10 as well as the three of AI-3. Read-only ones, and a browser session at `/mcp`, see only the three of AI-3, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. Cells count wherever they change: a link changes the relation cells of both rows (DB-3), and renaming or deleting an option or deleting a property changes every cell that held a value. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
+**AI-6 · AI writes** (M5). An AI credential can also change the workspace, but only if its user allowed it for that credential. An API key can only read unless "Allow writing" was ticked when it was created. An OAuth app that asks for the `write` scope gets it only if the user ticks "Also allow changes" on the consent page. Neither can be changed later: create a new key, or connect the app again. Credentials with write access see the read tools of AI-3 and all write tools (below, AI-7, AI-10). Read-only ones, and a browser session at `/mcp`, see only the read tools, and a call to a write tool fails. Writes act as the credential's user (`created_by`) and run through the same code as changes made in the app (`applyMutation` with its change events). Page bodies change through Hocuspocus, so open editors show an AI edit within 1 s and merge it with what people type. A page, database or row whose title, body or cells an AI changed last shows "Edited by AI (<key or app name>)" under its title, until a person changes its title, body or cells. Cells count wherever they change: a link changes the relation cells of both rows (DB-3), and renaming or deleting an option or deleting a property changes every cell that held a value. AI can move pages to the trash but never delete them permanently: restoring from the trash is the undo. There is no page history.
 
 | Tool | Input | Output |
 | --- | --- | --- |
@@ -271,7 +271,7 @@ Details of the output: a hit without a parent leaves out "in <parent title>", an
 
 Cell values: text as a string; number as a number or a numeric string; select as an option name, and a new name creates the option (as typing in a cell does, DB-2); date as `YYYY-MM-DD` (DB-8); relation as a list of row ids of the target database, which become the cell's links; `null` or `""` empties a cell; the key "Name" sets the row's title. Property names match ignoring case. Markdown becomes PG-2 elements, as pasted Markdown does (PG-3): anything else turns into plain text, images stay only as `/files/<id>` links, and AI cannot upload images. The rules of the app hold: a page moves only under a page and never under itself or its sub-pages, rows stay in their database, and pages in the trash cannot be changed. Errors follow AI-3: one sentence that says what was wrong and how to fix it.
 
-- mcp: an API key with write access and an OAuth token with the `write` scope list the three tools of AI-3, the seven above, the four of AI-7 and the one of AI-10; a read-only key, a token without `write` and a session list only the three, and calling a write tool with them fails with an error.
+- mcp: an API key with write access and an OAuth token with the `write` scope list the read tools and all write tools; a read-only key, a token without `write` and a session list only the read tools, and calling a write tool with them fails with an error.
 - mcp: `create_page` with a parent and Markdown that uses every PG-2 element creates the page, and `read_page` returns that Markdown as its body; `edit_page` with `append` adds to the end, and with `replace` swaps the body.
 - mcp: Markdown that cannot be converted (for example thousands of quotes inside each other) is refused with one sentence; `create_page` leaves no page behind.
 - mcp: `create_row` and `update_row` set text, number, select (creating a new option) and relation cells by property name; `update_row` leaves properties it does not name unchanged; an unknown property, a bad number and a row of another database return their one-sentence errors.
@@ -447,172 +447,3 @@ Opening the app without a page (`/`) shows a welcome line with the user's name a
 - e2e: the last column ("+ Add property") extends to the right edge of the table; a sidebar row's ··· menu is drawn above the page content.
 - unit: a CI script finds no colour value outside the tokens file.
 - unit: the built app contains the Inter font file and its licence, and its styles load no font from another site.
-
-## Tech stack
-
-Each part below is needed for a requirement above; anything a few lines of our own code can do is not a dependency. Everything is TypeScript in one package and one server process. AI writes TypeScript best, client and server share types, and Yjs, the most mature co-editing library, is native to it.
-
-| Part | Choice | Needed for |
-| --- | --- | --- |
-| Language and runtime | TypeScript (strict) on Node.js 24 LTS | Node 24 runs TypeScript directly (type stripping is stable since 24.12), so the server needs no build step |
-| HTTP server | Hono | Routes for the API, sign-in, images and change events |
-| Co-editing | Yjs + Hocuspocus 4, in the same process (its WebSocket attaches to the Node server through crossws) | Merging, cursors and reconnects, ready-made; MIT licence |
-| Editor | Tiptap 3 with its collaboration and Markdown extensions and its suggestion utility (for the @ list) | Editing, @-links, Markdown shortcuts and paste, Markdown output for AI |
-| Frontend | React 19, Vite, React Router | React has Tiptap's main bindings; Vite builds the client; the router keeps filters and sort in the URL |
-| Styling | One plain CSS file | A plain look needs no styling tool |
-| Database and search | SQLite via better-sqlite3, with FTS5; plain SQL and numbered `.sql` migration files | All data in one file; search built in |
-| Sign-in | Better Auth: built-in email and password, plus its generic OAuth plugin for Authentik | Tested password hashing, sessions and rate limiting |
-| Validation | Zod | Rejects bad API input; the client uses the same schemas |
-| Tests | Node's built-in test runner, Playwright | Unit tests with no extra library; Playwright drives two browsers for the co-editing test |
-| CI and running | GitHub Actions, Docker Compose | Checks every pull request; runs the app on any Docker host, behind the host's HTTPS reverse proxy (Caddy in the VPS example) |
-| AI access | Official MCP TypeScript SDK; Better Auth's API Key, MCP (OAuth), JWT and CIMD plugins | The MCP endpoint, personal API keys and OAuth sign-in for AI apps, all ready-made |
-
-**Alternatives rejected**
-
-- **Locking blocks while someone edits instead of Yjs:** needs custom lock handling (stale locks, disconnects, handing over). Yjs + Hocuspocus is less code to own.
-- **A Go backend:** Yjs servers outside JavaScript are less mature, so a Node service would be needed anyway.
-- **Postgres, an ORM, Redis or object storage:** not needed at team scale. Each would add a service or a layer to maintain.
-- **Further tools (a CSS framework, a data-fetching library, a virtual-scrolling library, a linter, a separate test framework):** plain CSS, a small fetch helper, loading all rows at once, TypeScript's own checks and Node's test runner cover v1.
-- **Patching open tables cell by cell:** reloading the rows after a change event is simpler and fast enough at this size.
-- **Magic-link sign-in:** needs an SMTP provider. Passwords set with a server command need nothing extra.
-
-## Architecture
-
-One container serves the app, the API and real-time sync, and keeps all data in one SQLite file.
-
-```
-Browser (React app)            AI apps (any MCP client, any model)
-   | HTTPS, WebSocket, SSE        | MCP over HTTPS (OAuth or API key)
-   v                              v
-Reverse proxy with HTTPS (the host's; Caddy in the VPS example)
-   |
-   v
-Node.js process (one Docker container)
-   - Hono HTTP API: REST, images, sign-in (Better Auth)
-   - Hocuspocus: Yjs page documents, named cursors
-   - Change events: one SSE stream per browser
-   - MCP server: 3 read tools, plus 12 write tools for keys and apps allowed to write
-   |                                    \
-   v                                     -> Authentik (optional OIDC sign-in)
-SQLite database file: pages, properties, cell values, relations, views,
-Yjs state, images, FTS5 index, sessions, API keys
-   |
-   v
-nightly backups and pre-migration snapshots (BACKUP_DIR);
-off-site copy by the host
-```
-
-The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSocket. Page tree and database edits go through the HTTP API. Each open browser holds one server-sent event (SSE) stream, and each event names what changed (the page tree or a database), so the sidebar or open tables reload.
-
-### How data syncs
-
-- **Page bodies** are Yjs documents. Hocuspocus merges edits, shows cursors and saves the document to SQLite about 2 seconds after the last change. Each save also stores the page's plain text for search.
-- **Database data** is plain SQL: row titles are in `pages`, values in `cell_values` and links in `relations`. Filtering and sorting run as SQL queries. Every edit is an HTTP call. After it, the server sends a "database changed" event, and open tables of that database reload their rows.
-
-### Data model
-
-| Table | Holds | Columns |
-| --- | --- | --- |
-| `pages` | Pages, databases and rows | `id`, `parent_id`, `kind` (page, database, row), `title`, `doc` (Yjs state), `plain_text`, `deleted_at`, `created_by`, `created_at`, `updated_at`, `ai_edited_by` (AI-6) |
-| `properties` | A database's columns | `id`, `database_id`, `name`, `type` (text, number, select, relation, date), `position`, `options` (JSON: the select options, or for a relation the other database and the paired property) |
-| `cell_values` | One value per row and property | `row_id`, `property_id`, `text_value`, `number_value`; select values and dates (`YYYY-MM-DD`) are stored as text |
-| `relations` | Links between rows; each link is stored once and read from both sides | `row_id`, `property_id`, `target_row_id` |
-| `views` | Saved views | `id`, `database_id`, `name`, `filters`, `sort` (JSON) |
-| `files` | Images | `id`, `data` (blob), `mime`, `size`, `created_by`, `created_at` |
-| `pages_fts` | Search index (FTS5), kept in step by triggers | `id`, `title`, `plain_text` |
-| `pages_fts_map` | The rowid of each page in `pages_fts` | `id`, `page_id` |
-| `purged_pages` | IDs of pages, databases, rows, properties and views deleted permanently, so a create sent again cannot bring them back (CO-4) | `id` |
-| `schema_migrations` | Migrations already applied (DS-2) | Managed by the migration runner |
-| Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens | Managed by Better Auth |
-
-Pages sort alphabetically, and rows by creation time unless a sort is set. Each column has a `position` number; "Move left" and "Move right" swap it with the neighbouring column's.
-
-### Code layout
-
-One package:
-
-- `src/client`: React app
-- `src/server`: Hono routes, Hocuspocus, sign-in, SQL, user commands, MCP tools
-- `src/shared`: Zod schemas and types used by both
-- `migrations/`: numbered `.sql` files
-- `e2e/`: Playwright tests
-- `deploy/`: `docker-compose.yml`, `Caddyfile` for the VPS example (docs/deploy-vps.md)
-
-## Milestones, publishing and hosting
-
-The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in this file (DB-8, AI-6, AI-7, AI-8 and AI-10) were finished before the release and ship in 1.0.0.
-
-| Milestone | Scope | Gate |
-| --- | --- | --- |
-| M0 · Foundation | Repository, CI, Docker image, deploy on merge (to a staging instance, where one exists); password sign-in, optional Authentik; `CLAUDE.md` | The team can sign in on the team's instance |
-| M1 · Collaborative pages | Page tree, Tiptap editor with Yjs and Hocuspocus, named cursors; @-links, images, trash, Markdown; MCP tools, OAuth and API keys | The team writes docs together in it |
-| M2 · Databases | Properties, two-sided relations, table, filter, sort, change events; saved views, column order, row pages, MCP tools for rows | CRM data entered and in use |
-| M3 · Search and release 1.0 | Search box, README, public repository; version tag, deployment guide | v1.0 tagged, the team's instance runs it |
-| M4 · Hardening after 1.0 | Accessibility, UX, operations and performance fixes found in use and in reviews | — |
-| M5 · Later | New requirements once real use asks for them; those in this file ship in 1.0.0 | — |
-
-A milestone starts when the previous one's automated checks pass and its manual checks are done locally.
-
-**Local first.** v1 was built and tested locally; Authentik sign-in is tested against a mock OIDC provider (AC-2). Everything that needs a real server is checked together at the end of M3, before v1.0 is tagged, on the team's instance: sign-in with the real Authentik, the off-site copy of the backups (DS-1), the manual checks that name the team's instance, and the gates in the table above.
-
-The editor is collaborative from the first day. Adding Yjs to a finished editor would mean rewriting how pages are stored.
-
-### How the AI-driven build works
-
-1. `SPEC.md` in the repository is the only source of truth. Spec changes go through pull requests, so a requirement and its tests change together.
-2. Each milestone becomes GitHub issues, one per requirement ID tagged with that milestone.
-3. Claude Code implements one issue per pull request, with its tests, and keeps `CLAUDE.md` up to date. Every test names the ID it covers.
-4. GitHub Actions runs type checks and the unit, e2e and mcp tests. A script lists requirement IDs that have no passing test. A failing pull request is not merged.
-5. Each merge to `main` builds the image (`:main`); where a staging instance exists, it is also redeployed over SSH. You test the running app (locally, or on a staging instance) and file what you find as issues.
-6. A milestone is done when every automated check of its IDs passes and its manual checks are signed off; its gate, and checks that need the team's instance, are met at the end of M3 (Local first).
-
-### Publishing
-
-- A public GitHub repository under AGPL-3.0, with a README covering what mincio is and is not, screenshots and setup with `docker compose up`.
-- Each version tag builds a Docker image and publishes it to the GitHub Container Registry (REL-1 lists the image tags).
-- The repository includes an example `docker-compose.yml` and `.env.example`.
-
-### Hosting
-
-- mincio runs on any Docker host with HTTPS in front and a persistent volume for its data; docs/deploy.md says what the host needs and must take care of (pinned version, off-site backups, Authentik rules).
-- The team's instance runs on a team member's server, with Authentik sign-in, on a pinned release (REL-1).
-- A staging instance that follows `main` is optional. docs/deploy-vps.md sets one up next to production on a VPS with Caddy; `deploy-staging.yml` redeploys it once its secrets exist.
-- Configuration is set through environment variables: the public URL and, if Authentik is used, the OIDC issuer URL, client ID and secret.
-- An uptime monitor checks the `/health` endpoint.
-
-## Decisions
-
-| Topic | Decision |
-| --- | --- |
-| Linkable databases | Two-sided relation properties between databases; no embedded views |
-| @-links | To any page, including database rows |
-| Property types | Title, text, number, select, relation and date; URLs, emails and phone numbers go into text fields |
-| Property type changes | Not possible; create a new property instead |
-| Column order | "Move left" and "Move right" in the column menu |
-| Page tree | Sorted alphabetically; pages move with a "Move to…" picker |
-| CSV import and export | Not in v1; only if real use shows the need |
-| Sign-in | Email and password, with accounts created by a server command; Authentik (OIDC) optional |
-| Email (SMTP) | Not needed in v1 |
-| Permissions | Every member can read and edit everything |
-| Team size | Up to 10 people working at the same time |
-| Data safety | In-app nightly backups and pre-migration snapshots, off-site copy by the host (its own backup system, or restic) |
-| Licence | AGPL-3.0 |
-| Code hosting | GitHub |
-| Name and domain | mincio; the subdomain is decided later |
-| AI access | MCP server built into mincio, usable with any MCP client and any model; read-only by default; writing only for a key or app the user allowed to write, with an "Edited by AI" marker and trash but no permanent deletion (AI-6); no built-in AI chat |
-| AI authentication | OAuth sign-in for chat apps (Claude apps, Le Chat); personal API keys for Claude Code, local models and scripts |
-| AI search | Keyword search (FTS5) in v1; semantic search with embeddings later, if keyword search proves too weak |
-| Spec location | `SPEC.md` in the repository is the only source of truth, changed through pull requests |
-| Offline | v1 handles short drops for page text only, with an offline-ready design (CO-4); spotty-connection support not now, only if real use shows the need; no full offline mode |
-
-### Sources
-
-- [Hocuspocus 4 release notes](https://github.com/ueberdosis/hocuspocus/releases)
-- [Tiptap Markdown extension docs](https://tiptap.dev/docs/editor/markdown)
-- [Better Auth Generic OAuth plugin](https://better-auth.com/docs/plugins/generic-oauth)
-- [Better Auth plugin list](https://better-auth.com/docs/plugins)
-- [Node.js TypeScript docs (type stripping)](https://nodejs.org/api/typescript.html)
-- [MCP specification changelog (2026-07-28)](https://modelcontextprotocol.io/specification/latest/changelog)
-- [Linux Foundation: Agentic AI Foundation and MCP](https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation)
-- [Better Auth API Key plugin](https://better-auth.com/docs/plugins/api-key)
-- [Better Auth MCP plugin (OAuth for MCP clients)](https://better-auth.com/docs/plugins/mcp)

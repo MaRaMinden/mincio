@@ -112,7 +112,7 @@ npm run dev                           # prints the URL to open
 npm run check                         # typecheck, build, all tests
 ```
 
-[CLAUDE.md](CLAUDE.md) has the working rules, [SPEC.md](SPEC.md) is the source of truth, [docs/deploy.md](docs/deploy.md) covers running it on a server, and [docs/deploy-vps.md](docs/deploy-vps.md) is the VPS example with staging and production.
+[CLAUDE.md](CLAUDE.md) has the working rules, [SPEC.md](SPEC.md) is the source of truth, [docs/architecture.md](docs/architecture.md) says how it is built and why, [docs/deploy.md](docs/deploy.md) covers running it on a server, and [docs/deploy-vps.md](docs/deploy-vps.md) is the VPS example with staging and production.
 
 ## Licence
 

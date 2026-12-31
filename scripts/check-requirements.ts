@@ -56,7 +56,7 @@ const strictIndex = process.argv.indexOf("--strict");
 const upTo = strictIndex > -1 ? Number(process.argv[strictIndex + 1]?.replace("M", "")) : null;
 
 let missing = 0;
-// Every milestone SPEC.md names, in order (M4 and later hold requirements added after v1, such as AI-6).
+// Every milestone SPEC.md names, in order (M4 and later hold requirements beyond the core of v1, such as AI-6).
 const milestones = [...new Set(reqs.map((r) => r.milestone))].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
 for (const milestone of milestones) {
   const inMilestone = reqs.filter((r) => r.milestone === milestone);
