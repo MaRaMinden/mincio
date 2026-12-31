@@ -170,3 +170,34 @@ test("DB-6: the URL holds filters and sort, and an open view's saved state appli
   // Malformed values are ignored rather than breaking the page.
   assert.deepEqual(tableState(parseTableSearch("?filters=%7Bnope&sort=42"), undefined), none);
 });
+
+test("DB-6: renaming a select option renames it in saved views; merging two options leaves the name once", async () => {
+  const { ok, views, rows, database } = await signedIn();
+  const { d, notes } = await database();
+  const other = await database();
+  const [status, stage, foreign] = [uuidv7(), uuidv7(), uuidv7()];
+  for (const [id, databaseId, name] of [[status, d, "Status"], [stage, d, "Stage"], [foreign, other.d, "Status"]] as const) {
+    await ok({ type: "property.create", id, databaseId, name, propertyType: "select" });
+  }
+  for (const value of ["Lead", "Won"]) {
+    const row = uuidv7();
+    await ok({ type: "row.create", id: row, databaseId: d, title: value });
+    await ok({ type: "cell.set", rowId: row, propertyId: status, value });
+    await ok({ type: "cell.set", rowId: row, propertyId: stage, value });
+  }
+  const contains: Filter = { property: notes, op: "contains", value: "Lead" };
+  const anyOf = (property: string, ...value: string[]): Filter => ({ property, op: "any_of", value });
+  const open = uuidv7();
+  const view = async () => (await views(d)).find((v) => v.id === open)!;
+  await ok({ type: "view.create", id: open, databaseId: d, name: "Open", filters: [anyOf(status, "Lead", "Won"), anyOf(stage, "Lead"), contains], sort: null });
+  await ok({ type: "view.create", id: uuidv7(), databaseId: other.d, name: "Open", filters: [anyOf(foreign, "Lead")], sort: null });
+
+  await ok({ type: "select.renameOption", propertyId: status, from: "Lead", to: "Prospect" });
+  assert.deepEqual((await view()).filters, [anyOf(status, "Prospect", "Won"), anyOf(stage, "Lead"), contains]);
+  assert.deepEqual((await views(other.d))[0]!.filters, [anyOf(foreign, "Lead")]);
+
+  await ok({ type: "select.renameOption", propertyId: status, from: "Prospect", to: "won" });
+  assert.deepEqual((await view()).filters[0], anyOf(status, "Won"));
+  const found = (await (await rows(d, { filters: [(await view()).filters[0]!], sort: null })).json()) as RowsResponse;
+  assert.equal(found.rows.length, 2);
+});

@@ -347,3 +347,26 @@ test("AI-6: an AI link marks both linked rows; a person's unlink, option rename,
     await done();
   }
 });
+
+test("AI-6: Markdown that cannot be converted is refused by create_page and edit_page, and no page is left behind", async () => {
+  const { s, mcp, done } = await writer();
+  try {
+    const markdown = `${">".repeat(5000)} x`;
+    const count = () => s.db.prepare("select count(*) from pages").pluck().get();
+    const before = count();
+    const created = await mcp.call("create_page", { title: "Deep", markdown });
+    assert.equal(created.isError, true);
+    assert.match(created.text, /^Its markdown cannot be converted[^\n]+\.$/);
+    assert.equal(count(), before);
+
+    const id = /\/p\/([0-9a-f-]+)\)/.exec((await mcp.call("create_page", { title: "Kept", markdown: "Kept text" })).text)![1]!;
+    for (const mode of ["append", "replace"]) {
+      const edited = await mcp.call("edit_page", { id, mode, markdown });
+      assert.equal(edited.isError, true);
+      assert.match(edited.text, /^Its markdown cannot be converted[^\n]+\.$/);
+    }
+    assert.match((await mcp.call("read_page", { id })).text, /Kept text/);
+  } finally {
+    await done();
+  }
+});

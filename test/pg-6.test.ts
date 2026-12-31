@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { signedIn as baseSignedIn } from "./helpers.ts";
+import { openPage, signedIn as baseSignedIn, typeParagraph, until } from "./helpers.ts";
 
 type Sent = { type: string; [key: string]: unknown };
 type TrashEntry = { id: string; kind: string; title: string; deletedAt: string };
@@ -238,4 +238,57 @@ test("PG-6: a page or row in the trash cannot be renamed, and its cells and link
   assert.equal((db.prepare("select text_value from cell_values where row_id = ? and property_id = ?").get(a, note) as { text_value: string }).text_value, "before");
   assert.equal((await send({ type: "page.restore", id: a })).status, 200);
   assert.ok(db.prepare("select 1 from relations where row_id = ? and target_row_id = ?").get(a, b), "the link comes back with the restored row");
+});
+
+test("PG-6: deleting a database permanently also removes its rows that were trashed before it", async () => {
+  const { send, create, trash, sleep, exists } = await signedIn();
+  const folder = await create("Folder", null);
+  for (const [root, parentId] of [["database", null], ["parent page", folder]] as const) {
+    const [database, note, early, late] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+    const ok = async (m: Sent) => assert.equal((await send(m)).status, 200, `${root}: ${m.type}`);
+    await ok({ type: "database.create", id: database, parentId, title: "Doomed" });
+    await ok({ type: "property.create", id: note, databaseId: database, name: "Note", propertyType: "text" });
+    for (const id of [early, late]) await ok({ type: "row.create", id, databaseId: database, title: "Row" });
+    await ok({ type: "page.delete", id: early });
+    await sleep();
+    const doomed = parentId ?? database;
+    await ok({ type: "page.delete", id: doomed });
+    await ok({ type: "page.purge", id: doomed });
+    assert.deepEqual([early, late, database].map(exists), [false, false, false], root);
+    assert.deepEqual(await trash(), [], root);
+    // CO-4: a create sent again does not bring the row back.
+    await send({ type: "row.create", id: early, databaseId: database, title: "Row" });
+    assert.equal(exists(early), false);
+  }
+});
+
+test("PG-6: a row left in the trash without its database cannot be restored, only deleted", async () => {
+  // Earlier versions could leave such rows behind.
+  const { db, send, exists } = await signedIn();
+  const row = uuidv7();
+  db.prepare("insert into pages (id, parent_id, kind, title, deleted_at, created_at, updated_at) values (?, null, 'row', 'Orphan', '2026-01-01', '', '')").run(row);
+  const refused = await send({ type: "page.restore", id: row });
+  assert.equal(refused.status, 400);
+  assert.match(((await refused.json()) as { error: string }).error, /^Its database was deleted permanently/);
+  assert.equal((await send({ type: "page.purge", id: row })).status, 200);
+  assert.equal(exists(row), false);
+});
+
+test("PG-6: the body of a page in the trash cannot be changed from a tab that still has it open; after a restore it can", async () => {
+  const s = await openPage("trash-body@example.org");
+  try {
+    const tab = await s.open(s.cookie);
+    typeParagraph(tab.document, "before");
+    await until("the first text arrives", () => s.body().includes("before"));
+    assert.equal((await s.send({ type: "page.delete", id: s.id })).status, 200);
+    typeParagraph(tab.document, "in the trash");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(s.body().includes("before") && !s.body().includes("in the trash"));
+    assert.equal((await s.send({ type: "page.restore", id: s.id })).status, 200);
+    const again = await s.open(s.cookie);
+    typeParagraph(again.document, "restored");
+    await until("text arrives after the restore", () => s.body().includes("restored"));
+  } finally {
+    s.close();
+  }
 });

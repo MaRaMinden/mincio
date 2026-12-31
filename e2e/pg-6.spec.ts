@@ -163,3 +163,18 @@ test("PG-6: a delete refused offline shows no line, a delete the server refuses 
   await trashed(page).getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("alert")).toContainText("Refused page.restore.");
 });
+
+test("PG-6: an open row page says so when someone else trashes the row, and comes back when it is restored", async ({ page, browser }) => {
+  await signIn(page);
+  const { link, remove } = await database(page, ["Shared row"]);
+  const other = await (await browser.newContext()).newPage();
+  await signIn(other, "e2e-coeditor-account.json");
+  await other.goto((await link("Shared row").getAttribute("href"))!);
+  await expect(other.getByRole("textbox", { name: "Page body" })).toBeVisible();
+  await remove("Shared row");
+  await expect(other.getByText("This page is in the trash.")).toBeVisible();
+  await expect(other.getByRole("textbox", { name: "Page body" })).toHaveCount(0);
+  await other.getByRole("button", { name: "Restore" }).click();
+  await expect(other.getByRole("textbox", { name: "Page body" })).toBeVisible();
+  await expect(link("Shared row")).toBeVisible();
+});
