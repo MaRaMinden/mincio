@@ -249,6 +249,18 @@ test("PG-8: an edit next to a drawing that was never saved, which Markdown does 
   assert.equal((await mcp.call("edit_page", { id, mode: "replace_text", find: "Before", markdown: "Earlier" })).isError, false);
   await mcp.call("edit_page", { id, mode: "replace_text", find: "Earlier\n\n", markdown: "" });
   assert.equal(blocks(id).filter((block) => block.name === "drawing").length, 1);
+
+  // Nor does replacing the section around it: nobody could know that it is there.
+  await write(s, id, (doc) => {
+    addText(doc, "Plan", "heading", { level: 1 });
+    addText(doc, "Old");
+    addDrawing(doc, { id: uuidv7() });
+  });
+  const before = blocks(id);
+  const refused = await mcp.call("edit_page", { id, mode: "replace_section", heading: "Plan", markdown: "New" });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /^[^\n]*drawing[^\n]*\.$/i);
+  assert.deepEqual(blocks(id), before);
 });
 
 test("PG-8: edit_page with replace turns a drawing into a plain image of its last picture", async (t) => {

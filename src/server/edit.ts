@@ -224,7 +224,11 @@ export function replaceSection(blocks: Node[], heading: string, markdown: string
   }
   const { index, level } = found[0]!;
   const to = headings.find((h) => h.index > index && h.level <= level)?.index ?? blocks.length;
-  const added = keepDrawings(blocks.slice(index + 1, to), parse(markdown).filter((block) => !isEmptyParagraph(block)));
+  const old = blocks.slice(index + 1, to);
+  // PG-8: a drawing that was never saved is not in the Markdown, so nobody meant to remove it.
+  const hidden = (node: Node): boolean => (node.type.name === "drawing" ? !drawingPicture(node.attrs) : node.children.some(hidden));
+  if (old.some(hidden)) throw new MutationError(400, "This section has a drawing that was never saved, which read_page does not show; use replace_text for the text around it.");
+  const added = keepDrawings(old, parse(markdown).filter((block) => !isEmptyParagraph(block)));
   if (!isValid(added)) throw new MutationError(400, "The markdown has an element where a page cannot hold it, such as an image inside a list; put it in a paragraph of its own.");
   return { from: index + 1, to, blocks: added };
 }
