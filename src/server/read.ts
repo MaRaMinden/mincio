@@ -7,12 +7,14 @@ import { compareTitles, displayTitle, type SearchResult } from "../shared/pages.
 import { BODY_FIELD } from "./collab.ts";
 import type { DB } from "./db.ts";
 import { listProperties } from "./databases.ts";
-import { getRow, listBacklinks, listRows, lookupTitles, MutationError } from "./pages.ts";
+import { canSee, isHidden, visibleChildren, visiblePages, type Reader } from "./hidden.ts";
+import { getRow, listBacklinks, listRowsForAi, lookupTitles, MutationError } from "./pages.ts";
 
 /**
  * AI-3, AI-5: pages as Markdown for AI apps and scripts, and the text search behind the
  * `search` tool. Plain functions without MCP, so `GET /api/pages/<id>.md` (AI-5) returns
  * exactly what `read_page` returns, only without the length limit.
+ * AI-11: the reader is an AI unless a caller says otherwise, so a forgotten argument hides too much, never too little.
  */
 
 /** A request that cannot be answered, with one sentence that says what was wrong and how to fix it (AI-3). */
@@ -56,9 +58,9 @@ function bodyMarkdown(doc: Buffer | null): string {
 }
 
 /** The untrashed pages and databases directly below a page, or at the top level, alphabetically. */
-function children(db: DB, parentId: string | null): { id: string; title: string; kind: Kind }[] {
+function children(db: DB, reader: Reader, parentId: string | null): { id: string; title: string; kind: Kind }[] {
   const rows = db
-    .prepare(`select id, title, kind from pages where parent_id is ? and deleted_at is null and kind != 'row'`)
+    .prepare(`select p.id, p.title, p.kind from pages p where p.parent_id is ? and p.deleted_at is null and p.kind != 'row' ${visibleChildren(reader, "p")}`)
     .all(parentId) as { id: string; title: string; kind: Kind }[];
   return rows.sort(compareTitles);
 }
@@ -69,14 +71,14 @@ const linkLine = (p: { id: string; title: string; kind: Kind }) => `- ${pageLink
  * AI-3 `read_page`, complete and untruncated: YAML front matter, the body as Markdown, then
  * the sub-pages and the pages that link to it (PG-7) as links. Throws a ReadError for a page that does not exist or is in the trash.
  */
-export function pageMarkdown(db: DB, id: string): string {
+export function pageMarkdown(db: DB, id: string, reader: Reader = "ai"): string {
   const page = db
     .prepare(
       `select p.id, p.kind, p.title, p.doc, p.deleted_at, p.updated_at, p.parent_id, parent.title as parent_title
        from pages p left join pages parent on parent.id = p.parent_id where p.id = ?`,
     )
     .get(id) as PageRecord | undefined;
-  if (!page) throw new ReadError(404, `Page ${id} does not exist; use search or read_page without an id to find pages.`);
+  if (!page || !canSee(db, reader, id)) throw new ReadError(404, `Page ${id} does not exist; use search or read_page without an id to find pages.`);
   if (page.deleted_at) throw new ReadError(404, `Page ${id} is in the trash; restore it in mincio to read it.`);
 
   // JSON strings are valid YAML double-quoted strings, so any title is safe here.
@@ -87,29 +89,29 @@ export function pageMarkdown(db: DB, id: string): string {
     `kind: ${page.kind}`,
     `parent: ${page.parent_id ? JSON.stringify(pageLink(page.parent_id, page.parent_title ?? "")) : "null"}`,
     `updated: ${page.updated_at}`,
-    ...(page.kind === "row" ? rowFrontMatter(db, page.id) : page.kind === "database" ? databaseFrontMatter(db, page.id) : []),
+    ...(page.kind === "row" ? rowFrontMatter(db, reader, page.id) : page.kind === "database" ? databaseFrontMatter(db, reader, page.id) : []),
     "---",
   ].join("\n");
   const parts = [front];
   const body = bodyMarkdown(page.doc);
   if (body) parts.push(body);
-  const subPages = children(db, page.id);
+  const subPages = children(db, reader, page.id);
   if (subPages.length) parts.push(`Sub-pages:\n\n${subPages.map(linkLine).join("\n")}`);
-  parts.push(...linkedFrom(db, page.id));
+  parts.push(...linkedFrom(db, reader, page.id));
   return parts.join("\n\n");
 }
 
 /** PG-7: the "Linked from:" list of `read_page`, or nothing for a page without backlinks. */
-function linkedFrom(db: DB, id: string): string[] {
-  const links = listBacklinks(db, id);
+function linkedFrom(db: DB, reader: Reader, id: string): string[] {
+  const links = listBacklinks(db, reader, id);
   return links.length ? [`Linked from:\n\n${links.map(linkLine).join("\n")}`] : [];
 }
 
 const q = JSON.stringify;
 
 /** AI-3: a row's property values as front matter lines (text and select as strings, number as a number or empty, relation as links). */
-function rowFrontMatter(db: DB, id: string): string[] {
-  const row = getRow(db, id);
+function rowFrontMatter(db: DB, reader: Reader, id: string): string[] {
+  const row = getRow(db, reader, id);
   if (!row || !row.properties.length) return ["properties: {}"];
   const lines = ["properties:"];
   for (const p of row.properties) {
@@ -126,22 +128,22 @@ function rowFrontMatter(db: DB, id: string): string[] {
 }
 
 /** AI-3: a database's properties with types and options, and the number of rows not in the trash. */
-function databaseFrontMatter(db: DB, id: string): string[] {
-  const properties = listProperties(db, id);
+function databaseFrontMatter(db: DB, reader: Reader, id: string): string[] {
+  const properties = listProperties(db, reader, id);
   const lines = properties.length ? ["properties:"] : ["properties: {}"];
   for (const p of properties) {
     lines.push(`  ${q(p.name)}:`, `    type: ${p.type}`);
     if (p.options) lines.push(`    options: [${p.options.map((o) => q(o.name)).join(", ")}]`);
-    if (p.relation) lines.push(`    target: ${q(pageLink(p.relation.targetDatabaseId, p.relation.targetTitle))}`);
+    if (p.relation && canSee(db, reader, p.relation.targetDatabaseId)) lines.push(`    target: ${q(pageLink(p.relation.targetDatabaseId, p.relation.targetTitle))}`);
   }
-  const rows = db.prepare("select count(*) from pages where parent_id = ? and kind = 'row' and deleted_at is null").pluck().get(id) as number;
+  const rows = db.prepare(`select count(*) from pages p where p.parent_id = ? and p.kind = 'row' and p.deleted_at is null ${visibleChildren(reader, "p")}`).pluck().get(id) as number;
   lines.push(`rows: ${rows}`);
   return lines;
 }
 
 /** AI-3 `read_page` without an id: the top-level pages as links. */
 export function topLevelMarkdown(db: DB): string {
-  const pages = children(db, null);
+  const pages = children(db, "ai", null);
   return pages.length ? `Top-level pages:\n\n${pages.map(linkLine).join("\n")}` : "There are no pages yet.";
 }
 
@@ -196,9 +198,9 @@ export type SearchHit = { id: string; kind: Kind; title: string; parentId: strin
 /**
  * AI-3 `search`, SE-1: full-text hits in titles (weighted higher) and page text, best first (FTS5
  * ranking). Every word of the query must match, also as the start of a longer word. Pages in the
- * trash never appear. Hits without text have an empty snippet.
+ * trash never appear, nor what is hidden from an AI (AI-11). Hits without text have an empty snippet.
  */
-export function searchHits(db: DB, query: string, limit: number, databaseId?: string): SearchHit[] {
+export function searchHits(db: DB, query: string, limit: number, databaseId?: string, reader: Reader = "ai"): SearchHit[] {
   const terms = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
   if (!terms.length) return [];
   const match = terms.map((t) => `"${t}"*`).join(" ");
@@ -208,7 +210,7 @@ export function searchHits(db: DB, query: string, limit: number, databaseId?: st
        from pages_fts f
        join pages p on p.id = f.id
        left join pages parent on parent.id = p.parent_id
-       where pages_fts match ? and p.deleted_at is null
+       where pages_fts match ? and p.deleted_at is null ${visiblePages(reader, "p")}
          ${databaseId !== undefined ? "and p.parent_id = ? and p.kind = 'row'" : ""}
        order by bm25(pages_fts, 0, 10, 1), p.title collate nocase, p.id
        limit ?`,
@@ -232,7 +234,7 @@ export function searchBox(db: DB, query: string): SearchResult {
   if (!query.trim()) return { titles: [], text: [] };
   const titles = lookupTitles(db, query.trim());
   const listed = new Set(titles.map((h) => h.id));
-  const text = searchHits(db, query, 10 + titles.length)
+  const text = searchHits(db, query, 10 + titles.length, undefined, "person")
     .filter((h) => !listed.has(h.id))
     .slice(0, 10)
     .map((h) => ({ id: h.id, kind: h.kind, title: h.title, parentTitle: h.parentTitle, snippet: h.snippet }));
@@ -243,7 +245,7 @@ export function searchBox(db: DB, query: string): SearchResult {
 export function searchMarkdown(db: DB, query: string, limit: number, databaseId?: string): string {
   if (databaseId !== undefined) {
     const database = db.prepare("select kind from pages where id = ? and deleted_at is null").get(databaseId) as { kind: Kind } | undefined;
-    if (database?.kind !== "database") {
+    if (database?.kind !== "database" || isHidden(db, databaseId)) {
       throw new ReadError(404, `Database ${databaseId} does not exist; leave database_id out or find the database with search.`);
     }
   }
@@ -277,14 +279,14 @@ const MAX_ANSWER = 8_000;
 
 /**
  * AI-3 `query_database`: rows of a database as a Markdown table, through the same filter, sort and
- * paging code as the app (`listRows`). Property names are resolved to ids; every mistake is a ReadError.
+ * paging code as the app (`rowsFor`). Property names are resolved to ids; every mistake is a ReadError.
  */
 export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
   const { databaseId, offset } = input;
   const database = db.prepare("select kind, deleted_at from pages where id = ?").get(databaseId) as { kind: Kind; deleted_at: string | null } | undefined;
-  if (database?.kind !== "database") throw new ReadError(404, `Database ${databaseId} does not exist; use search to find the database's id.`);
+  if (database?.kind !== "database" || isHidden(db, databaseId)) throw new ReadError(404, `Database ${databaseId} does not exist; use search to find the database's id.`);
   if (database.deleted_at) throw new ReadError(404, `Database ${databaseId} is in the trash; restore it in mincio to query it.`);
-  const properties = listProperties(db, databaseId);
+  const properties = listProperties(db, "ai", databaseId);
   const byName = (name: string) => properties.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
   const unknown = (name: string) => new ReadError(400, `Unknown property '${name}'. Properties: ${["Name", ...properties.map((p) => p.name)].join(", ")}.`);
 
@@ -303,7 +305,7 @@ export function queryDatabaseMarkdown(db: DB, input: QueryInput): string {
 
   let result;
   try {
-    result = listRows(db, databaseId, { filters, sort, limit: input.limit ?? DEFAULT_ROWS, offset });
+    result = listRowsForAi(db, databaseId, { filters, sort, limit: input.limit ?? DEFAULT_ROWS, offset });
   } catch (error) {
     if (error instanceof MutationError) throw new ReadError(400, error.message);
     throw error;
@@ -401,11 +403,15 @@ function filterFor(
     }
     case "relation_contains": {
       const target = property.relation!;
+      // AI-11: a hidden database is not named, and none of its rows can be asked for.
+      if (isHidden(db, target.targetDatabaseId)) {
+        throw new ReadError(400, `The filter '${op}' is not available on '${property.name}'; use is_empty or is_not_empty.`);
+      }
       if (typeof value !== "string" || value === "") {
         throw new ReadError(400, `${on} needs the id of a row of ${target.targetTitle} as its value.`);
       }
       const isRow = db.prepare("select 1 from pages where id = ? and kind = 'row' and parent_id = ?").get(value, target.targetDatabaseId);
-      if (!isRow) {
+      if (!isRow || isHidden(db, value)) {
         throw new ReadError(400, `Row ${value} is not a row of ${target.targetTitle}; use query_database on ${target.targetTitle} to find its id.`);
       }
       return { property: property.id, op, value };

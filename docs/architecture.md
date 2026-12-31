@@ -69,8 +69,8 @@ The columns are in `migrations/`; this is what each table is for.
 
 | Table | Holds |
 | --- | --- |
-| `pages` | Pages, databases and rows alike (`kind`), so all three share titles, the tree, trash and page bodies. The body is a Yjs document with a plain-text copy for search |
-| `properties` | A database's columns; select options, or a relation's target and paired property, as JSON |
+| `pages` | Pages, databases and rows alike (`kind`), so all three share titles, the tree, trash and page bodies. The body is a Yjs document with a plain-text copy for search. A mark says that one is hidden from AI, with everything under it (AI-11) |
+| `properties` | A database's columns; select options, or a relation's target and paired property, as JSON; whether it is hidden from AI (AI-11) |
 | `cell_values` | One value per row and property; select values and dates (`YYYY-MM-DD`) are stored as text |
 | `relations` | Links between rows; each link is stored once and read from both sides |
 | `views` | Saved views |
@@ -83,7 +83,7 @@ The columns are in `migrations/`; this is what each table is for.
 
 ## Milestones
 
-The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (PG-7, DB-8, AI-6, AI-7, AI-8 and AI-10) were finished before the release and ship in 1.0.0.
+The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (PG-7, DB-8, AI-6, AI-7, AI-8, AI-10 and AI-11) were finished before the release and ship in 1.0.0.
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |

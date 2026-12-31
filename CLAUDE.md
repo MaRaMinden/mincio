@@ -68,6 +68,7 @@ A PR is done when CI passes, `npm run requirements` shows its ID as `tested`, an
 **Access (AC-3, AI-2, AI-6, SEC-3)**
 - Credentials are checked only in `authenticate()` (`src/server/app.ts`). `/api` needs a session, except `PUBLIC_API_ROUTES` and, for API keys, the read-only `API_KEY_ROUTES`. An AI credential must never reach an `/api` route that changes data.
 - AI writes only through the MCP write tools, registered only when `authenticate()` says `write`. They use `applyMutation(…, aiName)` and a Hocuspocus direct connection with `{ ai: name }`, never go around them, and never delete permanently.
+- `src/server/hidden.ts` alone decides what is hidden from AI (AI-11). Every query or lookup an AI can reach uses it with the reader `"ai"`, inside the SQL before any limit or count, and the error for something hidden is the one for an unknown id or name.
 - MCP: `src/server/mcp.ts` (tools), `read.ts`, `write.ts`, `edit.ts` (AI-8: works on the live document inside `transact`, changes only the blocks it touches).
 
 ## Layout

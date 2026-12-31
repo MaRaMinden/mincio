@@ -118,7 +118,7 @@ test("AI-11: databases and rows have the switch too, and it reaches browser B wi
   }
   // Not in the row's ··· menu.
   await a.goto(`/p/${database}`);
-  await a.getByRole("cell", { name: "Kim" }).hover();
+  await a.getByRole("cell", { name: "Kim", exact: true }).hover();
   await a.getByRole("button", { name: "Actions for Kim" }).click();
   await expect(a.getByRole("menuitem")).toHaveText(["Delete"]);
 });

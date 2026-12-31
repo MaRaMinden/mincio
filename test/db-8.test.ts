@@ -168,7 +168,7 @@ test("DB-8: the migration keeps a populated database's properties, cell values, 
     const snapshot = () => ["properties", "cell_values", "relations", "views"].map((t) => db.prepare(`select * from ${t}`).all());
     const before = snapshot();
     assert.throws(() => db.prepare("update properties set type = 'date' where id = 'n'").run(), /CHECK/);
-    for (const file of all.filter((f) => f >= "0010")) copyFileSync(join(real, file), join(dir, file));
+    for (const file of all.filter((f) => f.startsWith("0010"))) copyFileSync(join(real, file), join(dir, file));
     migrate(db, dir);
     assert.deepEqual(snapshot(), before);
     db.prepare("insert into properties (id, database_id, name, type, position) values ('t', 'd', 'Due', 'date', 5)").run();

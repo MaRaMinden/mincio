@@ -27,6 +27,8 @@ export type Property = {
   position: number;
   options: SelectOption[] | null;
   relation: RelationInfo | null;
+  /** AI-11: hidden from AI; left out when not. */
+  hiddenFromAi?: boolean;
 };
 
 /** DB-3: the target database of a relation property and its counterpart there (which may be in the same database). */
@@ -65,6 +67,8 @@ export type RowResponse = {
   links: Record<string, LinkedRow[]>;
   /** AI-6: the key or app that changed the row last, while no person has changed it since; left out when none. */
   aiEditedBy?: string;
+  /** AI-11: the row itself is marked "Hide from AI"; left out when not. */
+  hiddenFromAi?: boolean;
 };
 
 /** DB-8: whether `text` is a real calendar day as YYYY-MM-DD (so not 2027-02-30). */
