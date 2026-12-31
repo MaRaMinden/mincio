@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { elementExtensions } from "../src/shared/elements.ts";
 import { markdownToDoc } from "../src/shared/markdown.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
-import { createKey, mcpClient, ROOT, running, signedIn, until } from "./helpers.ts";
+import { createKey, mcpClient, openPage, ROOT, running, signedIn, until } from "./helpers.ts";
 
 const DIST = join(ROOT, "dist", "client");
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -195,6 +195,31 @@ test("PG-8: Markdown never creates a drawing, not even with a drawing's HTML in 
   t.after(() => delete globals.window);
   const html = `<div data-type="drawing" data-src="${src}" data-scene='{"elements":[]}'></div>`;
   assert.ok(!types(`Text\n\n${html}\n\nMore`).includes("drawing"));
+});
+
+test("PG-8: a tab from before drawings existed gets no page body, since its editor would delete them for everyone", async () => {
+  const s = await openPage("old-tab@example.org");
+  try {
+    const connect = async (url: string) => {
+      const socket = new WebSocket(url, { headers: { cookie: s.cookie, origin: "http://localhost:3000" } } as unknown as string[]);
+      const received: unknown[] = [];
+      socket.addEventListener("message", (event) => received.push(event.data));
+      // It opens first, so the old tab says that it is offline and does not show an empty page as if it were the real one.
+      await new Promise((resolve, reject) => {
+        socket.addEventListener("open", resolve);
+        socket.addEventListener("error", reject);
+      });
+      const code = await new Promise<number>((resolve, reject) => {
+        socket.addEventListener("close", (event) => resolve(event.code));
+        setTimeout(() => reject(new Error("the connection stays open")), 2000).unref();
+      });
+      return { code, received };
+    };
+    for (const query of ["", "?elements=0", "?elements=x"]) assert.deepEqual(await connect(s.url + query), { code: 1008, received: [] }, query);
+    await s.open(s.cookie);
+  } finally {
+    s.close();
+  }
 });
 
 test("PG-8: targeted AI edits leave a drawing they do not touch as it is, and cannot change one", async (t) => {

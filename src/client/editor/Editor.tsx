@@ -2,6 +2,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Selection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, type Editor as TiptapEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
+import { ELEMENTS_VERSION } from "../../shared/elements.ts";
 import { checkSession } from "../api.ts";
 import type { BodyFocus } from "../bodyFocus.ts";
 import { isOffline, setCollabOnline } from "../connection.ts";
@@ -29,7 +30,7 @@ export default function Editor({ pageId, user, navigate, focus }: Props) {
 
   useEffect(() => {
     const p = new HocuspocusProvider({
-      url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/collab`,
+      url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/collab?elements=${ELEMENTS_VERSION}`,
       name: pageId,
     });
     // CO-2: once connected, a dropped socket means offline; the provider reconnects by itself.

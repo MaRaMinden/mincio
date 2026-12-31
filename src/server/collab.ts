@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import * as Y from "yjs";
 import { sceneLabels } from "../shared/drawings.ts";
+import { ELEMENTS_VERSION } from "../shared/elements.ts";
 import { IMAGE_URL } from "../shared/files.ts";
 import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
@@ -136,9 +137,13 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
 
   type Peer = { collab?: ReturnType<typeof hocuspocus.handleConnection> };
   // Hands accepted WebSockets to Hocuspocus, as @hocuspocus/server's own Server does.
+  const origin = new URL(config.publicUrl).origin;
   const ws = crossws({
     hooks: {
       open(peer) {
+        // PG-2: a tab from before an element existed would delete it. Closed only now, so that the tab says it is offline.
+        const version = Number(new URL(peer.request.url, origin).searchParams.get("elements"));
+        if (!(version >= ELEMENTS_VERSION)) return peer.close(1008, "Reload this tab: mincio was updated");
         const connection = hocuspocus.handleConnection(peer.websocket as unknown as WebSocketLike, peer.request as Request);
         (peer as unknown as Peer).collab = connection;
         open.set(peer, peer.request.headers.get(SESSION_HEADER) ?? "");
@@ -156,8 +161,6 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       },
     },
   });
-
-  const origin = new URL(config.publicUrl).origin;
 
   /** The HTTP server's "upgrade" listener. AC-3: no WebSocket without a valid session. */
   async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {

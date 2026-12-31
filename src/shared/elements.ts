@@ -7,6 +7,13 @@ import { DRAWING_ALT, drawingPicture, isScene } from "./drawings.ts";
 import { IMAGE_URL } from "./files.ts";
 import { uuidv7 } from "./uuid.ts";
 
+/**
+ * PG-2: an editor deletes the elements it does not know from the pages it opens, for everyone. So the editor names this
+ * number when it connects, and the server closes the connection of a tab that is older. Raise it with every new
+ * element, mark or attribute. 1: drawings (PG-8).
+ */
+export const ELEMENTS_VERSION = 1;
+
 /** PG-3: three backticks make a code block at once (Tiptap's own rule also wants a space after them). */
 const PageCodeBlock = CodeBlock.extend({
   addInputRules() {
