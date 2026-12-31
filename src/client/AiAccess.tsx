@@ -5,10 +5,11 @@ import { enqueue } from "./mutations.ts";
 
 /**
  * AI-11: the switch under the title of a page, database or row, which says whether AI can read what is on screen.
- * `above` is what it sits in, nearest first: when one of those is marked, the switch is locked and links to it.
+ * `above` is what it sits in, nearest first: when one of those is marked, the switch is locked and links to it. Of several
+ * it is the topmost one, since the others are locked themselves.
  */
 export function AiAccess({ page, above }: { page: { id: string; title: string; hiddenFromAi?: boolean }; above: TreePage[] }) {
-  const parent = above.find((p) => p.hiddenFromAi);
+  const parent = above.findLast((p) => p.hiddenFromAi);
   const on = Boolean(page.hiddenFromAi || parent);
   function toggle() {
     if (on && !window.confirm(`Show “${displayTitle(page.title)}” to AI again? Connected AI apps can then read it and what is under it.`)) return;

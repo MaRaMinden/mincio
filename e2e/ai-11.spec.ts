@@ -85,16 +85,40 @@ test("AI-11: a sub-page, a sub-database and its row are locked with a link to th
     await expectOff(b, { timeout: 1000 });
   }
 
-  // The link goes to the nearest page that is marked itself; there the switch can be turned off.
   await aiSwitch(a).click();
   await expectOn(a);
   await expectLocked(b, topTitle);
   await under(b).getByRole("link", { name: topTitle }).click();
   await expect(b.getByLabel("Page title")).toHaveValue(topTitle);
   await expectOn(b);
-  await mutate(a, { type: "page.hideFromAi", id: database, hidden: true });
+});
+
+test("AI-11: the link of a locked switch goes to where hiding can be turned off, also when several pages above and the page itself are marked", async ({ browser }) => {
+  const [top, middle, database, row] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+  const [topTitle, middleTitle, databaseTitle] = [unique("Personnel"), unique("Files"), unique("Clients")];
+  const { a, b } = await twoBrowsersOnOneDatabase(browser, async (page) => {
+    await mutate(page, { type: "page.create", id: top, parentId: null, title: topTitle });
+    await mutate(page, { type: "page.create", id: middle, parentId: top, title: middleTitle });
+    await mutate(page, { type: "database.create", id: database, parentId: middle, title: databaseTitle });
+    await mutate(page, { type: "row.create", id: row, databaseId: database, title: "Kim" });
+    for (const id of [top, database, row]) await mutate(page, { type: "page.hideFromAi", id, hidden: true });
+    return database;
+  });
+  // Turned off from the top down in A, the row in B always names the one that is next.
   await b.goto(`/p/${row}`);
-  await expect(under(b).getByRole("link")).toHaveAttribute("href", `/p/${database}`);
+  await a.goto(`/p/${row}`);
+  for (const title of [topTitle, databaseTitle]) {
+    await expectLocked(b, title);
+    await expectLocked(a, title);
+    await under(a).getByRole("link").click();
+    await expect(a.getByLabel("Page title")).toHaveValue(title);
+    await expectOn(a);
+    await confirming(a, true, () => aiSwitch(a).click());
+    await expectOff(a);
+    await a.goto(`/p/${row}`);
+  }
+  await expectOn(b);
+  await expectOn(a);
 });
 
 test("AI-11: databases and rows have the switch too, and it reaches browser B within 1 s", async ({ browser }) => {

@@ -139,7 +139,7 @@ In the app, every page, database and row has a switch under its title, so it is 
 
 - Off: a muted "Hide from AI" switch.
 - On: the switch is on and says "Hidden from AI".
-- Inherited: the switch is on and locked, with "because <parent> is hidden" and a link to the nearest page or database above that is marked itself, where it can be turned off.
+- Inherited: the switch is on and locked, with "because <parent> is hidden" and a link to the page or database above that is marked itself, where it can be turned off. If several above are marked, it is the topmost one, since the others are locked too.
 
 Turning hiding on takes effect at once; turning it off asks for confirmation. The switch is not in the sidebar or the row ··· menus. For a column, "Hide from AI" (and its reverse "Show to AI", with the same confirmation) is in the column's menu, and a hidden column is marked "Hidden from AI" on its header and on its property on row pages. People see and edit hidden content as before; only AI access changes.
 
