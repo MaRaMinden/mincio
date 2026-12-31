@@ -1,6 +1,6 @@
 # Contributing
 
-mincio is built for one team of up to 10 people. [SPEC.md](SPEC.md) is the only source of truth: it lists what mincio does and what it deliberately does not.
+mincio is built for one team of up to 10 people. [SPEC.md](SPEC.md) and the files it links are the only source of truth: they list what mincio does and what it deliberately does not.
 
 - **Bug reports are welcome.** Use the bug template and say how to reproduce it.
 - **Pull requests only for an existing requirement ID** in SPEC.md (`PG-3`, `DB-5`, …), one ID per PR. Write the tests from the ID's checks first, and name each test with the ID.

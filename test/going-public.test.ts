@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -18,8 +18,11 @@ test("README states who mincio is built for", () => {
   assert.match(read("README.md"), /one team of up to 10/i);
 });
 
-test("SPEC.md names no team and links no private canvas", () => {
-  const spec = read("SPEC.md");
-  assert.doesNotMatch(spec, /allerleih/i);
-  assert.doesNotMatch(spec, /claude\.ai\/artifact/i);
+test("the spec and docs/architecture.md name no team and link no private canvas", () => {
+  const spec = readdirSync(join(ROOT, "docs/spec")).map((f) => `docs/spec/${f}`);
+  for (const file of ["SPEC.md", "docs/architecture.md", ...spec]) {
+    const text = read(file);
+    assert.doesNotMatch(text, /allerleih/i, file);
+    assert.doesNotMatch(text, /claude\.ai\/artifact/i, file);
+  }
 });

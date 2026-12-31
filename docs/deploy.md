@@ -38,7 +38,7 @@ The compose file publishes the port on the machine itself (`127.0.0.1:3000:3000`
 | --- | --- |
 | `PUBLIC_URL` | The HTTPS address people open, without a trailing slash, e.g. `https://mincio.example.org`. Sign-in, the AI connection and the Authentik redirect depend on it being exact. |
 | `BETTER_AUTH_SECRET` | 32+ random characters: `openssl rand -base64 32`. Keep it; changing it signs everyone out and breaks AI connections. |
-| `MINCIO_VERSION` | The release to run: `1.0.0` pins one exactly (recommended for a team), `1` follows the newest 1.x. Never `main` or `latest` for real work. |
+| `MINCIO_VERSION` | The release to run: `1.0.0` pins one exactly (recommended for a team), `1` follows the newest 1.x and never moves to a prerelease such as `1.1.0-rc.1`. Never `main` or `latest` for real work. |
 | `TZ` | Optional: the time zone, e.g. `Europe/Berlin` (default UTC). It decides what "today" is in date filters such as "overdue", and when the nightly backup at 03:00 runs. |
 | `TRUSTED_PROXIES` | Optional: addresses or CIDR ranges of proxies that append to `X-Forwarded-For`, comma-separated (above). For one proxy on the same machine: `127.0.0.1`; with several in a chain, list each one before the last. Never a range your users are in. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional: sign-in with Authentik or another OIDC provider (below). |
@@ -65,7 +65,7 @@ Also `user reset-password <email>` and `user remove <email>`. (Replace `mincio` 
 1. In Authentik, create an OAuth2/OpenID provider (confidential client, scopes `openid email profile`, redirect URI `<PUBLIC_URL>/api/auth/callback/authentik`) and an application for it.
 2. Put the issuer URL (e.g. `https://auth.example.org/application/o/mincio`), client ID and client secret into `.env` and restart.
 3. **Bind the application to the team's group** (Applications → mincio → Policy / Group / User Bindings). Everyone Authentik lets into the application gets full access to the workspace.
-4. **Turn off self-service email changes** in Authentik (System → Settings, "Allow users to change email", or remove the email field from the user settings flow). mincio links an Authentik sign-in to an existing account with the same email, but only when Authentik reports that email as verified; this rule makes sure nobody can claim a teammate's address.
+4. **Turn off self-service email changes** in Authentik (System → Settings, "Allow users to change email", or remove the email field from the user settings flow). A first sign-in creates a mincio account, or links to the existing one with the same email, but only when Authentik reports that email as verified (`email_verified`); an unverified email is refused. This rule makes sure nobody can claim a teammate's address.
 
 ## Backups
 

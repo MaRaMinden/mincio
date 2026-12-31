@@ -15,7 +15,7 @@ services:
     logging: *logging
     env_file: .env
     ports:
-      # Reachable from this machine only; a reverse proxy does HTTPS. Proxy on another machine: see README.
+      # Reachable from this machine only; a reverse proxy does HTTPS. Proxy on another machine: see docs/deploy.md.
       - "127.0.0.1:3000:3000"
     volumes:
       - mincio_data:/data
