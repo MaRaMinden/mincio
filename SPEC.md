@@ -198,6 +198,7 @@ Users can change their own password in settings; it must have at least 12 charac
 **AC-3 · Access** (M0). Everyone who is signed in can read and edit everything. Every HTTP, WebSocket and MCP request without a valid session, API key or OAuth token gets status 401 and no data.
 
 - unit: every route in the route list returns 401 without credentials.
+- unit: a connection that drops while its session is checked does not stop the server.
 
 ### Search
 

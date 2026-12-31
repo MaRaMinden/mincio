@@ -138,6 +138,8 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
 
   /** The HTTP server's "upgrade" listener. AC-3: no WebSocket without a valid session. */
   async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+    // A browser may drop the connection while its session is checked; without a handler that error stops the server.
+    socket.on("error", () => socket.destroy());
     try {
       if (new URL(req.url ?? "/", "http://localhost").pathname !== COLLAB_PATH) return void socket.destroy();
       // Cookies would also travel with a WebSocket opened by another site, so the origin must be ours.
