@@ -682,3 +682,17 @@ test("AI-11: after the update from a version without the setting, nothing is hid
     db.close();
   }
 });
+
+test("AI-11: the order of search hits does not tell which words hidden content holds", async () => {
+  await withServer(async ({ make, hidePage, ok }) => {
+    // Two pages an AI could write to test a guess: the ranking must not weigh a word by how many hidden pages hold it.
+    await make.page("Alpha", null, "zqguess zqguess zqother");
+    await make.page("Beta", null, "zqguess zqother zqother");
+    for (let i = 0; i < 6; i++) await make.page(`Filler ${i}`, null, "Nothing to see.");
+    const order = async (query: string) => (await ok("search", { query })).split("\n").map((h) => h.match(/\[(.*?)\]/)![1]);
+    const before = [await order("zqguess zqother"), await order("zqgu zqot")];
+    await hidePage(await make.page("Personnel", null, "The zqguess of the year."));
+    await hidePage(await make.page("Pay", null, "Another zqguess."));
+    assert.deepEqual([await order("zqguess zqother"), await order("zqgu zqot")], before);
+  });
+});

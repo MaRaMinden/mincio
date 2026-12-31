@@ -195,6 +195,27 @@ function snippet(text: string, terms: string[]): string {
 
 export type SearchHit = { id: string; kind: Kind; title: string; parentId: string | null; parentTitle: string | null; snippet: string };
 
+/** Hits in titles count ten times as much as hits in the text (FTS5; the lowest rank is the best). */
+const RANK = "bm25(pages_fts, 0, 10, 1)";
+
+/**
+ * AI-11: the ids of an AI's hits for several words, best first. FTS5 weighs each word by the number of pages that hold it, hidden ones
+ * included, so its order would tell which words hidden pages hold. Here every word weighs the same: a hit's rank for a word
+ * counts as a share of the best rank for that word among the hits. For one word that would be FTS5's own order.
+ */
+function orderForAi(db: DB, words: string[], hits: { rowid: number; id: string }[]): string[] {
+  const shares = new Map(hits.map((h) => [h.rowid, 0]));
+  const rank = db.prepare(`select rowid, ${RANK} from pages_fts where pages_fts match ?`).raw();
+  for (const word of new Set(words)) {
+    const ranks = (rank.all(word) as [number, number][]).filter(([rowid]) => shares.has(rowid));
+    const best = ranks.reduce((min, [, r]) => Math.min(min, r), 0);
+    for (const [rowid, r] of ranks) shares.set(rowid, shares.get(rowid)! + r / best);
+  }
+  // Rounded, because the last digits of a share still differ with the word's weight.
+  for (const [rowid, share] of shares) shares.set(rowid, Math.round(share * 1e6));
+  return hits.sort((a, b) => shares.get(b.rowid)! - shares.get(a.rowid)!).map((h) => h.id);
+}
+
 /**
  * AI-3 `search`, SE-1: full-text hits in titles (weighted higher) and page text, best first (FTS5
  * ranking). Every word of the query must match, also as the start of a longer word. Pages in the
@@ -203,26 +224,22 @@ export type SearchHit = { id: string; kind: Kind; title: string; parentId: strin
 export function searchHits(db: DB, query: string, limit: number, databaseId?: string, reader: Reader = "ai"): SearchHit[] {
   const terms = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
   if (!terms.length) return [];
-  const match = terms.map((t) => `"${t}"*`).join(" ");
-  const hits = db
-    .prepare(
-      `select p.id, p.kind, p.title, p.plain_text as text, parent.title as parent_title, parent.id as parent_id
+  const words = terms.map((t) => `"${t}"*`);
+  const matching = `pages_fts match ? and p.deleted_at is null ${visiblePages(reader, "p")}
+         ${databaseId !== undefined ? "and p.parent_id = ? and p.kind = 'row'" : ""}`;
+  const params = [words.join(" "), ...(databaseId !== undefined ? [databaseId] : [])];
+  const byTitle = "p.title collate nocase, p.id";
+  const select = `select p.id, p.kind, p.title, p.plain_text as text, parent.title as parent_title, parent.id as parent_id
        from pages_fts f
        join pages p on p.id = f.id
-       left join pages parent on parent.id = p.parent_id
-       where pages_fts match ? and p.deleted_at is null ${visiblePages(reader, "p")}
-         ${databaseId !== undefined ? "and p.parent_id = ? and p.kind = 'row'" : ""}
-       order by bm25(pages_fts, 0, 10, 1), p.title collate nocase, p.id
-       limit ?`,
-    )
-    .all(...(databaseId !== undefined ? [match, databaseId, limit] : [match, limit])) as {
-    id: string;
-    kind: Kind;
-    title: string;
-    text: string;
-    parent_id: string | null;
-    parent_title: string | null;
-  }[];
+       left join pages parent on parent.id = p.parent_id`;
+  type Hit = { id: string; kind: Kind; title: string; text: string; parent_id: string | null; parent_title: string | null };
+  let hits: Hit[];
+  if (reader === "ai" && words.length > 1) {
+    const all = db.prepare(`select f.rowid, p.id from pages_fts f join pages p on p.id = f.id where ${matching} order by ${byTitle}`).all(...params) as { rowid: number; id: string }[];
+    const hit = db.prepare(`${select} where f.rowid = (select id from pages_fts_map where page_id = ?)`);
+    hits = orderForAi(db, words, all).slice(0, limit).map((id) => hit.get(id) as Hit);
+  } else hits = db.prepare(`${select} where ${matching} order by ${RANK}, ${byTitle} limit ?`).all(...params, limit) as Hit[];
   return hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, parentId: h.parent_id, parentTitle: h.parent_title, snippet: snippet(h.text, terms) }));
 }
 
