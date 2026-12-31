@@ -64,7 +64,7 @@ For Markdown and AI, a drawing is an image, `![Drawing](/files/<id>)`, in `read_
 - e2e: while browser A has a drawing open, browser B (same page) shows "Being edited by <A's name>" on it within 1 s and cannot open it; after A presses Done, B sees the new picture and can open it.
 - e2e: someone who opens the page while a drawing is being edited sees the note, also in a second tab of the same user; when two people open a drawing at the same moment, one gets the notice and their drawing closes.
 - e2e: opening the drawing editor, writing in it and pressing Done make no request to another origin and cause no Content Security Policy errors.
-- e2e: undo brings back the drawing as it was before the last Done; select and Delete removes it; dragging moves it; a copy can be changed without changing the original.
+- e2e: undo brings back the drawing as it was before the last Done, picture and scene together; select and Delete removes it; dragging moves it; a copy can be changed without changing the original.
 - e2e: when the upload fails or the drawing is over 1 MB, it stays open and says so.
 - e2e: drawings cannot be opened while offline; Done after a disconnect or after someone deleted the drawing loses neither the drawing nor someone else's change.
 - unit: neither the first-load JavaScript nor the page editor's chunk contains the drawing editor, and the build contains its fonts.

@@ -134,6 +134,8 @@ export function DrawingDialog({ id, editor, provider, onClose }: Props) {
     let saved: { src: string | null; scene: string | null } = { src: null, scene: null };
     try {
       const result = await canvas.current.export();
+      // Nothing changed. A new picture for the same scene would come apart from it when someone undoes an earlier change.
+      if (result && opened?.src && result.scene === opened.scene) return cancel();
       if (result) {
         if (sceneBytes(result.scene) > MAX_SCENE_BYTES) return refuse("This drawing is over 1 MB, so it was not saved. Remove something from it.");
         if (result.png.size > MAX_IMAGE_BYTES) return refuse("The picture of this drawing is over 5 MB, so it was not saved. Remove something from it.");

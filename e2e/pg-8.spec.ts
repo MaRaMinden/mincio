@@ -447,6 +447,35 @@ test("PG-8: dragging a drawing moves it, and dragging with Ctrl copies it, also 
   await expect.poll(() => order(b)).toEqual([src, "Top", changed, "Middle"]);
 });
 
+test("PG-8: Done on an unchanged drawing keeps its picture, so an undo of the last change brings back picture and drawing together", async ({ browser }) => {
+  desktopOnly();
+  const { a, b, src } = await twoPeople(browser, unique("No change"));
+  const open = async (page: Page) => {
+    await expect(editButton(page)).toBeEnabled();
+    await editButton(page).click();
+    await expect(canvas(page)).toBeVisible();
+    await canvas(page).click({ position: { x: 900, y: 550 } });
+  };
+  const done = async (page: Page) => {
+    await press(page, "Done");
+    await expect(editor(page)).toHaveCount(0);
+    return pictureUrl(page);
+  };
+  await open(b);
+  await drawRectangle(b, [450, 450], [700, 520]);
+  const changed = await done(b);
+  expect(changed).not.toBe(src);
+  // Excalidraw tidies up the shapes when it opens them, so they are the same only from the second time on.
+  await open(b);
+  const tidied = await done(b);
+
+  await expect(picture(a)).toHaveAttribute("src", tidied);
+  await open(a);
+  expect(await done(a)).toBe(tidied);
+  await body(b).press("Control+z");
+  await expect(picture(b)).toHaveAttribute("src", changed);
+});
+
 test("PG-8: when the picture cannot be saved, the drawing editor stays open and says so", async ({ page }) => {
   desktopOnly();
   await signIn(page);
