@@ -89,6 +89,19 @@ function trashSet(db: DB, id: string): string[] {
 }
 
 /**
+ * PG-6: what deleting a trashed page permanently removes: its set, and the rows trashed earlier from the
+ * databases in it, which are nothing without their database.
+ */
+function purgeSet(db: DB, id: string): string[] {
+  const set = trashSet(db, id);
+  const rows = db
+    .prepare("select id from pages where kind = 'row' and parent_id in (select value from json_each(?))")
+    .pluck()
+    .all(JSON.stringify(set)) as string[];
+  return [...new Set([...set, ...rows])];
+}
+
+/**
  * PG-6: deletes the images that the page bodies of a set show, except images a page outside
  * the set still shows (an image can be copied to another page). Run before the set's pages go.
  */
@@ -428,6 +441,8 @@ function applyOne(db: DB, m: Mutation, userId: string): ChangeEvent[] {
         const page = requirePage(db, m.id);
         if (!page.deleted_at) return none;
         const parent = page.parent_id ? find(db, page.parent_id) : undefined;
+        // Versions before 1.0.0 could leave a row in the trash when its database was purged.
+        if (page.kind === "row" && !parent) throw new MutationError(400, "Its database was deleted permanently, so this row cannot be restored.");
         // The set comes back at its old place. A parent deleted permanently has already put its
         // children at the top level (see page.purge); a parent in the trash must be restored first. So a
         // restore never changes where a page sits, and sending it again changes nothing (CO-4).
@@ -447,7 +462,7 @@ function applyOne(db: DB, m: Mutation, userId: string): ChangeEvent[] {
           return none;
         }
         if (!page.deleted_at) throw new MutationError(400, "Only pages in the trash can be deleted permanently.");
-        const members = trashSet(db, m.id);
+        const members = purgeSet(db, m.id);
         const set = JSON.stringify(members);
         const events = changeEvents(db, members);
         // Sub-pages trashed on their own earlier stay in the trash, now at the top level.

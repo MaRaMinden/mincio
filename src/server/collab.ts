@@ -73,6 +73,7 @@ function unauthorized(socket: Duplex, status: 401 | 403, message: string) {
  */
 export function createCollab(db: DB, auth: Auth, config: Config, events?: Events) {
   const clearMark = db.prepare("update pages set ai_edited_by = null where id = ? and ai_edited_by is not null");
+  const trashed = db.prepare("select 1 from pages where id = ? and deleted_at is not null");
   const kindOf = db.prepare("select kind, parent_id from pages where id = ?");
   // Documents with changes that are not saved. Closing a server-side connection always asks for a save;
   // without a change (AI-8: a refused edit) the page and its "updated" time stay as they are.
@@ -86,6 +87,10 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       if (!row) throw new Error(`Page ${documentName} does not exist.`);
       if (row.doc) Y.applyUpdate(document, row.doc);
       document.on("update", () => unsaved.add(document));
+    },
+    // PG-6: a page in the trash keeps its body: edits from a tab that still has it open, or comes back online, are dropped.
+    async beforeHandleMessage({ documentName, connection }) {
+      connection.readOnly = trashed.get(documentName) !== undefined;
     },
     // AI-6: a body change that does not come from an AI (a person in an editor) ends the AI marker.
     async onChange({ documentName, context }) {

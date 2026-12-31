@@ -1,3 +1,4 @@
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -7,6 +8,8 @@ import type { AddressInfo } from "node:net";
 import type { Mutation } from "../src/shared/pages.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { serve } from "@hono/node-server";
+import * as Y from "yjs";
+import { uuidv7 } from "../src/shared/uuid.ts";
 import { createApp } from "../src/server/app.ts";
 import { createAuth } from "../src/server/auth.ts";
 import { createCollab } from "../src/server/collab.ts";
@@ -225,4 +228,52 @@ export function queryPlan(db: ReturnType<typeof openDatabase>, run: () => unknow
     db.prepare = prepare;
   }
   return (db.prepare(`explain query plan ${sql}`).all(...params) as { detail: string }[]).map((r) => r.detail).join("\n");
+}
+
+/** Waits until `done` is true, at most 5 s. */
+export const until = async (what: string, done: () => boolean) => {
+  for (const end = Date.now() + 5000; !done(); await new Promise((r) => setTimeout(r, 10))) assert.ok(Date.now() < end, `timed out: ${what}`);
+};
+
+/** Types a paragraph at the end of a page body, as the editor stores it. */
+export const typeParagraph = (doc: Y.Doc, text: string) => {
+  const p = new Y.XmlElement("paragraph");
+  p.insert(0, [new Y.XmlText(text)]);
+  doc.getXmlFragment("default").push([p]);
+};
+
+/** An instance with one page, listening on a free port; `open` opens the page's editor connection as a browser with `cookie` does. */
+export async function openPage(email: string) {
+  const s = await signedIn(email, "Lena");
+  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+    const started = serve({ fetch: s.app.fetch, port: 0 }, () => resolve(started));
+  });
+  server.on("upgrade", s.collab.upgrade);
+  const id = uuidv7();
+  assert.equal((await s.send({ type: "page.create", id, parentId: null, title: "Open" })).status, 200);
+  const opened: { destroy(): void }[] = [];
+  const open = async (cookie: string) => {
+    class WithCookie extends WebSocket {
+      constructor(url: string) {
+        super(url, { headers: { cookie, origin: "http://localhost:3000" } } as unknown as string[]);
+      }
+    }
+    const websocketProvider = new HocuspocusProviderWebsocket({ url: `ws://localhost:${(server.address() as AddressInfo).port}/api/collab`, WebSocketPolyfill: WithCookie });
+    const document = new Y.Doc();
+    const provider = new HocuspocusProvider({ websocketProvider, name: id, document });
+    opened.push(provider, websocketProvider);
+    provider.attach();
+    await until("the page opens", () => provider.synced);
+    const state = { closed: false };
+    websocketProvider.on("close", () => (state.closed = true));
+    return { document, state };
+  };
+  /** The page body as the server holds it now. */
+  const body = () => s.collab.hocuspocus.documents.get(id)?.getXmlFragment("default").toString() ?? "";
+  const close = () => {
+    for (const o of opened) o.destroy();
+    (server as unknown as { closeAllConnections(): void }).closeAllConnections();
+    server.close();
+  };
+  return { ...s, id, open, body, close };
 }

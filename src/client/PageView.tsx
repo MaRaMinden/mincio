@@ -5,6 +5,7 @@ import { api, ApiError, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
 import { useBodyFocus } from "./bodyFocus.ts";
 import { enqueue } from "./mutations.ts";
+import { onDatabaseChange } from "./databases.ts";
 import { DatabaseTable } from "./DatabaseTable.tsx";
 import { RowPage } from "./RowPage.tsx";
 import { ancestors } from "./Sidebar.tsx";
@@ -26,10 +27,14 @@ export function PageView({ me }: { me: Me }) {
 
 /**
  * PG-4: a page that is not in the tree is in the trash (a notice with Restore) or gone
- * for good ("Page not found"). Asked again whenever the tree changes, so Restore opens the page.
+ * for good ("Page not found"). Asked again whenever the tree changes, so Restore opens the page, and for
+ * a row, which is not in the tree, whenever a database changes: an open row may be trashed or restored elsewhere.
  */
 function MissingPage({ id, pages, me }: { id: string; pages: TreePage[]; me: Me }) {
   const [status, setStatus] = useState<PageStatus | "gone" | "failed" | null>(null);
+  const [asked, setAsked] = useState(0);
+  const isRow = typeof status === "object" && status?.kind === "row";
+  useEffect(() => (isRow ? onDatabaseChange(() => setAsked((n) => n + 1)) : undefined), [isRow]);
   useEffect(() => {
     let current = true;
     api<PageStatus>(`/api/pages/${id}`).then(
@@ -38,13 +43,14 @@ function MissingPage({ id, pages, me }: { id: string; pages: TreePage[]; me: Me 
         if (!current) return;
         // Only a real 404 is "Page not found"; a 401 is handled by the sign-in screen.
         if (error instanceof ApiError) setStatus(error.status === 404 ? "gone" : error.status === 401 ? null : "failed");
-        else setStatus("failed");
+        // Asking again failed (a short drop): what is open stays open.
+        else setStatus((shown) => shown ?? "failed");
       },
     );
     return () => {
       current = false;
     };
-  }, [id, pages]);
+  }, [id, pages, asked]);
 
   if (status === null) return null;
   if (status === "failed") {

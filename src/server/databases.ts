@@ -261,6 +261,18 @@ export function mergeTarget(names: string[], from: string, to: string): string |
   return names.find((n) => n !== from && sameName(n, to));
 }
 
+/** DB-6: saved views that filter on an option follow its new name; after a merge the name is in the filter once. */
+function renameInViews(db: DB, property: PropertyRow, from: string, to: string) {
+  const views = db.prepare("select id, filters from views where database_id = ?").all(property.database_id) as { id: string; filters: string }[];
+  for (const view of views) {
+    const filters = (JSON.parse(view.filters) as Filter[]).map((f) =>
+      f.property === property.id && f.op === "any_of" ? { ...f, value: [...new Set(f.value.map((v) => (v === from ? to : v)))] } : f,
+    );
+    const next = JSON.stringify(filters);
+    if (next !== view.filters) db.prepare("update views set filters = ? where id = ?").run(next, view.id);
+  }
+}
+
 /** Applies a property, cell or option mutation. Every one is idempotent (CO-4). */
 export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[] {
   const none: ChangeEvent[] = [];
@@ -434,6 +446,7 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       // Renaming onto another option (ignoring case) merges into it. That keeps a replayed rename
       // working after the target exists (CO-4); the UI warns before it sends such a rename.
       const target = mergeTarget(names, m.from, to);
+      renameInViews(db, property, m.from, target ?? to);
       if (target !== undefined) {
         setOptions(db, property.id, names.filter((n) => n !== m.from));
         db.prepare("update cell_values set text_value = ? where property_id = ? and text_value = ?").run(target, property.id, m.from);

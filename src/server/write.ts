@@ -220,9 +220,10 @@ function relationMutations(db: DB, rowId: string, databaseId: string, property: 
 }
 
 export async function createPage(w: Writer, input: { title: string; parent_id?: string | null; markdown?: string }): Promise<string> {
+  const { body } = readableBody(input.markdown);
   const id = uuidv7();
   apply(w, [{ type: "page.create", id, parentId: input.parent_id ?? null, title: input.title }]);
-  if (input.markdown) await writeBody(w, live(w.db, id), { markdown: input.markdown, mode: "replace" });
+  if (input.markdown) await writeBody(w, live(w.db, id), { markdown: input.markdown, mode: "replace" }, body ?? undefined);
   return `Created ${link(w.db, id)}.`;
 }
 
@@ -257,6 +258,15 @@ function convertBody(markdown: string | undefined): { body: JSONContent[] | null
   } catch {
     return { error: BAD_MARKDOWN };
   }
+}
+
+const badMarkdown = () => BAD_MARKDOWN.replace(/^its/, "Its");
+
+/** The same for a call with one body: Markdown that cannot be converted is an error, before anything is written. */
+function readableBody(markdown: string | undefined): { body: JSONContent[] | null } {
+  const converted = convertBody(markdown);
+  if ("error" in converted) throw new MutationError(400, badMarkdown());
+  return converted;
 }
 
 type CheckedRow = RowInput & { body: JSONContent[] | null };
@@ -303,8 +313,7 @@ async function insertRows(w: Writer, databaseId: string, rows: CheckedRow[], nam
 
 export async function createRow(w: Writer, input: { database_id: string } & RowInput): Promise<string> {
   liveDatabase(w.db, input.database_id);
-  const converted = convertBody(input.markdown);
-  if ("error" in converted) throw new MutationError(400, converted.error.replace(/^its/, "Its"));
+  const converted = readableBody(input.markdown);
   const { database, ids, withoutBody } = await insertRows(w, input.database_id, [{ ...input, ...converted }], (error) => error);
   const created = `Created ${link(w.db, ids[0]!)} in ${link(w.db, database.id)}.`;
   return withoutBody.length ? `${created} Its body could not be written; do not create the row again, add the text with edit_page.` : created;
@@ -343,7 +352,15 @@ export async function createRows(w: Writer, input: { database_id: string; rows: 
 export async function editPage(w: Writer, input: { id: string } & BodyEdit): Promise<string> {
   const page = live(w.db, input.id);
   if (page.kind === "database") throw new MutationError(400, "A database has no body to edit; use create_row or update_row for its rows.");
-  await writeBody(w, page, input);
+  // The two modes of AI-8 convert their Markdown together with the text around it.
+  const whole = input.mode === "append" || input.mode === "replace";
+  try {
+    await writeBody(w, page, input, whole ? (readableBody(input.markdown).body ?? undefined) : undefined);
+  } catch (error) {
+    // Too many levels inside each other for the Markdown reader; the edit is worked out before anything changes.
+    if (error instanceof RangeError) throw new MutationError(400, badMarkdown());
+    throw error;
+  }
   return `Updated ${link(w.db, page.id)}.`;
 }
 
