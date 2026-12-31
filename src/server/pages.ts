@@ -102,14 +102,15 @@ function purgeSet(db: DB, id: string): string[] {
 }
 
 /**
- * PG-6: deletes the images that the page bodies of a set show, except images a page outside
- * the set still shows (an image can be copied to another page). Run before the set's pages go.
+ * PG-6: deletes the images that the page bodies of a set show and the pictures their drawings had before
+ * (PG-8), except images a page outside the set still shows or its drawings had (both can be copied to another
+ * page). Run before the set's pages go, which takes their list of pictures along.
  */
 function deleteImagesOf(db: DB, set: string) {
   const docs = db
     .prepare("select doc from pages where id in (select value from json_each(?)) and doc is not null")
     .all(set) as { doc: Buffer }[];
-  const ids = new Set<string>();
+  const ids = new Set(db.prepare("select file_id from drawing_pictures where page_id in (select value from json_each(?))").pluck().all(set) as string[]);
   for (const { doc } of docs) {
     const ydoc = new Y.Doc();
     Y.applyUpdate(ydoc, doc);
@@ -119,8 +120,9 @@ function deleteImagesOf(db: DB, set: string) {
   const usedElsewhere = db.prepare(
     "select 1 from pages where doc is not null and id not in (select value from json_each(?)) and instr(doc, cast(? as blob)) > 0 limit 1",
   );
+  const hadElsewhere = db.prepare("select 1 from drawing_pictures where file_id = ? and page_id not in (select value from json_each(?)) limit 1");
   const remove = db.prepare("delete from files where id = ?");
-  for (const id of ids) if (!usedElsewhere.get(set, id)) remove.run(id);
+  for (const id of ids) if (!hadElsewhere.get(id, set) && !usedElsewhere.get(set, id)) remove.run(id);
 }
 
 /**

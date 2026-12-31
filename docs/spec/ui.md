@@ -19,7 +19,7 @@ Opening the app without a page (`/`) shows a welcome line with the user's name a
 - e2e: at phone width the sidebar is hidden until Pages opens it, and Close hides it again; at desktop width the sidebar always shows and there is no Pages button; at tablet width (768 px) the sidebar shows beside the content, not above it.
 - e2e: at phone width the sidebar rows show their ··· menu without hover.
 
-**UI-2 · Design tokens** (M0). These values live in one CSS file of variables, and every style uses the variables. Select values show as chips in the accent tint; per-option colours are not part of v1.
+**UI-2 · Design tokens** (M0). These values live in one CSS file of variables, and every style uses the variables. Select values show as chips in the accent tint; per-option colours are not part of v1. The one exception is the inside of the drawing editor (PG-8), which keeps Excalidraw's own styles and fonts.
 
 | Token | Value | Used for |
 | --- | --- | --- |

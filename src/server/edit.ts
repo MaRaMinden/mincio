@@ -2,6 +2,7 @@ import { getSchema } from "@tiptap/core";
 import { Fragment, Mark, Node, Slice } from "@tiptap/pm/model";
 import { updateYFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+import { DRAWING_ALT, drawingPicture } from "../shared/drawings.ts";
 import { elementExtensions } from "../shared/elements.ts";
 import { docToMarkdown, markdownToDoc } from "../shared/markdown.ts";
 import { MutationError } from "./pages.ts";
@@ -45,6 +46,23 @@ function isValid(blocks: Node[]): boolean {
   }
 }
 
+/** PG-8: Markdown shows a drawing as the image this returns; other blocks stay as they are. */
+const asImage = (block: Node) => {
+  const src = block.type.name === "drawing" ? drawingPicture(block.attrs) : null;
+  return src ? schema.node("image", { src, alt: DRAWING_ALT }) : block;
+};
+
+/** PG-8: puts the drawings of `old` back where new Markdown still has their line, so they stay drawings. */
+function keepDrawings(old: Node[], blocks: Node[]): Node[] {
+  const drawings = old.filter((block) => block.type.name === "drawing");
+  return blocks.map((block) => {
+    const index = block.type.name === "image" ? drawings.findIndex((drawing) => asImage(drawing).eq(block)) : -1;
+    return index < 0 ? block : drawings.splice(index, 1)[0]!;
+  });
+}
+
+const DRAWING = "A drawing cannot be changed, only removed; choose a find that leaves drawings out, or one that covers the whole ![Drawing](…) line.";
+
 /** `read_page` writes the second empty paragraph in a row as &nbsp;; for comparing, both are blank lines. */
 const blankLines = (markdown: string) => markdown.replace(/^&nbsp;$/gm, "");
 
@@ -77,6 +95,15 @@ export function replaceText(blocks: Node[], find: string, markdown: string): Blo
   const source = pieces.slice(from, to).join("\n\n");
   const before = source.slice(0, start);
   const after = source.slice(start + find.length);
+  // PG-8: a drawing is only ever inside or outside the match. One that was never saved is not in the Markdown, so nobody meant it.
+  let offset = 0;
+  old.forEach((block, i) => {
+    const [left, right] = [offset, offset + pieces[from + i]!.length];
+    offset = right + 2;
+    if (block.type.name !== "drawing") return;
+    const [inside, outside] = [start <= left && right <= start + find.length, right <= start || start + find.length <= left];
+    if (left === right || !(inside || outside)) throw new MutationError(400, DRAWING);
+  });
 
   // The text outside the match must stay as it is; of two ways to do that, the one that gives exactly `markdown` wins.
   const wanted = blankLines(before + markdown + after);
@@ -91,7 +118,8 @@ export function replaceText(blocks: Node[], find: string, markdown: string): Blo
   if (inline?.exact) return { from, to, blocks: inline.blocks };
   // Reading the blocks again as Markdown is only safe if that alone changes nothing.
   const unchanged = parsePiece(source);
-  const reread = unchanged && sameBlocks(unchanged, old) ? result(parsePiece(before + markdown + after)) : null;
+  const parsed = unchanged && sameBlocks(unchanged, old.map(asImage)) ? parsePiece(before + markdown + after) : null;
+  const reread = result(parsed && keepDrawings(old, parsed));
   const best = reread?.exact ? reread : (inline ?? reread);
   if (!best) throw new MutationError(400, AROUND);
   return { from, to, blocks: best.blocks };
@@ -195,9 +223,10 @@ export function replaceSection(blocks: Node[], heading: string, markdown: string
     throw new MutationError(400, `The heading '${short(wanted)}' occurs ${found.length} times in this page; use replace_text for this change, or rename one of them first.`);
   }
   const { index, level } = found[0]!;
-  const added = parse(markdown).filter((block) => !isEmptyParagraph(block));
+  const to = headings.find((h) => h.index > index && h.level <= level)?.index ?? blocks.length;
+  const added = keepDrawings(blocks.slice(index + 1, to), parse(markdown).filter((block) => !isEmptyParagraph(block)));
   if (!isValid(added)) throw new MutationError(400, "The markdown has an element where a page cannot hold it, such as an image inside a list; put it in a paragraph of its own.");
-  return { from: index + 1, to: headings.find((h) => h.index > index && h.level <= level)?.index ?? blocks.length, blocks: added };
+  return { from: index + 1, to, blocks: added };
 }
 
 /**

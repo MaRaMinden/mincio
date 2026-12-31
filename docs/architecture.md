@@ -12,6 +12,7 @@ Each part below is needed for a requirement in SPEC.md; anything a few lines of 
 | HTTP server | Hono | Routes for the API, sign-in, images and change events |
 | Co-editing | Yjs + Hocuspocus 4, in the same process (its WebSocket attaches to the Node server through crossws) | Merging, cursors and reconnects, ready-made; MIT licence |
 | Editor | Tiptap 3 with its collaboration and Markdown extensions and its suggestion utility (for the @ list) | Editing, @-links, Markdown shortcuts and paste, Markdown output for AI |
+| Drawings | Excalidraw, in a chunk of its own; a build-time package, so not in the image's `node_modules` | A whiteboard editor (PG-8) is far more than we would build ourselves; MIT licence |
 | Frontend | React 19, Vite, React Router | React has Tiptap's main bindings; Vite builds the client; the router keeps filters and sort in the URL |
 | Styling | One plain CSS file | A plain look needs no styling tool |
 | Database and search | SQLite via better-sqlite3, with FTS5; plain SQL and numbered `.sql` migration files | All data in one file; search built in |
@@ -61,6 +62,7 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 ### How data syncs
 
 - **Page bodies** are Yjs documents. Hocuspocus merges edits, shows cursors and saves the document to SQLite about 2 seconds after the last change. Each save also stores the page's plain text for search.
+- **Drawings** (PG-8) are elements of the page body: each holds its Excalidraw scene and the ID of its picture in `files`. Who has one open is part of the awareness that also carries the cursors, so the server stores nothing about it.
 - **Database data** is plain SQL: row titles are in `pages`, values in `cell_values` and links in `relations`. Filtering and sorting run as SQL queries. Every edit is an HTTP call. After it, the server sends a "database changed" event, and open tables of that database reload their rows.
 
 ### Data model
@@ -74,7 +76,8 @@ The columns are in `migrations/`; this is what each table is for.
 | `cell_values` | One value per row and property; select values and dates (`YYYY-MM-DD`) are stored as text |
 | `relations` | Links between rows; each link is stored once and read from both sides |
 | `views` | Saved views |
-| `files` | Images |
+| `files` | Images, and the pictures of drawings |
+| `drawing_pictures` | Every picture the drawings of a page have had, so deleting the page permanently finds the replaced ones too (PG-8) |
 | `pages_fts`, `pages_fts_map` | Search index (FTS5), kept in step by triggers, and the index row of each page |
 | `purged_pages` | IDs of everything deleted permanently, so a create sent again cannot bring it back (CO-4) |
 | `schema_migrations` | Migrations already applied (DS-2) |

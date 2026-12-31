@@ -137,6 +137,10 @@ test("PG-8: [draw] and a space opens the drawing editor; Done shows the picture,
   await expect(editor(page)).toHaveCount(0);
   const src = await pictureUrl(page);
   await expect(body(page)).not.toContainText("[draw]");
+  // As large as it was drawn: 200 wide, plus a margin.
+  const { width } = (await picture(page).boundingBox())!;
+  expect(width).toBeGreaterThan(195);
+  expect(width).toBeLessThan(260);
 
   // What is typed next goes below the drawing, not in its place.
   await page.keyboard.type("Caption");
@@ -254,6 +258,7 @@ test("PG-8: the drawing editor makes no request to another origin and causes no 
     if (/content security policy|refused to/i.test(message.text())) violations.push(message.text());
   });
   await signIn(page);
+  foreign.length = 0; // the first page load has no origin to compare with
   await page.evaluate(() => {
     const w = window as unknown as { violations: string[] };
     w.violations = [];
@@ -288,11 +293,19 @@ test("PG-8: the drawing editor has no image tool, library, embeds, share links o
   await expect(editor(page).getByTestId("toolbar-image")).toHaveCount(0);
   await expect(editor(page).getByRole("button", { name: /library/i })).toHaveCount(0);
   await expect(editor(page).getByRole("button", { name: /more tools/i })).toHaveCount(0);
+  await expect(editor(page).getByRole("checkbox", { name: /library/i })).toHaveCount(0);
 
   await editor(page).getByTestId("main-menu-trigger").click();
   await expect(editor(page).getByTestId("dropdown-menu")).toBeVisible();
   await expect(editor(page).getByTestId("dropdown-menu")).not.toContainText(/collaborat|github|discord|follow|export|open|save/i);
   await page.keyboard.press("Escape");
+
+  // Nor links on a shape.
+  await drawRectangle(page);
+  await expect(editor(page).getByRole("button", { name: "Duplicate" })).toBeVisible();
+  await expect(editor(page).getByRole("button", { name: /link/i })).toHaveCount(0);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => ink(page)).toBe(0);
 
   // An image and a web address to embed.
   await canvas(page).click({ position: { x: 300, y: 550 } });
@@ -309,8 +322,7 @@ test("PG-8: the drawing editor has no image tool, library, embeds, share links o
   await paste("image", pngFile("p.png", 40).base64);
   await page.waitForTimeout(500);
   expect(await ink(page)).toBe(0);
-  const refusal = page.locator(".excalidraw .Modal").getByRole("button", { name: /close/i });
-  if (await refusal.count()) await refusal.first().click();
+  await expect(editor(page).getByRole("alert")).toContainText("images");
 
   await paste("text", JSON.stringify({ type: "excalidraw/clipboard", elements: [{ type: "image", id: "i", x: 0, y: 0, width: 200, height: 200, fileId: "f", status: "saved" }, { type: "embeddable", id: "e", x: 0, y: 0, width: 300, height: 200, link: "https://www.youtube.com/watch?v=gkGMXY0wekg" }], files: {} }));
   await paste("text", "https://www.youtube.com/watch?v=gkGMXY0wekg");
@@ -372,7 +384,7 @@ test("PG-8: a copy of a drawing is a drawing of its own", async ({ page, context
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await signIn(page);
   const src = await pageWithDrawing(page, unique("Copy"));
-  await body(page).click();
+  await body(page).locator("p").last().click(); // the picture would open
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Control+c");
   await page.keyboard.press("Control+End");
