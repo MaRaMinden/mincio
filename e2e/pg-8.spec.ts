@@ -402,6 +402,51 @@ test("PG-8: a copy of a drawing is a drawing of its own", async ({ page, context
   await expect(picture(page).nth(0)).toHaveAttribute("src", src);
 });
 
+test("PG-8: dragging a drawing moves it, and dragging with Ctrl copies it, also above one that someone is editing", async ({ browser }) => {
+  desktopOnly();
+  const { a, b, src } = await twoPeople(browser, unique("Drag"));
+  /** The blocks of the body from top to bottom: a picture's URL or the text, without the names at the cursors. */
+  const order = (page: Page) =>
+    body(page).evaluate((el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      for (const caret of copy.querySelectorAll(".collaboration-carets__caret")) caret.remove();
+      return [...copy.children].map((block) => (block.matches("img") ? block : block.querySelector("img"))?.getAttribute("src") ?? block.textContent).filter(Boolean);
+    });
+  const dropAbove = async (text: string, key?: string) => {
+    const [from, to] = [(await picture(b).last().boundingBox())!, (await body(b).getByText(text).boundingBox())!];
+    await b.mouse.move(from.x + 40, from.y + 40);
+    await b.mouse.down();
+    if (key) await b.keyboard.down(key);
+    await b.mouse.move(from.x + 50, from.y + 20, { steps: 3 });
+    await b.mouse.move(to.x + 2, to.y + 2, { steps: 5 });
+    await b.mouse.up();
+    if (key) await b.keyboard.up(key);
+  };
+  await body(b).locator("p").last().click();
+  await b.keyboard.type("Top");
+  await b.keyboard.press("Enter");
+  await b.keyboard.type("Middle");
+  await body(b).getByText("Middle").click();
+  await expect.poll(() => order(b)).toEqual([src, "Top", "Middle"]);
+  await dropAbove("Middle");
+  await expect.poll(() => order(b)).toEqual(["Top", src, "Middle"]);
+  await expect(editButton(b)).toHaveCount(1); // still a drawing, not only its picture
+
+  await editButton(a).click();
+  await expect(canvas(a)).toBeVisible();
+  await drawRectangle(a, [450, 450], [700, 520]);
+  await dropAbove("Top", "Control");
+  await expect.poll(() => order(b)).toEqual([src, "Top", src, "Middle"]);
+  // The copy is the new one: the other is still the drawing A has open.
+  await expect(editButton(b).nth(0)).toBeEnabled();
+  await expect(editButton(b).nth(1)).toBeDisabled();
+  await press(a, "Done");
+  await expect(editor(a)).toHaveCount(0);
+  const changed = await pictureUrl(a, 1);
+  expect(changed).not.toBe(src);
+  await expect.poll(() => order(b)).toEqual([src, "Top", changed, "Middle"]);
+});
+
 test("PG-8: when the picture cannot be saved, the drawing editor stays open and says so", async ({ page }) => {
   desktopOnly();
   await signIn(page);

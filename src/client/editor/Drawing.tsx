@@ -1,4 +1,5 @@
 import { InputRule } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
@@ -18,7 +19,8 @@ function DrawingView({ node, extension }: NodeViewProps) {
   const offline = useOffline();
   const src = drawingPicture(node.attrs);
   return (
-    <NodeViewWrapper className="drawing">
+    // The handle makes a drag move the drawing; without it the browser drags the picture alone, which lands as a plain image.
+    <NodeViewWrapper className="drawing" data-drag-handle="">
       {/* The picture has two pixels per point, so it is sharp on phones. `2w` at `1px` says so; with `2x` other screens would take `src` at twice the size. */}
       {src ? <img src={src} srcSet={`${src} 2w`} sizes="1px" alt={DRAWING_ALT} onClick={() => open(id)} /> : <div className="drawing-empty muted">Empty drawing</div>}
       <div className="drawing-actions">
@@ -61,19 +63,28 @@ export const Drawing = DrawingNode.extend<DrawingOptions>({
   addProseMirrorPlugins() {
     const { type } = this;
     return [
-      // A drawing copied by dragging still has the id of the original: the later of the two gets its own.
+      // A drawing copied by dragging still has the id of the original, which someone may be editing: the copy gets its own.
       // Only the browser that made the change does this, not those that receive it.
       new Plugin({
-        appendTransaction(transactions, _old, state) {
+        appendTransaction(transactions, old, state) {
           if (!transactions.some((tr) => tr.docChanged && !tr.getMeta(ySyncPluginKey))) return null;
-          const ids = new Set<unknown>([null]);
+          const drawings = (doc: Node) => {
+            const found: { id: unknown; pos: number }[] = [];
+            doc.descendants((node, pos) => {
+              if (node.type === type) found.push({ id: node.attrs.id, pos });
+              return !node.isTextblock;
+            });
+            return found;
+          };
+          // Where the drawings that were there before are now.
+          const before = new Map(drawings(old.doc).map(({ id, pos }) => [id, transactions.reduce((at, tr) => tr.mapping.map(at), pos)]));
+          const now = drawings(state.doc);
           const { tr } = state;
-          state.doc.descendants((node, pos) => {
-            if (node.type !== type) return !node.isTextblock;
-            if (ids.has(node.attrs.id)) tr.setNodeAttribute(pos, "id", uuidv7());
-            ids.add(node.attrs.id);
-            return false;
-          });
+          for (const { id, pos } of now) {
+            const same = now.filter((other) => other.id === id);
+            const original = same.find((other) => other.pos === before.get(id)) ?? same[0]!;
+            if (id !== null && pos !== original.pos) tr.setNodeAttribute(pos, "id", uuidv7());
+          }
           return tr.docChanged ? tr : null;
         },
       }),
