@@ -393,6 +393,20 @@ test("DS-3: a second export removes the files of pages deleted since, and keeps 
   assert.ok(!files[left[1]!]!.includes("Jane"));
 });
 
+test("DS-3: a page whose id has capital letters, which the API accepts, does not stand in the way of the next export", async () => {
+  const w = await workspace();
+  const id = ID(0xabc).toUpperCase();
+  w.send({ type: "page.create", id, parentId: null, title: "Page" });
+  w.run();
+  const first = tree(w.out);
+  assert.ok(first["Page (7ABC8ABC).md"]);
+  w.run();
+  assert.deepEqual(tree(w.out), first);
+  w.send({ type: "page.delete", id });
+  w.run();
+  assert.deepEqual(tree(w.out), { [MANIFEST]: "" });
+});
+
 test("DS-3: a manifest someone changed cannot make the export delete anything but its own files inside the folder", async () => {
   const w = await workspace();
   w.page(1, "Page");

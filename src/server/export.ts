@@ -55,7 +55,7 @@ const linkText = (title: string) => markdownText(displayTitle(title).replace(/\s
 /** Whether a line of the manifest has the form of a path the export writes: never `..`, `.git` or a path outside the folder. */
 function isExportPath(path: string): boolean {
   if (/^files\/[0-9a-f-]{36}\.(png|jpg)$/.test(path)) return true;
-  const name = /^[^<>:"/\\|?*\p{Cc}]+ \(([0-9a-f]{8}|[0-9a-f-]{36})\)$/u;
+  const name = /^[^<>:"/\\|?*\p{Cc}]+ \(([0-9a-f]{8}|[0-9a-f-]{36})\)$/iu; // the API accepts ids with capital letters
   return path.endsWith(".md") && path.slice(0, -3).split("/").every((part) => name.test(part));
 }
 
