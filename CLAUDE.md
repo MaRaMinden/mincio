@@ -1,13 +1,13 @@
 # CLAUDE.md – working on mincio
 
-mincio is a minimal, fast, self-hosted Notion alternative for a team of up to 10. Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep this file short: rules only; what the app does belongs in SPEC.md, why in `docs/architecture.md`.
+mincio is a minimal, fast, self-hosted Notion alternative for a team of up to 10. Simple beats clever: build exactly what SPEC.md asks for, nothing more. Keep this file short: rules only; what the app does belongs in the spec, why in `docs/architecture.md`.
 
 ## The contract
 
-- `SPEC.md` is the only source of truth: requirements with an ID (`PG-3`), a milestone and checks, and what is out of scope. It is long; read only the IDs you need: `sed -n '/^\*\*PG-3 /,/^\*\*[A-Z]*-[0-9]\|^#/p' SPEC.md` (NF-1 to NF-5 are table rows: `grep '^| NF-' SPEC.md`).
+- The spec is the only source of truth: `SPEC.md` (scope, what is out of scope, list of all IDs) and one file per area in `docs/spec/`. A requirement has an ID (`PG-3`), a milestone and checks. Read only the ones you need: `sed -n '/^\*\*PG-3 /,/^\*\*[A-Z]*-[0-9]\|^#/p' docs/spec/*.md` (NF-1 to NF-5: `grep '^| NF-' docs/spec/quality.md`). A new ID also goes into the list in `SPEC.md`; `npm run requirements` checks that.
 - One requirement ID per pull request. If the spec is unclear or wrong, change it in the same PR and say so there; never quietly do something else.
 - Each ID outside the NF table has one issue, titled `ID · Name`, in its milestone (`gh issue create --milestone`). Its body is only a link to SPEC.md plus what is open; never copy the spec's text.
-- A proposal can be an issue first, its body starting "Proposed; not in SPEC.md yet". The PR that builds it moves the text to SPEC.md and leaves the link.
+- A proposal can be an issue first, its body starting "Proposed; not in SPEC.md yet". The PR that builds it moves the text to `docs/spec/` and leaves the link.
 - Every automated check becomes a test whose title starts with the ID: `test("DB-3: deleting a row hides its links", …)`. Note `manual` checks in the PR description; there is no staging instance.
 
 ## Tests first

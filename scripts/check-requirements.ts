@@ -1,9 +1,10 @@
-// Lists every requirement ID in SPEC.md with its milestone, whether its checks
+// Lists every requirement ID in docs/spec/ with its milestone, whether its checks
 // are automated or manual, and whether a test names it.
 //
 //   node scripts/check-requirements.ts            report only (CI)
 //   node scripts/check-requirements.ts --strict M1  fail if an automated ID of M0..M1 has no test
 //
+// Fails if the list of requirements in SPEC.md and the files in docs/spec/ differ.
 //
 // A test "names" an ID when its title starts with it: test("DB-3: deleting a row hides its links", ...).
 //
@@ -12,12 +13,13 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
+const SPEC_DIR = join(ROOT, "docs/spec");
 type Req = { id: string; milestone: string; checks: string[] };
 
-function parseSpec(): Req[] {
+function parseSpec(file: string): Req[] {
   const reqs: Req[] = [];
   let current: Req | null = null;
-  for (const line of readFileSync(join(ROOT, "SPEC.md"), "utf8").split("\n")) {
+  for (const line of readFileSync(join(SPEC_DIR, file), "utf8").split("\n")) {
     const head = line.match(/^\*\*([A-Z]{2,3}-\d+) · [^*]+\*\* \((M\d)/);
     if (head) {
       current = { id: head[1], milestone: head[2], checks: [] };
@@ -38,6 +40,12 @@ function parseSpec(): Req[] {
   return reqs;
 }
 
+/** The IDs SPEC.md lists for a file, in the row of its table that links to it. */
+function listedIds(file: string): string[] {
+  const row = readFileSync(join(ROOT, "SPEC.md"), "utf8").split("\n").find((l) => l.startsWith("| [") && l.includes(`](docs/spec/${file})`));
+  return row?.match(/\b[A-Z]{2,3}-\d+\b/g) ?? [];
+}
+
 function testedIds(): Set<string> {
   const ids = new Set<string>();
   const walk = (dir: string): string[] =>
@@ -50,13 +58,24 @@ function testedIds(): Set<string> {
   return ids;
 }
 
-const reqs = parseSpec();
+const reqs: Req[] = [];
+let listErrors = 0;
+for (const file of readdirSync(SPEC_DIR).filter((f) => f.endsWith(".md")).sort()) {
+  const found = parseSpec(file);
+  reqs.push(...found);
+  const inFile = found.map((r) => r.id).sort().join(", ");
+  const listed = listedIds(file).sort().join(", ");
+  if (inFile !== listed) {
+    listErrors++;
+    console.error(`docs/spec/${file} holds ${inFile || "nothing"}, but SPEC.md lists ${listed || "nothing"} for it.`);
+  }
+}
 const tested = testedIds();
 const strictIndex = process.argv.indexOf("--strict");
 const upTo = strictIndex > -1 ? Number(process.argv[strictIndex + 1]?.replace("M", "")) : null;
 
 let missing = 0;
-// Every milestone SPEC.md names, in order (M4 and later hold requirements beyond the core of v1, such as AI-6).
+// Every milestone the spec names, in order (M4 and later hold requirements beyond the core of v1, such as AI-6).
 const milestones = [...new Set(reqs.map((r) => r.milestone))].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
 for (const milestone of milestones) {
   const inMilestone = reqs.filter((r) => r.milestone === milestone);
@@ -69,7 +88,8 @@ for (const milestone of milestones) {
     if (status === "NO TEST YET" && upTo !== null && Number(milestone.slice(1)) <= upTo) missing++;
   }
 }
-console.log(`\n${reqs.length} requirements in SPEC.md`);
+console.log(`\n${reqs.length} requirements in docs/spec/`);
+if (listErrors > 0) process.exit(1);
 if (upTo !== null && missing > 0) {
   console.error(`${missing} automated requirement(s) up to M${upTo} have no test.`);
   process.exit(1);
