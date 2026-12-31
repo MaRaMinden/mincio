@@ -47,3 +47,14 @@ Part of the [mincio spec](../../SPEC.md), which has the scope, the list of all r
 - e2e: an open row page says so when someone else trashes the row, and comes back when it is restored.
 - e2e: deleting a page in the sidebar or a row in the table shows the line, and Undo brings it back.
 - e2e: the line stays while hovered or focused and otherwise goes away; a refused delete leaves no line, and a refused Undo shows an error.
+
+**PG-7 · Backlinks** (M5). Every page, row and database shows "Linked from" below its body (a database, which has no body, below its table): the pages and rows whose body contains a link to it, that is an @-link or a mincio URL (PG-4), also one with a query such as a database's filters (DB-6). Each is a link with its title, followed by its parent's title ("row in <database>" for a row), and the page changed last (`updated` in AI-3) comes first. A page that links to the same target several times appears once, and a page doesn't list itself. Pages in the trash don't appear, and come back when restored. Relation cells are not included, since the row page already shows them as properties. Without backlinks the section is hidden. The list is up to date once the linking page's body is saved (about 2 s after the last change); open pages then reload it through the existing change events, as they do when a listed page or its parent is renamed, trashed or restored. An edit that changes no link sends no event, so the order in an open list can lag until the next one. Links in bodies saved before this feature existed count too. `read_page` lists the same pages (AI-3).
+
+- unit: a page whose body gets an @-link to page B appears in B's backlinks after its body is saved; removing the link removes it; two links from the same page count once; a link to itself is ignored.
+- unit: trashing the linking page removes it from B's backlinks, and restoring it brings it back; a permanently deleted linking page never comes back.
+- unit: links in headings, lists and tasks and full mincio URLs count, links to other sites don't; the list names each page's parent, newest change first.
+- unit: a save that changes a page's links sends one change event, and a save that doesn't sends none.
+- unit: bodies saved by a version without backlinks appear after the server starts; a body that cannot be read doesn't stop the start.
+- mcp: `read_page` of B lists the linking page under "Linked from:"; a page without backlinks has no such list.
+- e2e: adding an @-link to B in page A shows A under "Linked from" on B, opened in a second browser, within 3 s.
+- e2e: rows and databases show the section too, and an open list follows a linking row's title, trash and restore.

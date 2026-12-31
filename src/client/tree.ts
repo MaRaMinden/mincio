@@ -95,6 +95,14 @@ export async function reloadTree() {
   recompute();
 }
 
+const changeListeners = new Set<() => void>();
+
+/** PG-7: calls `listener` after every change event, and after a reconnect, when some may have been missed. Returns the unsubscribe function. */
+export function onServerChange(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => void changeListeners.delete(listener);
+}
+
 let source: EventSource | null = null;
 
 /** Change events: reload the tree whenever another browser (or this one) changes it. */
@@ -105,6 +113,7 @@ export function connectEvents() {
   source.addEventListener("ready", () => {
     void reloadTree().catch(() => {});
     notifyDatabase(null);
+    for (const listener of changeListeners) listener();
   });
   source.addEventListener("change", (e) => {
     const event = JSON.parse((e as MessageEvent).data) as { type: string; id?: string };
@@ -113,6 +122,7 @@ export function connectEvents() {
       void reloadTree().catch(() => {});
       if (trashListening()) void reloadTrash().catch(() => {});
     }
+    for (const listener of changeListeners) listener();
   });
   // A 401 closes the stream for good; ask the server, which shows the sign-in screen.
   source.addEventListener("error", () => {

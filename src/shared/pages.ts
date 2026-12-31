@@ -61,6 +61,12 @@ export function displayTitle(title: string): string {
   return title.trim() === "" ? "Untitled" : title;
 }
 
+/** What follows a hit's title: " · Team" for a page under Team, " · row in Contacts" for a row. */
+export function hitContext(hit: TitleHit): string {
+  if (!hit.parentTitle && hit.parentTitle !== "") return "";
+  return hit.kind === "row" ? `row in ${displayTitle(hit.parentTitle)}` : displayTitle(hit.parentTitle);
+}
+
 /** PG-1: pages sort alphabetically, ignoring case, by the title they show. */
 export function compareTitles(a: { title: string; id: string }, b: { title: string; id: string }): number {
   return (
