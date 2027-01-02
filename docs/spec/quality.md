@@ -64,7 +64,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - **Images** that exported pages show are `files/<id>.png` or `.jpg`, linked relatively. A missing image keeps its link.
 - **Everything is exported,** except the trash: trashing a page shows up as a deletion in the diff. Whoever can read the folder can read the whole workspace.
 - **Deterministic:** two exports of an unchanged workspace are identical byte for byte, whatever the server's language and time zone: a fixed order everywhere, no export time or version in any file, `\n` line endings.
-- **What was there before:** `.mincio-export` in `<dir>` lists the files the export wrote. The next export removes those that are gone, and folders this leaves empty, and touches nothing else, such as a `.git` folder. It only accepts paths from that list that it could have written itself, and follows no symbolic link inside `<dir>`. If something it did not write is in the way of a file, or a page body cannot be read, it stops with an error that names it before anything in the folder changes. An export that stopped half-way is completed by the next one.
+- **What was there before:** `.mincio-export` in `<dir>` lists the files the export wrote. The next export removes those that are gone, and folders this leaves empty, and touches nothing else, such as a `.git` folder. It only accepts paths from that list that it could have written itself, and follows no symbolic link inside `<dir>`. If something it did not write is in the way of a file, a page body cannot be read, or a page is nested so deeply under long titles that the system cannot hold its path, it stops with an error that names it before anything in the folder changes. An export that stopped half-way is completed by the next one.
 - **Not included:** import, a download in the app, CSV, and running the export on a schedule; docs/deploy.md shows a cron job that commits it to git every week.
 
 - unit: exporting a seeded workspace with nested pages, a database with rows and relations, an image and a page in the trash gives exactly the expected tree of files and their contents; the trashed page is missing.
@@ -76,7 +76,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - unit: the table and the folder of a database have every row, and long cells whole.
 - unit: a second export into the same folder removes the files of pages deleted since, and keeps `.git` and everything else it did not write.
 - unit: a changed `.mincio-export` cannot make it remove anything else, inside or outside the folder.
-- unit: something in the way, or a body that cannot be read, stops the export before the folder changes; an export that stopped half-way is completed by the next one.
+- unit: something in the way, a body that cannot be read, or a path too long for the system stops the export before the folder changes; an export that stopped half-way is completed by the next one.
 - unit: the export is one consistent snapshot while another connection writes.
 - unit: `cli export <dir>` writes the export and leaves the database unchanged; it refuses a missing database and one with pending or unknown migrations.
 - manual: on the team's instance, a weekly cron job as in docs/deploy.md commits the export to git, and an AI's summary of `git diff HEAD~1` matches what changed that week.

@@ -2,7 +2,7 @@
 // the same data gives the same bytes. It reads through the functions of read_page and query_database (read.ts)
 // and writes everything there is: whoever can run it can read the database file, too.
 import type { JSONContent } from "@tiptap/core";
-import { type Dirent, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { IMAGE_URL } from "../shared/files.ts";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
@@ -194,12 +194,26 @@ function readManifest(dir: string): Set<string> {
 /** The folders on the way to a path, the outermost first. */
 const foldersOf = (path: string) => path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
 
+/** Whether the system refuses a path for its length. It looks at that first, so the folders need not exist yet. */
+function isTooLong(path: string): boolean {
+  try {
+    lstatSync(path);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENAMETOOLONG";
+  }
+  return false;
+}
+
 /**
  * Makes `dir` hold exactly `paths` of what exports wrote there. Files of an earlier export that are gone are removed;
  * nothing else is touched, no link is followed, and a file in the way that is not ours stops it before anything changes.
  * The manifest first names the old and the new files, so an export that stops half-way is finished by the next one.
  */
 function writeFiles(dir: string, paths: string[], read: (path: string) => string | Buffer) {
+  const tooLong = paths.filter((path) => isTooLong(join(dir, path))).sort((a, b) => a.length - b.length)[0];
+  if (tooLong) {
+    throw new Error(`The path of "${posix.basename(tooLong)}" is too long for this system; nothing was changed. Shorten the titles above it, move it further up, or export into a folder with a shorter path.`);
+  }
   mkdirSync(dir, { recursive: true });
   // What is there, by the exact name: on a disk that ignores case, a page renamed from "a" to "A" is not in its own way.
   const listed = new Map<string, Map<string, Dirent>>();
