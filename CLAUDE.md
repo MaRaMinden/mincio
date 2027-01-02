@@ -62,12 +62,13 @@ A PR is done when CI passes, `npm run requirements` shows its ID as `tested`, an
 
 **Page bodies (PG-2, CO-1)**
 - Yjs through Hocuspocus (`src/server/collab.ts`), never the queue. The one Hocuspocus and event hub are created in `main.ts` and shared, so AI writes reach open editors.
-- Elements are add-only: y-prosemirror deletes what the schema does not know from stored pages. Never remove or rename an element, mark or attribute without migrating them; add new ones to `test/fixtures/pg-2-elements.json` too.
+- Elements are add-only: y-prosemirror deletes what the schema does not know from stored pages. Never remove or rename an element, mark or attribute without migrating them; add new ones to `test/fixtures/pg-2-elements.json` too, and raise `ELEMENTS_VERSION` (`src/shared/elements.ts`): the server closes the editor connection of an open tab that names a lower one, since that tab would delete the new element.
 - `src/shared/elements.ts` is the pure schema (server may import it), `src/shared/markdown.ts` converts Markdown, `src/client/editor/extensions.ts` registers extensions. On the client nothing outside `src/client/editor/` imports Tiptap or Yjs, so the editor stays a lazy chunk (NF-1).
 
 **Access (AC-3, AI-2, AI-6, SEC-3)**
 - Credentials are checked only in `authenticate()` (`src/server/app.ts`). `/api` needs a session, except `PUBLIC_API_ROUTES` and, for API keys, the read-only `API_KEY_ROUTES`. An AI credential must never reach an `/api` route that changes data.
 - AI writes only through the MCP write tools, registered only when `authenticate()` says `write`. They use `applyMutation(…, aiName)` and a Hocuspocus direct connection with `{ ai: name }`, never go around them, and never delete permanently.
+- `src/server/hidden.ts` alone decides what is hidden from AI (AI-11). Every query or lookup an AI can reach uses it with the reader `"ai"`, inside the SQL before any limit or count, and the error for something hidden is the one for an unknown id or name.
 - MCP: `src/server/mcp.ts` (tools), `read.ts`, `write.ts`, `edit.ts` (AI-8: works on the live document inside `transact`, changes only the blocks it touches).
 
 ## Layout

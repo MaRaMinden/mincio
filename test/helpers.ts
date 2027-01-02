@@ -9,6 +9,7 @@ import type { Mutation } from "../src/shared/pages.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { serve } from "@hono/node-server";
 import * as Y from "yjs";
+import { ELEMENTS_VERSION } from "../src/shared/elements.ts";
 import { uuidv7 } from "../src/shared/uuid.ts";
 import { createApp } from "../src/server/app.ts";
 import { createAuth } from "../src/server/auth.ts";
@@ -251,6 +252,7 @@ export async function openPage(email: string) {
   server.on("upgrade", s.collab.upgrade);
   const id = uuidv7();
   assert.equal((await s.send({ type: "page.create", id, parentId: null, title: "Open" })).status, 200);
+  const url = `ws://localhost:${(server.address() as AddressInfo).port}/api/collab`;
   const opened: { destroy(): void }[] = [];
   const open = async (cookie: string) => {
     class WithCookie extends WebSocket {
@@ -258,7 +260,7 @@ export async function openPage(email: string) {
         super(url, { headers: { cookie, origin: "http://localhost:3000" } } as unknown as string[]);
       }
     }
-    const websocketProvider = new HocuspocusProviderWebsocket({ url: `ws://localhost:${(server.address() as AddressInfo).port}/api/collab`, WebSocketPolyfill: WithCookie });
+    const websocketProvider = new HocuspocusProviderWebsocket({ url: `${url}?elements=${ELEMENTS_VERSION}`, WebSocketPolyfill: WithCookie });
     const document = new Y.Doc();
     const provider = new HocuspocusProvider({ websocketProvider, name: id, document });
     opened.push(provider, websocketProvider);
@@ -275,5 +277,5 @@ export async function openPage(email: string) {
     (server as unknown as { closeAllConnections(): void }).closeAllConnections();
     server.close();
   };
-  return { ...s, id, open, body, close };
+  return { ...s, id, url, open, body, close };
 }

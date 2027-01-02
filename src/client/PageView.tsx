@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, type PageStatus, type TreePage } from "../shared/pages.ts";
 import { api, ApiError, type Me } from "./api.ts";
+import { AiAccess } from "./AiAccess.tsx";
 import { useOffline } from "./connection.ts";
+import { Backlinks } from "./Backlinks.tsx";
 import { useBodyFocus } from "./bodyFocus.ts";
 import { enqueue } from "./mutations.ts";
 import { onDatabaseChange } from "./databases.ts";
@@ -107,6 +109,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
       <article className={isDatabase ? "page page-database" : "page"}>
         <TitleInput page={page} autoFocus={Boolean((location.state as { focusTitle?: boolean } | null)?.focusTitle)} onEnter={isDatabase ? undefined : focusBody} />
         <AiMarker name={page.aiEditedBy} />
+        <AiAccess page={page} above={ancestors(pages, page.id)} />
         {isDatabase ? (
           <DatabaseTable databaseId={page.id} />
         ) : (
@@ -114,6 +117,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
             <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} focus={bodyFocus} />
           </Suspense>
         )}
+        <Backlinks id={page.id} />
       </article>
     </>
   );

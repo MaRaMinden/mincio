@@ -12,6 +12,7 @@ Each part below is needed for a requirement in SPEC.md; anything a few lines of 
 | HTTP server | Hono | Routes for the API, sign-in, images and change events |
 | Co-editing | Yjs + Hocuspocus 4, in the same process (its WebSocket attaches to the Node server through crossws) | Merging, cursors and reconnects, ready-made; MIT licence |
 | Editor | Tiptap 3 with its collaboration and Markdown extensions and its suggestion utility (for the @ list) | Editing, @-links, Markdown shortcuts and paste, Markdown output for AI |
+| Drawings | Excalidraw, in a chunk of its own; a build-time package, so not in the image's `node_modules` | A whiteboard editor (PG-8) is far more than we would build ourselves; MIT licence |
 | Frontend | React 19, Vite, React Router | React has Tiptap's main bindings; Vite builds the client; the router keeps filters and sort in the URL |
 | Styling | One plain CSS file | A plain look needs no styling tool |
 | Database and search | SQLite via better-sqlite3, with FTS5; plain SQL and numbered `.sql` migration files | All data in one file; search built in |
@@ -60,7 +61,8 @@ The reverse proxy handles HTTPS. Page text syncs through Hocuspocus over a WebSo
 
 ### How data syncs
 
-- **Page bodies** are Yjs documents. Hocuspocus merges edits, shows cursors and saves the document to SQLite about 2 seconds after the last change. Each save also stores the page's plain text for search.
+- **Page bodies** are Yjs documents. Hocuspocus merges edits, shows cursors and saves the document to SQLite about 2 seconds after the last change. Each save also stores the page's plain text for search and which pages it links to (PG-7).
+- **Drawings** (PG-8) are elements of the page body: each holds its Excalidraw scene and the ID of its picture in `files`. Who has one open is part of the awareness that also carries the cursors, so the server stores nothing about it.
 - **Database data** is plain SQL: row titles are in `pages`, values in `cell_values` and links in `relations`. Filtering and sorting run as SQL queries. Every edit is an HTTP call. After it, the server sends a "database changed" event, and open tables of that database reload their rows.
 
 ### Data model
@@ -69,20 +71,22 @@ The columns are in `migrations/`; this is what each table is for.
 
 | Table | Holds |
 | --- | --- |
-| `pages` | Pages, databases and rows alike (`kind`), so all three share titles, the tree, trash and page bodies. The body is a Yjs document with a plain-text copy for search |
-| `properties` | A database's columns; select options, or a relation's target and paired property, as JSON |
+| `pages` | Pages, databases and rows alike (`kind`), so all three share titles, the tree, trash and page bodies. The body is a Yjs document with a plain-text copy for search. A mark says that one is hidden from AI, with everything under it (AI-11) |
+| `properties` | A database's columns; select options, or a relation's target and paired property, as JSON; whether it is hidden from AI (AI-11) |
 | `cell_values` | One value per row and property; select values and dates (`YYYY-MM-DD`) are stored as text |
 | `relations` | Links between rows; each link is stored once and read from both sides |
 | `views` | Saved views |
-| `files` | Images |
+| `files` | Images, and the pictures of drawings |
+| `drawing_pictures` | Every picture the drawings of a page have had, so deleting the page permanently finds the replaced ones too (PG-8) |
 | `pages_fts`, `pages_fts_map` | Search index (FTS5), kept in step by triggers, and the index row of each page |
+| `page_links`, `page_links_read` | Which page bodies link to which pages (PG-7), and the `updated_at` of each page when its links were last read; at startup the server reads the links of bodies where that differs |
 | `purged_pages` | IDs of everything deleted permanently, so a create sent again cannot bring it back (CO-4) |
 | `schema_migrations` | Migrations already applied (DS-2) |
 | Better Auth tables | Users, password hashes, sessions, OIDC accounts, API keys, OAuth clients and tokens |
 
 ## Milestones
 
-The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (DB-8, AI-6, AI-7, AI-8 and AI-10) were finished before the release and ship in 1.0.0.
+The core of v1 was built in four milestones, M0 to M3. Each ends with something the team could use on the real server. Work beyond that core goes into M4 · Hardening after 1.0 and M5 · Later. Despite its name, the M5 requirements in SPEC.md (PG-7, PG-8, DB-8, AI-6, AI-7, AI-8, AI-10 and AI-11) were finished before the release and ship in 1.0.0.
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |

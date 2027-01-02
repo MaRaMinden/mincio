@@ -4,7 +4,8 @@ import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Extension, type Extensions } from "@tiptap/react";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { elementExtensions } from "../../shared/elements.ts";
+import { DrawingNode, elementExtensions } from "../../shared/elements.ts";
+import { Drawing } from "./Drawing.tsx";
 import { MarkdownPaste } from "./markdown-paste.ts";
 import { PageLinks } from "./page-links.ts";
 import { uploadImage } from "../files.ts";
@@ -117,10 +118,12 @@ const EmptyBody = Extension.create({
  * The one place where the editor's extensions are registered. Later issues add theirs
  * here: the full element list (PG-2), Markdown input (PG-3), @-links (PG-4), images (PG-5).
  */
-export function editorExtensions({ provider, user, pageId, navigate }: { provider: HocuspocusProvider; user: { id: string; name: string }; pageId: string; navigate: (href: string) => void }): Extensions {
+export function editorExtensions({ provider, user, pageId, navigate, openDrawing }: { provider: HocuspocusProvider; user: { id: string; name: string }; pageId: string; navigate: (href: string) => void; openDrawing: (id: string) => void }): Extensions {
   return [
     // PG-2: the elements a page can hold.
-    ...elementExtensions,
+    ...elementExtensions.filter((extension) => extension !== DrawingNode),
+    // PG-8: drawings, with their view on the page and the [draw] shortcut.
+    Drawing.configure({ awareness: provider.awareness, open: openDrawing }),
     // PG-4: @-links, page URLs pasted as links, and in-app navigation on /p/ links.
     PageLinks.configure({ navigate, pageId }),
     // PG-5: image files pasted or dropped are uploaded (the image node itself is in the element list).
