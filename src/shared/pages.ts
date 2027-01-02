@@ -9,6 +9,8 @@ export type TreePage = {
   title: string;
   /** AI-6: the key or app whose change came last, while no person has changed the title or body since; left out when none. */
   aiEditedBy?: string | null;
+  /** AI-11: marked "Hide from AI" itself; left out when not. What is under a marked page is hidden too. */
+  hiddenFromAi?: boolean;
 };
 
 /** PG-6: one entry of the trash: the root of a deleted set (a page and what was deleted with it). */
@@ -59,6 +61,12 @@ export function pageIdFromUrl(text: string, origin: string): string | null {
 /** PG-1: an empty title shows as "Untitled". */
 export function displayTitle(title: string): string {
   return title.trim() === "" ? "Untitled" : title;
+}
+
+/** What follows a hit's title: " · Team" for a page under Team, " · row in Contacts" for a row. */
+export function hitContext(hit: TitleHit): string {
+  if (!hit.parentTitle && hit.parentTitle !== "") return "";
+  return hit.kind === "row" ? `row in ${displayTitle(hit.parentTitle)}` : displayTitle(hit.parentTitle);
 }
 
 /** PG-1: pages sort alphabetically, ignoring case, by the title they show. */
@@ -131,5 +139,8 @@ export const Mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("view.rename"), id, name: z.string().max(200) }),
   z.object({ type: z.literal("view.update"), id, filters: FiltersSchema, sort: SortSchema.nullable() }),
   z.object({ type: z.literal("view.delete"), id }),
+  // AI-11: marks a page, database or row, or a column, as hidden from AI, or takes the mark away. Only a person can.
+  z.object({ type: z.literal("page.hideFromAi"), id, hidden: z.boolean() }),
+  z.object({ type: z.literal("property.hideFromAi"), id, hidden: z.boolean() }),
 ]);
 export type Mutation = z.infer<typeof Mutation>;

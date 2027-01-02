@@ -6,10 +6,10 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 
 **Features:**
 
-- **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page and a trash.
+- **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page, a "Linked from" list on every page and a trash.
 - **Databases** with text, number, select, date and relation properties, two-sided relations between databases, filters, sorting, saved views and a page for every row.
 - **Search** with Ctrl/Cmd+K over titles and page text.
-- **AI access, read-only by default.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. A key or app you explicitly allow to write can also create and change pages, rows (up to 100 at once) and databases with their columns and select options, and move them to the trash. What it changed shows "Edited by AI" until a person edits it. What it overwrites or merges cannot be restored: there is no page history.
+- **AI access, read-only by default.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. A key or app you explicitly allow to write can also create and change pages, rows (up to 100 at once) and databases with their columns and select options, and move them to the trash. Pages, databases, rows and columns can be hidden from AI: no key or app can then find, read or change them. What an AI changed shows "Edited by AI" until a person edits it. What it overwrites or merges cannot be restored: there is no page history.
 
 **Scope:** built for one team of up to 10 under [SPEC.md](SPEC.md); features outside it are declined; forks welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -26,7 +26,7 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 - **Offline work:** during a short disconnect you can keep typing in an open page; everything else needs a connection, and a page cannot be opened or reloaded offline.
 - **Import and export:** no CSV and no Markdown file download. AI apps and scripts can read pages as Markdown and add rows in bulk, and all data sits in one SQLite file.
 - **Databases:** tables only, with no board or calendar views, formulas or rollups, and no database views embedded in a page.
-- **Pages:** no tables inside a page, comments, templates or backlinks, and no attachments except PNG and JPEG images up to 5 MB.
+- **Pages:** no tables inside a page, comments or templates, and no attachments except PNG and JPEG images up to 5 MB.
 - **Search:** covers titles and page text, not database cells (filters do that), and matches words, not meaning.
 - **AI:** no built-in chat; you bring your own AI app.
 - **Accounts and email:** no sign-up page (accounts are created on the server or by OIDC sign-in), no password reset by email, no notifications or reminders; mincio sends no email. It has no two-factor sign-in of its own; an OIDC provider can add that.
@@ -60,12 +60,13 @@ mincio backs itself up every night, and before an update changes the database. C
 
 ## Connect an AI app
 
-The MCP endpoint is `<PUBLIC_URL>/mcp`. The AI sees what its user sees: it can search, read pages and query databases, and change them only with a key or app allowed to write. [docs/spec/ai.md](docs/spec/ai.md) describes every tool.
+The MCP endpoint is `<PUBLIC_URL>/mcp`. The AI sees what its user sees, except what is hidden from AI: it can search, read pages and query databases, and change them only with a key or app allowed to write. [docs/spec/ai.md](docs/spec/ai.md) describes every tool.
 
 - **Chat apps with remote MCP** (Claude, Le Chat, …): add `<PUBLIC_URL>/mcp` as a connector, sign in and approve; tick "Also allow changes" only if the app should write. Revoke under Settings.
 - **Claude Code, scripts, local models**: create an API key under Settings (tick "Allow writing" for write access) and send `Authorization: Bearer <key>`:
   `claude mcp add --transport http mincio <PUBLIC_URL>/mcp --header "Authorization: Bearer <key>"`
 - **Plain HTTP**: `GET <PUBLIC_URL>/api/pages/<id>.md` with the same header returns a page as Markdown.
+- **Hide from AI**: the switch under a title hides a page, database or row and everything under it from every key and app; a column has it in its menu. Links in visible pages keep the hidden page's title, and a visible relation column shows the titles of hidden rows ([AI-11](docs/spec/ai.md) has the limits).
 
 ## Develop
 

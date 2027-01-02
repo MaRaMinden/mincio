@@ -246,7 +246,7 @@ function createServer(db: DB, writer: Writer | null) {
     "read_page",
     {
       description:
-        "Read a page, row or database as Markdown: YAML front matter, the body, then its sub-pages as links. Without an id: the top-level pages. Long pages are cut off; the last line then names the offset to read on from.",
+        "Read a page, row or database as Markdown: YAML front matter, the body, then its sub-pages and the pages that link to it as links. Without an id: the top-level pages. Long pages are cut off; the last line then names the offset to read on from.",
       inputSchema: advertised(readPageInput),
       annotations: readOnly,
     },

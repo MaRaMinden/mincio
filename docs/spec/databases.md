@@ -6,7 +6,7 @@ Part of the [mincio spec](../../SPEC.md), which has the scope, the list of all r
 
 - e2e: create a database, add a row, open it and write in its body; after a reload the body is there and the row's title matches the table.
 
-**DB-2 · Property types** (M2). Every database has a title property plus up to 50 other properties. Property names have up to 100 characters and are unique within a database, ignoring case. Each column's menu has Rename, "Edit options" (select only), "Delete property", Move left and Move right (DB-5). The type is chosen when a property is created and cannot be changed later. Deleting a property asks for confirmation and deletes its values.
+**DB-2 · Property types** (M2). Every database has a title property plus up to 50 other properties. Property names have up to 100 characters and are unique within a database, ignoring case. Each column's menu has Rename, "Edit options" (select only), "Hide from AI" (AI-11), "Delete property", Move left and Move right (DB-5). The type is chosen when a property is created and cannot be changed later. Deleting a property asks for confirmation and deletes its values.
 
 | Type | Value | Rules |
 | --- | --- | --- |

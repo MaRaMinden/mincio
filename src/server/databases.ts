@@ -18,12 +18,13 @@ import {
 import { displayTitle, type Mutation } from "../shared/pages.ts";
 import type { DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
+import { canSee, visibleProperties, type Reader } from "./hidden.ts";
 import { MutationError } from "./pages.ts";
 
-type PropertyRow = { id: string; database_id: string; name: string; type: PropertyType; position: number; options: string };
+type PropertyRow = { id: string; database_id: string; name: string; type: PropertyType; position: number; options: string; hidden_from_ai: 0 | 1 };
 type DatabaseMutation = Extract<
   Mutation,
-  { type: "property.create" | "relation.create" | "relation.link" | "relation.unlink" | "property.rename" | "property.delete" | "property.move" | "cell.set" | "select.renameOption" | "select.deleteOption" }
+  { type: "property.create" | "relation.create" | "relation.link" | "relation.unlink" | "property.rename" | "property.hideFromAi" | "property.delete" | "property.move" | "cell.set" | "select.renameOption" | "select.deleteOption" }
 >;
 
 /** The names of a select property's options, in order. Stored as `{"options": [...]}` in `properties.options`. */
@@ -48,10 +49,10 @@ function setOptions(db: DB, id: string, names: string[]) {
   db.prepare("update properties set options = ? where id = ?").run(JSON.stringify({ options: names }), id);
 }
 
-/** A database's properties in column order. Select options come with the number of untrashed rows that use them. */
-export function listProperties(db: DB, databaseId: string): Property[] {
+/** A database's properties in column order (AI-11: those this reader may know of). Select options come with the number of untrashed rows that use them. */
+export function listProperties(db: DB, reader: Reader, databaseId: string): Property[] {
   const rows = db
-    .prepare("select id, database_id, name, type, position, options from properties where database_id = ? order by position, id")
+    .prepare(`select id, database_id, name, type, position, options, hidden_from_ai from properties where database_id = ? ${visibleProperties(reader)} order by position, id`)
     .all(databaseId) as PropertyRow[];
   const used = db.prepare(
     `select count(*) from cell_values c join pages r on r.id = c.row_id
@@ -73,6 +74,7 @@ export function listProperties(db: DB, databaseId: string): Property[] {
         pairId: relation.pair,
         pairName: (pairName.get(relation.pair) as string | undefined) ?? "",
       },
+      ...(p.hidden_from_ai ? { hiddenFromAi: true } : {}),
     };
   });
 }
@@ -80,11 +82,12 @@ export function listProperties(db: DB, databaseId: string): Property[] {
 /**
  * DB-3: the links of the rows of one database (all of them, or the listed ones), by row id and property id.
  * A row or linked row in the trash is left out, so it disappears from cells on both sides and comes back on restore.
+ * AI-11: a visible relation column shows an AI every link, also one to a hidden row.
  */
-export function loadLinks(db: DB, databaseId: string, rowIds?: string[]): Map<string, Record<string, LinkedRow[]>> {
+export function loadLinks(db: DB, reader: Reader, databaseId: string, rowIds?: string[]): Map<string, Record<string, LinkedRow[]>> {
   const links = new Map<string, Record<string, LinkedRow[]>>();
   const props = db
-    .prepare("select id, type, options from properties where database_id = ? and type = 'relation'")
+    .prepare(`select id, type, options from properties where database_id = ? and type = 'relation' ${visibleProperties(reader)}`)
     .all(databaseId) as { id: string; type: "relation"; options: string }[];
   for (const p of props) {
     const { pair, primary } = JSON.parse(p.options) as RelationOptions;
@@ -127,10 +130,10 @@ export function relatedDatabases(db: DB, ids: string[]): string[] {
 }
 
 /** The cells of some rows of one database, by row id; an empty cell has no entry. */
-export function loadCells(db: DB, databaseId: string, rowIds?: string[]): Map<string, Record<string, CellValue>> {
+export function loadCells(db: DB, reader: Reader, databaseId: string, rowIds?: string[]): Map<string, Record<string, CellValue>> {
   const cells = new Map<string, Record<string, CellValue>>();
   // NF-2: read plain arrays (no object per cell) and look the property type up in JS.
-  const types = new Map((db.prepare("select id, type from properties where database_id = ?").all(databaseId) as { id: string; type: PropertyType }[]).map((p) => [p.id, p.type]));
+  const types = new Map((db.prepare(`select id, type from properties where database_id = ? ${visibleProperties(reader)}`).all(databaseId) as { id: string; type: PropertyType }[]).map((p) => [p.id, p.type]));
   const found = (
     rowIds
       ? db
@@ -157,10 +160,10 @@ export function loadCells(db: DB, databaseId: string, rowIds?: string[]): Map<st
  * DB-5: the join and `order by` for a sort. Empty values come last in both directions (the empty flag
  * is always ascending); ties keep creation order.
  */
-export function sortSql(db: DB, databaseId: string, sort?: Sort | null, properties?: Property[]): { join: string; order: string; params: string[] } {
+export function sortSql(db: DB, sort: Sort | null | undefined, properties: Property[]): { join: string; order: string; params: string[] } {
   const tie = "r.created_at, r.id";
   if (!sort) return { join: "", order: tie, params: [] };
-  const error = sortError(properties ?? listProperties(db, databaseId), sort);
+  const error = sortError(properties, sort);
   if (error) throw new MutationError(400, error);
   const dir = sort.direction === "desc" ? "desc" : "asc";
   if (sort.property === "title") return { join: "", order: `r.title = '' , sortkey(r.title) ${dir}, ${tie}`, params: [] };
@@ -205,8 +208,7 @@ function linkExists(property: Property & { primary: boolean; pair: string }, tar
 }
 
 /** DB-4: the `and …` clauses (with parameters) that keep only the rows of `databaseId` that match every filter. */
-export function filterSql(db: DB, databaseId: string, filters: Filter[], known?: Property[]): { sql: string; params: (string | number)[] } {
-  const properties = known ?? listProperties(db, databaseId);
+export function filterSql(db: DB, databaseId: string, filters: Filter[], properties: Property[]): { sql: string; params: (string | number)[] } {
   const raw = new Map(
     (db.prepare("select id, options from properties where database_id = ?").all(databaseId) as { id: string; options: string }[]).map((p) => [p.id, JSON.parse(p.options) as { pair?: string; primary?: boolean }]),
   );
@@ -242,19 +244,39 @@ export function filterSql(db: DB, databaseId: string, filters: Filter[], known?:
   return { sql: clauses.join(" "), params };
 }
 
-function requireProperty(db: DB, id: string): PropertyRow {
-  const property = db.prepare("select id, database_id, name, type, position, options from properties where id = ?").get(id) as PropertyRow | undefined;
-  if (!property) throw new MutationError(404, `Property ${id} does not exist.`);
+/** AI-11: to an AI, a hidden column or one of a hidden database does not exist. */
+function requireProperty(db: DB, reader: Reader, id: string): PropertyRow {
+  const property = db.prepare(`select id, database_id, name, type, position, options, hidden_from_ai from properties where id = ? ${visibleProperties(reader)}`).get(id) as PropertyRow | undefined;
+  if (!property || !canSee(db, reader, property.database_id)) throw new MutationError(404, `Property ${id} does not exist.`);
   return property;
 }
 
-function requireSelect(db: DB, id: string): PropertyRow {
-  const property = requireProperty(db, id);
+function requireSelect(db: DB, reader: Reader, id: string): PropertyRow {
+  const property = requireProperty(db, reader, id);
   if (property.type !== "select") throw new MutationError(400, "Only select properties have options.");
   return property;
 }
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** What a new or renamed property has to fit next to. */
+type Neighbour = Pick<PropertyRow, "name" | "position" | "hidden_from_ai">;
+
+/** AI-11: the refusal of a name or a column that only a hidden column explains does not say so. */
+const isSeen = (reader: Reader) => (p: Neighbour) => reader === "person" || !p.hidden_from_ai;
+
+/** DB-2: refuses a name that does not fit next to the database's other properties. */
+function requireName(reader: Reader, others: Neighbour[], name: string) {
+  const error = propertyNameError(others.filter(isSeen(reader)), name) ?? (propertyNameError(others, name) && `The name “${name.trim()}” is not available`);
+  if (error) throw new MutationError(400, error);
+}
+
+/** DB-2: refuses `added` more properties when that is too many. */
+function requireRoom(reader: Reader, properties: Neighbour[], added: number) {
+  if (properties.length + added <= MAX_PROPERTIES) return;
+  if (properties.filter(isSeen(reader)).length + added <= MAX_PROPERTIES) throw new MutationError(400, "This database cannot take another property");
+  throw new MutationError(400, `A database can have at most ${MAX_PROPERTIES} properties besides the title.`);
+}
 
 /** DB-2: the other option that renaming `from` to `to` merges it into, or undefined when it is a plain rename. */
 export function mergeTarget(names: string[], from: string, to: string): string | undefined {
@@ -273,20 +295,26 @@ function renameInViews(db: DB, property: PropertyRow, from: string, to: string) 
   }
 }
 
-/** Applies a property, cell or option mutation. Every one is idempotent (CO-4). */
-export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[] {
+/** Applies a property, cell or option mutation. Every one is idempotent (CO-4). AI-11: what is hidden from `reader` does not exist for it. */
+export function applyDatabaseMutation(db: DB, m: DatabaseMutation, reader: Reader): ChangeEvent[] {
   const none: ChangeEvent[] = [];
+  type Found = { title: string; parent_id: string | null; kind: string; deleted_at: string | null };
+  const page = (id: string) =>
+    canSee(db, reader, id) ? (db.prepare("select title, parent_id, kind, deleted_at from pages where id = ?").get(id) as Found | undefined) : undefined;
+  const openDatabase = (id: string) => {
+    const found = page(id);
+    return found?.kind === "database" && !found.deleted_at ? found : undefined;
+  };
+  const neighbours = (databaseId: string) => db.prepare("select id, name, position, hidden_from_ai from properties where database_id = ?").all(databaseId) as (Neighbour & { id: string })[];
   const changed = (databaseId: string): ChangeEvent[] => databaseChanged(databaseId);
   switch (m.type) {
     case "property.create": {
       // A deleted property's id is remembered (purged_pages, like a purged page's), so a create that arrives again cannot bring it back (CO-4).
       if (db.prepare("select 1 from properties where id = ?").get(m.id) || db.prepare("select 1 from purged_pages where id = ?").get(m.id)) return none;
-      const database = db.prepare("select deleted_at from pages where id = ? and kind = 'database'").get(m.databaseId) as { deleted_at: string | null } | undefined;
-      if (!database || database.deleted_at) throw new MutationError(400, "The database does not exist or is in the trash.");
-      const others = db.prepare("select name, position from properties where database_id = ?").all(m.databaseId) as { name: string; position: number }[];
-      if (others.length >= MAX_PROPERTIES) throw new MutationError(400, `A database can have at most ${MAX_PROPERTIES} properties besides the title.`);
-      const error = propertyNameError(others, m.name);
-      if (error) throw new MutationError(400, error);
+      if (!openDatabase(m.databaseId)) throw new MutationError(400, "The database does not exist or is in the trash.");
+      const others = neighbours(m.databaseId);
+      requireRoom(reader, others, 1);
+      requireName(reader, others, m.name);
       const position = others.reduce((max, p) => Math.max(max, p.position), 0) + 1;
       db.prepare("insert into properties (id, database_id, name, type, position, options) values (?, ?, ?, ?, ?, ?)").run(
         m.id,
@@ -299,13 +327,17 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       return changed(m.databaseId);
     }
     case "property.rename": {
-      const property = requireProperty(db, m.id);
+      const property = requireProperty(db, reader, m.id);
       const name = m.name.trim();
       if (name === property.name) return none;
-      const others = db.prepare("select name from properties where database_id = ? and id != ?").all(property.database_id, m.id) as { name: string }[];
-      const error = propertyNameError(others, name);
-      if (error) throw new MutationError(400, error);
+      requireName(reader, neighbours(property.database_id).filter((p) => p.id !== m.id), name);
       db.prepare("update properties set name = ? where id = ?").run(name, m.id);
+      return changed(property.database_id);
+    }
+    case "property.hideFromAi": {
+      const property = requireProperty(db, reader, m.id);
+      if (Boolean(property.hidden_from_ai) === m.hidden) return none;
+      db.prepare("update properties set hidden_from_ai = ? where id = ?").run(Number(m.hidden), m.id);
       return changed(property.database_id);
     }
     case "relation.create": {
@@ -313,24 +345,25 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       if (m.pairId === m.id || db.prepare("select 1 from properties where id = ?").get(m.pairId) || db.prepare("select 1 from purged_pages where id = ?").get(m.pairId)) {
         throw new MutationError(400, "The counterpart property already exists.");
       }
-      const open = (id: string) => db.prepare("select title from pages where id = ? and kind = 'database' and deleted_at is null").get(id) as { title: string } | undefined;
-      const source = open(m.databaseId);
-      const target = open(m.targetDatabaseId);
+      const source = openDatabase(m.databaseId);
+      const target = openDatabase(m.targetDatabaseId);
       if (!source || !target) throw new MutationError(400, "The database does not exist or is in the trash.");
-      const names = (databaseId: string) => db.prepare("select name, position from properties where database_id = ?").all(databaseId) as { name: string; position: number }[];
-      const own = names(m.databaseId);
-      const others = m.targetDatabaseId === m.databaseId ? own : names(m.targetDatabaseId);
-      const needed = m.targetDatabaseId === m.databaseId ? 2 : 1;
-      if (own.length + needed > MAX_PROPERTIES || others.length + 1 > MAX_PROPERTIES) {
-        throw new MutationError(400, `A database can have at most ${MAX_PROPERTIES} properties besides the title.`);
-      }
-      const error = propertyNameError(own, m.name);
-      if (error) throw new MutationError(400, error);
+      const own = neighbours(m.databaseId);
+      const others = m.targetDatabaseId === m.databaseId ? own : neighbours(m.targetDatabaseId);
+      requireRoom(reader, own, m.targetDatabaseId === m.databaseId ? 2 : 1);
+      requireRoom(reader, others, 1);
+      requireName(reader, own, m.name);
       // The counterpart is named after the source database; a name that is taken gets a number.
       const taken = [...others.map((p) => p.name), ...(m.targetDatabaseId === m.databaseId ? [m.name.trim()] : [])];
       const base = displayTitle(source.title);
       let pairName = base;
-      for (let n = 2; taken.some((t) => sameName(t, pairName)); n++) pairName = `${base} ${n}`;
+      for (let n = 2; taken.some((t) => sameName(t, pairName)); n++) {
+        // AI-11: the next number would give the hidden column away.
+        if (others.some((p) => !isSeen(reader)(p) && sameName(p.name, pairName))) {
+          throw new MutationError(400, `The counterpart column cannot be named “${pairName}”, which is not available in the target database`);
+        }
+        pairName = `${base} ${n}`;
+      }
       const next = (list: { position: number }[]) => list.reduce((max, p) => Math.max(max, p.position), 0) + 1;
       const insert = db.prepare("insert into properties (id, database_id, name, type, position, options) values (?, ?, ?, 'relation', ?, ?)");
       insert.run(m.id, m.databaseId, m.name.trim(), next(own), JSON.stringify({ target: m.targetDatabaseId, pair: m.pairId, primary: true }));
@@ -339,12 +372,12 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
     }
     case "relation.link":
     case "relation.unlink": {
-      const property = requireProperty(db, m.propertyId);
+      const property = requireProperty(db, reader, m.propertyId);
       const { target, pair, primary } = relationOptions(property);
-      const page = (id: string) =>
-        db.prepare("select parent_id, kind, deleted_at from pages where id = ?").get(id) as { parent_id: string | null; kind: string; deleted_at: string | null } | undefined;
       const row = page(m.rowId);
       const other = page(m.targetRowId);
+      // AI-11: an AI cannot remove a link to a hidden row either.
+      if (reader === "ai" && !(row && other)) throw new MutationError(404, `Row ${row ? m.targetRowId : m.rowId} does not exist.`);
       if (m.type === "relation.link") {
         if (!row || row.kind !== "row") throw new MutationError(404, `Row ${m.rowId} does not exist.`);
         if (!other || other.kind !== "row") throw new MutationError(404, `Row ${m.targetRowId} does not exist.`);
@@ -400,8 +433,8 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       return changed(m.databaseId);
     }
     case "cell.set": {
-      const property = requireProperty(db, m.propertyId);
-      const row = db.prepare("select parent_id, kind, deleted_at from pages where id = ?").get(m.rowId) as { parent_id: string | null; kind: string; deleted_at: string | null } | undefined;
+      const property = requireProperty(db, reader, m.propertyId);
+      const row = page(m.rowId);
       if (!row || row.kind !== "row") throw new MutationError(404, `Row ${m.rowId} does not exist.`);
       if (row.deleted_at) throw new MutationError(400, "Rows in the trash cannot be changed. Restore the row first.");
       if (row.parent_id !== property.database_id) throw new MutationError(400, "The property belongs to another database.");
@@ -433,7 +466,7 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       return changed(property.database_id);
     }
     case "select.renameOption": {
-      const property = requireSelect(db, m.propertyId);
+      const property = requireSelect(db, reader, m.propertyId);
       const to = m.to.trim();
       if (to === "") throw new MutationError(400, "Enter a name for the option.");
       const names = optionNames(property);
@@ -457,7 +490,7 @@ export function applyDatabaseMutation(db: DB, m: DatabaseMutation): ChangeEvent[
       return changed(property.database_id);
     }
     case "select.deleteOption": {
-      const property = requireSelect(db, m.propertyId);
+      const property = requireSelect(db, reader, m.propertyId);
       const names = optionNames(property);
       if (!names.includes(m.name)) return none;
       setOptions(db, property.id, names.filter((n) => n !== m.name));
