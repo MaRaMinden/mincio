@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { imageIds } from "./collab.ts";
 import { sortKey, type DB } from "./db.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
-import { canSee, holdHidden, isHidden, visibleChildren, visiblePages, type Reader } from "./hidden.ts";
+import { anyHidden, anyHiddenColumn, canSee, isHidden, visibleChildren, visiblePages, type Reader } from "./hidden.ts";
 import type { Filter, RowResponse, RowsResponse, Sort } from "../shared/databases.ts";
 import { applyViewMutation } from "./views.ts";
 import { applyDatabaseMutation, filterSql, listProperties, loadCells, loadLinks, relatedDatabases, sortSql } from "./databases.ts";
@@ -74,6 +74,10 @@ function subtree(db: DB, id: string): string[] {
       .all(id) as { id: string }[]
   ).map((r) => r.id);
 }
+
+/** The same without what is in the trash already. */
+const liveSubtree = (db: DB, id: string) =>
+  db.prepare("select id from pages where deleted_at is null and id in (select value from json_each(?))").pluck().all(JSON.stringify(subtree(db, id))) as string[];
 
 /**
  * PG-6: a trashed page and every page below it that was deleted at the same
@@ -457,6 +461,8 @@ function applyOne(db: DB, m: Mutation, userId: string, reader: Reader): ChangeEv
           throw new MutationError(400, "A page cannot be moved under itself or one of its sub-pages.");
         }
         requireParent(db, reader, m.parentId);
+        // AI-11: an AI cannot move what it cannot see. A hidden column is hidden wherever its database is, so it does not count.
+        if (reader === "ai" && anyHidden(db, liveSubtree(db, m.id))) throw new MutationError(400, "This page holds content you may not change; ask a person to move it.");
         db.prepare("update pages set parent_id = ?, updated_at = ? where id = ?").run(m.parentId, now, m.id);
         return [TREE];
       }
@@ -465,9 +471,9 @@ function applyOne(db: DB, m: Mutation, userId: string, reader: Reader): ChangeEv
         // PG-6: the page goes to the trash with all its sub-pages (and a database with its rows).
         const ids = subtree(db, m.id);
         if (reader === "ai") {
-          // AI-11: an AI cannot trash what it cannot see. What is in the trash already is not in the set.
-          const set = db.prepare("select id from pages where deleted_at is null and id in (select value from json_each(?))").pluck().all(JSON.stringify(ids)) as string[];
-          if (holdHidden(db, set)) throw new MutationError(400, "This page holds content you may not change; ask a person to delete it.");
+          // AI-11: an AI cannot trash what it cannot see.
+          const set = liveSubtree(db, m.id);
+          if (anyHidden(db, set) || anyHiddenColumn(db, set)) throw new MutationError(400, "This page holds content you may not change; ask a person to delete it.");
         }
         const update = db.prepare("update pages set deleted_at = ? where id = ? and deleted_at is null");
         let changed = 0;

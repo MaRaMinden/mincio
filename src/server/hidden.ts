@@ -39,15 +39,9 @@ export function isHidden(db: DB, id: string): boolean {
 /** Whether this reader may know of one page, database or row. */
 export const canSee = (db: DB, reader: Reader, id: string) => reader === "person" || !isHidden(db, id);
 
-/** Whether any of these pages is hidden, or is a database with a hidden column. */
-export function holdHidden(db: DB, ids: string[]): boolean {
-  const list = JSON.stringify(ids);
-  return (
-    db
-      .prepare(
-        `select 1 from json_each(?) where value in ${HIDDEN_PAGES}
-         union all select 1 from properties where hidden_from_ai = 1 and database_id in (select value from json_each(?)) limit 1`,
-      )
-      .get(list, list) !== undefined
-  );
-}
+/** Whether any of these pages, databases and rows is hidden. */
+export const anyHidden = (db: DB, ids: string[]) => db.prepare(`select 1 from json_each(?) where value in ${HIDDEN_PAGES} limit 1`).get(JSON.stringify(ids)) !== undefined;
+
+/** Whether any of these pages is a database with a hidden column. */
+export const anyHiddenColumn = (db: DB, ids: string[]) =>
+  db.prepare("select 1 from properties where hidden_from_ai = 1 and database_id in (select value from json_each(?)) limit 1").get(JSON.stringify(ids)) !== undefined;

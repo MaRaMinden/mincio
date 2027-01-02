@@ -154,7 +154,7 @@ For every AI credential, and any request to `/mcp`, hidden content behaves as if
 Writing (AI-6, AI-7, AI-8, AI-10):
 
 - Write tools treat hidden pages, databases, rows and columns as unknown: no edits, renames, moves, trashing, new sub-pages or new rows there. This also holds for a page that is hidden while an edit is on its way.
-- `trash_page` is refused when the set it would trash contains anything hidden (a sub-page, sub-database, row or column): "This page holds content you may not change; ask a person to delete it." Trashing a single row of a visible database is allowed, even if the database has hidden columns.
+- `trash_page` is refused when the set it would trash contains anything hidden (a sub-page, sub-database, row or column): "This page holds content you may not change; ask a person to delete it." Trashing a single row of a visible database is allowed, even if the database has hidden columns. `move_page` is refused in the same way when a hidden sub-page, sub-database or row would move along ("…; ask a person to move it."). A hidden column does not stop a move, since it stays hidden wherever its database is.
 - A new or renamed property that clashes with a hidden column's name is refused with "The name “phone” is not available; choose another name.", and a relation whose counterpart would clash with one in the target database with "The counterpart column cannot be named “Companies”, which is not available in the target database; rename this database, or ask a person to add the relation." When a database is at the limit of 50 properties only because of hidden columns, the error says "This database cannot take another property", without the number.
 - `rename_option` also changes the cells of hidden rows, since the option is one for the whole column, but counts only the visible ones.
 
@@ -174,7 +174,7 @@ Not included: settings per key or app, permissions between people (AC-3), and ma
 
 - mcp: with a page hidden, `search`, `read_page` (of it, a sub-page, its parent and the top level) and `query_database` (of a sub-database) show nothing of it or its sub-pages; its id returns the same error as an unknown id.
 - mcp: a hidden column is in no output of `read_page` or `query_database`; filtering and sorting by it return "unknown property" without listing it, and `update_row` cannot set it.
-- mcp: every write tool refuses a hidden target and changes nothing; `trash_page` on a visible page with a hidden sub-page is refused without naming it.
+- mcp: every write tool refuses a hidden target and changes nothing; `trash_page` and `move_page` on a visible page with a hidden sub-page are refused without naming it.
 - mcp: hiding one side of a relation removes only that column; the counterpart still shows the links.
 - mcp: a hidden row is in no output of `search` or `query_database` and in no row count, its id returns the same error as an unknown id, and `update_row` on a linking row keeps the link to it.
 - unit: `GET /api/pages/<id>.md` returns the same as for an unknown id for a hidden page with an API key, and the full page with a session.

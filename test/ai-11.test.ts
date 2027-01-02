@@ -843,7 +843,8 @@ test("AI-11: every tool gives an AI the answers of a workspace in which the hidd
         // A visible page over hidden content is not moved, which has its own test; to where it is already, or to a place that is refused, it gives the same answer.
         if (!OVER_HIDDEN.includes(id)) add("move_page", { id, parent_id: "@free" });
         if (id !== "@deals") add("move_page", { id, parent_id: null });
-        add("move_page", { id: "@notes", parent_id: id }, { id: "@team", parent_id: id }, { id: "@acme", parent_id: id }, { id, parent_id: id });
+        add("move_page", { id: "@notes", parent_id: id }, { id: "@acme", parent_id: id }, { id, parent_id: id });
+        if (id !== "@notes") add("move_page", { id: "@team", parent_id: id });
         add("create_database", { title: "New", parent_id: id }, { title: "Made", properties: [{ name: "Who", type: "relation", target_database_id: id }] });
         add("add_property", { database_id: id, name: "Added", type: "text" }, { database_id: "@deals", name: `Link ${targets.indexOf(id)}`, type: "relation", target_database_id: id });
         for (const name of id === "@deals" || id === "@people" ? words : ["Status"]) {
