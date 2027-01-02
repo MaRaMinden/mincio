@@ -421,6 +421,46 @@ test("AI-11: trash_page is refused when it would trash a hidden sub-page, sub-da
   });
 });
 
+test("AI-11: move_page is refused when a hidden sub-page, sub-database or row would move along, without naming it; a hidden column does not stop it", async () => {
+  await withServer(async (w) => {
+    const { make, hidePage, hideProperty, send, refused, ok, s } = w;
+    const REFUSAL = "This page holds content you may not change; ask a person to move it.";
+    const target = await make.page("Target");
+    const withPage = await make.page("A");
+    await hidePage(await make.page("Zqdeep", await make.page("Between", withPage)));
+    const withDatabase = await make.page("B");
+    await hidePage(await make.database("Zqdatabase", withDatabase));
+    const withRow = await make.page("C");
+    const rowDatabase = await make.database("Rows", withRow);
+    await hidePage(await make.row(rowDatabase, "Zqrow"));
+    const before = stored(s);
+    for (const id of [withPage, withDatabase, withRow, rowDatabase]) assert.equal(await refused("move_page", { id, parent_id: target }), REFUSAL);
+    assert.equal(await refused("move_page", { id: rowDatabase, parent_id: null }), REFUSAL);
+    // A place that is not one gives the error it always gives, hidden content or not.
+    assert.match(await refused("move_page", { id: withPage, parent_id: UNKNOWN }), /does not exist/);
+    assert.match(await refused("move_page", { id: withPage, parent_id: withPage }), /under itself/);
+    // Where the page is already, nothing moves.
+    assert.match(await ok("move_page", { id: withPage, parent_id: null }), /^Moved \[A\]/);
+    assert.deepEqual(stored(s), before);
+
+    // A column is hidden by its own mark only and stays so wherever its database is.
+    const withColumn = await make.page("D");
+    const columnDatabase = await make.database("Columns", withColumn);
+    await hideProperty(await make.property(columnDatabase, "Zqcolumn"));
+    assert.match(await ok("move_page", { id: withColumn, parent_id: target }), /^Moved \[D\]/);
+    assert.match(await ok("move_page", { id: columnDatabase, parent_id: null }), /^Moved \[Columns\]/);
+    assert.doesNotMatch(await ok("read_page", { id: columnDatabase }), SECRET);
+    // A hidden sub-page that is already in the trash does not count.
+    const cleared = await make.page("E");
+    const gone = await make.page("Zqgone", cleared);
+    await hidePage(gone);
+    await send({ type: "page.delete", id: gone });
+    assert.match(await ok("move_page", { id: cleared, parent_id: target }), /^Moved \[E\]/);
+    // A person moves such a page as before.
+    await send({ type: "page.move", id: withPage, parentId: target });
+  });
+});
+
 test("AI-11: hiding one side of a relation removes only that column; the counterpart shows the links and an AI change to it changes them", async () => {
   await withServer(async ({ s, make, link, hideProperty, ok }) => {
     const [companies, people] = [await make.database("Companies"), await make.database("People")];
@@ -772,6 +812,8 @@ test("AI-11: every tool gives an AI the answers of a workspace in which the hidd
       const calls: [string, Record<string, unknown>][] = [];
       const add = (tool: string, ...inputs: Record<string, unknown>[]) => inputs.forEach((args) => calls.push([tool, args]));
 
+      const OVER_HIDDEN = ["@team", "@people", "@deals"];
+
       const reads = (ids: string[]) => {
         add("read_page", {}, { offset: 100_000 });
         for (const id of ids) {
@@ -798,7 +840,10 @@ test("AI-11: every tool gives an AI the answers of a workspace in which the hidd
         for (const more of [{ mode: "append" }, { mode: "replace_text", find: "zq" }, { mode: "replace_section", heading: "Plan" }]) add("edit_page", { id, markdown: "The new harbour plan.", ...more });
         add("update_row", { id, cells: {} }, { id, cells: { Name: "Renamed" } }, { id, cells: { Status: "Lost" } }, { id, cells: { Zqearly: "x" } }, { id: "@bolt", cells: { Contacts: [id] } }, { id: "@ben", cells: { Deals: [id] } });
         add("rename_page", { id, title: `Harbour ${targets.indexOf(id)}` });
-        add("move_page", { id, parent_id: "@free" }, { id, parent_id: null }, { id: "@notes", parent_id: id }, { id: "@team", parent_id: id }, { id: "@acme", parent_id: id }, { id, parent_id: id });
+        // A visible page over hidden content is not moved, which has its own test; to where it is already, or to a place that is refused, it gives the same answer.
+        if (!OVER_HIDDEN.includes(id)) add("move_page", { id, parent_id: "@free" });
+        if (id !== "@deals") add("move_page", { id, parent_id: null });
+        add("move_page", { id: "@notes", parent_id: id }, { id: "@team", parent_id: id }, { id: "@acme", parent_id: id }, { id, parent_id: id });
         add("create_database", { title: "New", parent_id: id }, { title: "Made", properties: [{ name: "Who", type: "relation", target_database_id: id }] });
         add("add_property", { database_id: id, name: "Added", type: "text" }, { database_id: "@deals", name: `Link ${targets.indexOf(id)}`, type: "relation", target_database_id: id });
         for (const name of id === "@deals" || id === "@people" ? words : ["Status"]) {
