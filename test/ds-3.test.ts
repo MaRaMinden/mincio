@@ -521,6 +521,34 @@ test("DS-3: a page body that cannot be read stops the export with an error that 
   assert.deepEqual(tree(w.out), before);
 });
 
+test("DS-3: a page nested so deeply that the system cannot hold its path stops the export before anything changes, and the error names it", async () => {
+  const w = await workspace();
+  w.page(1, "Old");
+  w.run();
+  w.send({ type: "page.delete", id: ID(1) });
+  // Every level adds a folder name of 251 or 252 bytes; Linux takes paths of up to 4095 bytes, macOS 1023.
+  const title = (n: number) => `${n} ${"x".repeat(300)}`;
+  for (let n = 2; n <= 21; n++) w.page(n, title(n), { parent: n === 2 ? null : n - 1 });
+  const before = tree(w.out);
+  let named: number | undefined;
+  assert.throws(
+    () => w.run(),
+    (error: Error) => {
+      named = Number(/"(\d+) x+ \(\w{8}\)\.md"/.exec(error.message)?.[1]);
+      return /too long/.test(error.message) && /nothing was changed/.test(error.message) && !error.message.includes("/");
+    },
+  );
+  assert.deepEqual(tree(w.out), before);
+  const fresh = join(tempDir("export"), "new");
+  assert.throws(() => w.run(fresh), /too long/);
+  assert.ok(!existsSync(fresh), "no folder was made");
+  // The page it names is the first that does not fit: without it, everything above it is exported.
+  assert.ok(named! > 2 && named! < 21, `${named}`);
+  w.send({ type: "page.delete", id: ID(named!) });
+  w.run();
+  assert.equal(Object.keys(markdownFiles(w.out)).length, named! - 2);
+});
+
 test("DS-3: cli export <dir> writes the export into a new folder and leaves the database as it is", async () => {
   const w = await seeded();
   w.run();
