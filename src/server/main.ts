@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { join } from "node:path";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
-import { createCollab } from "./collab.ts";
+import { catchUpLinks, createCollab } from "./collab.ts";
 import { loadConfig } from "./config.ts";
 import { createEvents } from "./events.ts";
 import { openDatabase } from "./db.ts";
@@ -26,6 +26,9 @@ try {
   console.error((error as Error).message);
   process.exit(1);
 }
+
+// PG-7: bodies saved by a version without backlinks.
+catchUpLinks(db, config.publicUrl);
 
 // DS-1: a backup every night, keeping the newest few.
 scheduleNightly(db, config.backupDir, config.backupKeep);

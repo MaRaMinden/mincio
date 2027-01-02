@@ -239,6 +239,18 @@ export function lookupTitles(db: DB, q: string, exclude?: string): TitleHit[] {
   return hits.sort((a, b) => rank(a) - rank(b) || compareTitles(a, b)).slice(0, 10);
 }
 
+/** PG-7: the untrashed pages and rows whose body links to a page, newest change first. */
+export function listBacklinks(db: DB, id: string): TitleHit[] {
+  return db
+    .prepare(
+      `select p.id, p.kind, p.title, parent.title as parentTitle from page_links l
+       join pages p on p.id = l.source_id
+       left join pages parent on parent.id = p.parent_id
+       where l.target_id = ? and p.deleted_at is null order by p.updated_at desc, p.id desc`,
+    )
+    .all(id) as TitleHit[];
+}
+
 /**
  * PG-4: what a link finds at a page ID. For a trashed page, `restoreId` is the root of
  * its trashed set (the page itself or the nearest ancestor deleted at the same moment),
@@ -472,6 +484,9 @@ function applyOne(db: DB, m: Mutation, userId: string): ChangeEvent[] {
         ).run(set, set);
         deleteImagesOf(db, set);
         events.push(...databaseChanged(...purgeDatabaseData(db, set)));
+        // PG-7: the links from and to the set's pages.
+        db.prepare("delete from page_links where source_id in (select value from json_each(?)) or target_id in (select value from json_each(?))").run(set, set);
+        db.prepare("delete from page_links_read where page_id in (select value from json_each(?))").run(set);
         db.prepare("delete from pages where id in (select value from json_each(?))").run(set);
         // CO-4: remember the ids, so a create sent again does not bring them back.
         db.prepare("insert into purged_pages (id) select value from json_each(?) where true on conflict (id) do nothing").run(set);

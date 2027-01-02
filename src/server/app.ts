@@ -18,7 +18,7 @@ import { createEvents, type ChangeEvent } from "./events.ts";
 import { mcpFetch } from "./mcp.ts";
 import { gitSha, VERSION } from "./version.ts";
 import { pageMarkdown, ReadError, searchBox } from "./read.ts";
-import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
+import { applyMutation, getRow, listBacklinks, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -214,6 +214,9 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     const status = pageStatus(db, c.req.param("id"));
     return status ? c.json(status) : c.json({ error: "Page not found" }, 404);
   });
+
+  // PG-7: the "Linked from" list of a page, row or database.
+  app.get("/api/pages/:id/backlinks", (c) => c.json(listBacklinks(db, c.req.param("id"))));
 
   // DB-1: a database's rows for the table, and a row for its page.
   app.get("/api/databases/:id/rows", (c) => {

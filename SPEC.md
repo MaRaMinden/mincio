@@ -22,7 +22,7 @@ v1 is done when the team runs its CRM and its working docs in mincio without fal
 
 | Area | In v1 | Out of v1 |
 | --- | --- | --- |
-| Pages | Page tree, collaborative Markdown editor, @-links to other pages, images, trash | Slash menu, Markdown file download, backlinks, tables inside pages, comments, page history, templates, public pages |
+| Pages | Page tree, collaborative Markdown editor, @-links to other pages, backlinks, images, trash | Slash menu, Markdown file download, tables inside pages, comments, page history, templates, public pages |
 | Databases | Table view; text, number, select, relation and date properties; filter, sort and saved views; each row opens as a page; columns can be reordered | More property types (text fields cover URLs, emails and phones), board and calendar views, formulas, rollups, database views embedded in a page, CSV import and export |
 | Collaboration | Real-time co-editing of pages with named cursors; open tables reload when someone else changes the database | Working through spotty connections (only if real use shows the need; prepared by CO-4), full offline mode, showing who is editing a cell, chat |
 | Accounts | Email and password (accounts created with a server command), optional Authentik sign-in (OIDC); every member can read and edit everything | Sign-up page, password reset by email, magic links, roles, guests, page permissions, multiple workspaces |
@@ -36,7 +36,7 @@ Every requirement has an ID, the milestone it belongs to and checks. Each check 
 
 | Area | Requirements |
 | --- | --- |
-| [Pages](docs/spec/pages.md) | PG-1 Page tree · PG-2 Editor elements · PG-3 Markdown input · PG-4 @-links · PG-5 Images · PG-6 Trash |
+| [Pages](docs/spec/pages.md) | PG-1 Page tree · PG-2 Editor elements · PG-3 Markdown input · PG-4 @-links · PG-5 Images · PG-6 Trash · PG-7 Backlinks |
 | [Databases](docs/spec/databases.md) | DB-1 Databases and rows · DB-2 Property types · DB-3 Two-sided relations · DB-4 Filters · DB-5 Sort and column order · DB-6 URL state and saved views · DB-7 Editing rows · DB-8 Date property |
 | [Collaboration](docs/spec/collaboration.md) | CO-1 Co-editing · CO-2 Short disconnects · CO-3 Live database updates · CO-4 Offline-ready design |
 | [Accounts and access](docs/spec/access.md) | AC-1 Password sign-in · AC-2 Authentik sign-in (OIDC) · AC-3 Access |

@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { displayTitle, type PageStatus, type TreePage } from "../shared/pages.ts";
 import { api, ApiError, type Me } from "./api.ts";
 import { useOffline } from "./connection.ts";
+import { Backlinks } from "./Backlinks.tsx";
 import { useBodyFocus } from "./bodyFocus.ts";
 import { enqueue } from "./mutations.ts";
 import { onDatabaseChange } from "./databases.ts";
@@ -114,6 +115,7 @@ function PageContent({ page, pages, me }: { page: TreePage; pages: TreePage[]; m
             <Editor pageId={page.id} user={me} navigate={(href) => navigate(href)} focus={bodyFocus} />
           </Suspense>
         )}
+        <Backlinks id={page.id} />
       </article>
     </>
   );

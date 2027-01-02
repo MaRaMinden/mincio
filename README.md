@@ -6,7 +6,7 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 
 **Features:**
 
-- **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page and a trash.
+- **Collaborative Pages** you write together in real time, with named cursors, images, @-links to any page, a "Linked from" list on every page and a trash.
 - **Databases** with text, number, select, date and relation properties, two-sided relations between databases, filters, sorting, saved views and a page for every row.
 - **Search** with Ctrl/Cmd+K over titles and page text.
 - **AI access, read-only by default.** AI apps that speak MCP can search and read pages and database rows, through OAuth sign-in or a personal API key. A key or app you explicitly allow to write can also create and change pages, rows (up to 100 at once) and databases with their columns and select options, and move them to the trash. What it changed shows "Edited by AI" until a person edits it. What it overwrites or merges cannot be restored: there is no page history.
@@ -26,7 +26,7 @@ A minimal collaboration tool for small teams working with AI assistants. It runs
 - **Offline work:** during a short disconnect you can keep typing in an open page; everything else needs a connection, and a page cannot be opened or reloaded offline.
 - **Import and export:** no CSV and no Markdown file download. AI apps and scripts can read pages as Markdown and add rows in bulk, and all data sits in one SQLite file.
 - **Databases:** tables only, with no board or calendar views, formulas or rollups, and no database views embedded in a page.
-- **Pages:** no tables inside a page, comments, templates or backlinks, and no attachments except PNG and JPEG images up to 5 MB.
+- **Pages:** no tables inside a page, comments or templates, and no attachments except PNG and JPEG images up to 5 MB.
 - **Search:** covers titles and page text, not database cells (filters do that), and matches words, not meaning.
 - **AI:** no built-in chat; you bring your own AI app.
 - **Accounts and email:** no sign-up page (accounts are created on the server or by OIDC sign-in), no password reset by email, no notifications or reminders; mincio sends no email. It has no two-factor sign-in of its own; an OIDC provider can add that.

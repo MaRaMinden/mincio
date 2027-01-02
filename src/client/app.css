@@ -183,6 +183,12 @@ button { font: inherit; }
   .page { padding: var(--space-6) var(--space-4) 64px; }
 }
 
+/* PG-7: "Linked from" below the body, or the table of a database. */
+.backlinks { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border-light); }
+.backlinks h2 { margin: 0 0 var(--space-2); font-size: var(--size-small); font-weight: 600; color: var(--text-muted); }
+.backlinks ul { list-style: none; margin: 0; padding: 0; }
+.backlinks li { padding: var(--space-1) 0; overflow-wrap: anywhere; }
+
 /* PG-6: the line after a delete, above dialogs and the phone sidebar. */
 .trashed-notice { position: fixed; z-index: 40; bottom: var(--space-4); left: var(--space-4); right: var(--space-4); display: flex; justify-content: center; pointer-events: none; }
 .trashed-notice p { pointer-events: auto; margin: 0; max-width: 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box); box-shadow: var(--shadow-menu); }

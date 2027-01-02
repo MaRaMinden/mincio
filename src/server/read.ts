@@ -7,7 +7,7 @@ import { compareTitles, displayTitle, type SearchResult } from "../shared/pages.
 import { BODY_FIELD } from "./collab.ts";
 import type { DB } from "./db.ts";
 import { listProperties } from "./databases.ts";
-import { getRow, listRows, lookupTitles, MutationError } from "./pages.ts";
+import { getRow, listBacklinks, listRows, lookupTitles, MutationError } from "./pages.ts";
 
 /**
  * AI-3, AI-5: pages as Markdown for AI apps and scripts, and the text search behind the
@@ -67,7 +67,7 @@ const linkLine = (p: { id: string; title: string; kind: Kind }) => `- ${pageLink
 
 /**
  * AI-3 `read_page`, complete and untruncated: YAML front matter, the body as Markdown, then
- * the sub-pages as links. Throws a ReadError for a page that does not exist or is in the trash.
+ * the sub-pages and the pages that link to it (PG-7) as links. Throws a ReadError for a page that does not exist or is in the trash.
  */
 export function pageMarkdown(db: DB, id: string): string {
   const page = db
@@ -95,7 +95,14 @@ export function pageMarkdown(db: DB, id: string): string {
   if (body) parts.push(body);
   const subPages = children(db, page.id);
   if (subPages.length) parts.push(`Sub-pages:\n\n${subPages.map(linkLine).join("\n")}`);
+  parts.push(...linkedFrom(db, page.id));
   return parts.join("\n\n");
+}
+
+/** PG-7: the "Linked from:" list of `read_page`, or nothing for a page without backlinks. */
+function linkedFrom(db: DB, id: string): string[] {
+  const links = listBacklinks(db, id);
+  return links.length ? [`Linked from:\n\n${links.map(linkLine).join("\n")}`] : [];
 }
 
 const q = JSON.stringify;

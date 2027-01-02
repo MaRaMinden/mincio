@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { displayTitle, type TreePage } from "../shared/pages.ts";
 import type { Me } from "./api.ts";
+import { Backlinks } from "./Backlinks.tsx";
 import { useRow } from "./databases.ts";
 import { useBodyFocus } from "./bodyFocus.ts";
 import { ancestors } from "./Sidebar.tsx";
@@ -49,6 +50,7 @@ export function RowPage({ id, me, pages }: { id: string; me: Me; pages: TreePage
         <Suspense fallback={null}>
           <Editor pageId={row.id} user={me} navigate={(href) => navigate(href)} focus={bodyFocus} />
         </Suspense>
+        <Backlinks id={row.id} />
       </article>
     </>
   );
