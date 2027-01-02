@@ -105,7 +105,7 @@ test("DB-1: the migration creates properties, cell_values, relations and views, 
     assert.doesNotMatch(sql, /on delete cascade/i, table);
   }
   const columns = (table: string) => (db.prepare(`pragma table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
-  assert.deepEqual(columns("properties"), ["id", "database_id", "name", "type", "position", "options"]);
+  assert.deepEqual(columns("properties"), ["id", "database_id", "name", "type", "position", "options", "hidden_from_ai"]);
   assert.deepEqual(columns("cell_values"), ["row_id", "property_id", "text_value", "number_value"]);
   assert.deepEqual(columns("relations"), ["row_id", "property_id", "target_row_id"]);
   assert.deepEqual(columns("views"), ["id", "database_id", "name", "filters", "sort"]);

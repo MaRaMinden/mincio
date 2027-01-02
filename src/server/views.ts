@@ -17,7 +17,7 @@ type ViewRow = { id: string; database_id: string; name: string; filters: string;
  */
 export function listViews(db: DB, databaseId: string): View[] | null {
   if (!db.prepare("select 1 from pages where id = ? and kind = 'database'").get(databaseId)) return null;
-  const properties = listProperties(db, databaseId);
+  const properties = listProperties(db, "person", databaseId);
   const rows = db.prepare("select id, database_id, name, filters, sort from views where database_id = ? order by rowid").all(databaseId) as ViewRow[];
   return rows.map((v) => {
     const filters = FiltersSchema.safeParse(JSON.parse(v.filters));
@@ -35,7 +35,7 @@ function requireView(db: DB, id: string): ViewRow {
 
 /** What a view may hold: filters and a sort that fit the database as it is now. */
 function requireFits(db: DB, databaseId: string, filters: Filter[], sort: Sort | null) {
-  const properties = listProperties(db, databaseId);
+  const properties = listProperties(db, "person", databaseId);
   for (const f of filters) {
     const error = filterError(properties, f);
     if (error) throw new MutationError(400, error);

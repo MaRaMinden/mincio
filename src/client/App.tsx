@@ -55,6 +55,8 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // PG-8: the drawing editor covers the app, which is out of reach until it closes.
+      if (document.getElementById("root")?.inert) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         e.stopPropagation();

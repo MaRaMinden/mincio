@@ -1,5 +1,6 @@
 import { getSchema, type JSONContent, type MarkdownLexerConfiguration, type MarkdownToken } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
+import { DRAWING_ALT, drawingPicture } from "./drawings.ts";
 import { elementExtensions } from "./elements.ts";
 import { IMAGE_URL } from "./files.ts";
 
@@ -64,6 +65,8 @@ function restrict(node: JSONContent): JSONContent[] {
     const alt = String(node.attrs?.alt ?? "");
     return alt ? [{ type: "text", text: alt }] : [];
   }
+  // PG-8: HTML inside Markdown is read in a browser, but Markdown never creates a drawing.
+  if (node.type === "drawing") return restrict({ type: "image", attrs: { src: drawingPicture(node.attrs), alt: DRAWING_ALT } });
   if (allowed) {
     if (!node.content) return [node];
     return [{ ...node, content: node.content.flatMap(restrict) }];
