@@ -25,7 +25,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 
 - unit: every HTML response carries the policy header.
 
-**SEC-3 · AI credentials** (M1). API keys are stored hashed. OAuth access tokens expire after a short time and are refreshed. Both can be revoked in the user's settings (AI-2). Page content returned to an AI is data. The tools only read, and only what the key's owner can see in the app, unless the user allowed that key or app to write (AI-6); even then an AI can only reach the workspace through the MCP tools, never through the app's own API, and cannot delete permanently.
+**SEC-3 · AI credentials** (M1). API keys are stored hashed. OAuth access tokens expire after a short time and are refreshed. Both can be revoked in the user's settings (AI-2). Page content returned to an AI is data. The tools only read, and only what the key's owner can see in the app and nobody has hidden from AI (AI-11), unless the user allowed that key or app to write (AI-6); even then an AI can only reach the workspace through the MCP tools, never through the app's own API, and cannot delete permanently.
 
 - unit: the API key table holds no plain-text key.
 
@@ -61,8 +61,8 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - **Front matter:** `id`, `title`, `kind`, `created_by` (the author's name, or `null`), `created`, `updated`, and `ai_edited_by` when an AI changed the page last (AI-6). Then a row has its cells and a database its properties and row count, as in `read_page`. There is no `parent`: the folder says it.
 - **Databases:** a database is a file and a folder like a page with sub-pages; the folder has one file per row. After its front matter, the file has the table of `query_database` (AI-3) with every row, sorted by title and then by id. Cells are never cut off, and rows and linked rows are links to their files.
 - **Links** to exported pages become relative, percent-encoded links to their files, in bodies (also full URLs of this instance; a query, such as a database's filters, is dropped), relation cells and lists. The text of a link in a cell or list is the page's title on one line, escaped so that no title breaks the link. Links to pages in the trash or deleted ones, links to other sites, and text that only looks like a link, such as in code blocks and text cells, stay as they are.
-- **Images** that exported pages show are `files/<id>.png` or `.jpg`, linked relatively. A missing image keeps its link.
-- **Everything is exported,** except the trash: trashing a page shows up as a deletion in the diff. Whoever can read the folder can read the whole workspace.
+- **Images** that exported pages show are `files/<id>.png` or `.jpg`, linked relatively. A missing image keeps its link. A drawing (PG-8) is exported as its picture.
+- **Everything is exported,** also what is hidden from AI (AI-11), except the trash: trashing a page shows up as a deletion in the diff. Whoever can read the folder can read the whole workspace.
 - **Deterministic:** two exports of an unchanged workspace are identical byte for byte, whatever the server's language and time zone: a fixed order everywhere, no export time or version in any file, `\n` line endings.
 - **What was there before:** `.mincio-export` in `<dir>` lists the files the export wrote. The next export removes those that are gone, and folders this leaves empty, and touches nothing else, such as a `.git` folder. It only accepts paths from that list that it could have written itself, and follows no symbolic link inside `<dir>`. If something it did not write is in the way of a file, a page body cannot be read, or a page is nested so deeply under long titles that the system cannot hold its path, it stops with an error that names it before anything in the folder changes. An export that stopped half-way is completed by the next one.
 - **Not included:** import, a download in the app, CSV, and running the export on a schedule; docs/deploy.md shows a cron job that commits it to git every week.
@@ -73,6 +73,7 @@ The targets assume a server with 2 vCPUs and 4 GB of RAM and up to 10 people wor
 - unit: two pages with the same title get two different file names; links between pages resolve to the right files. Pages that share `<id8>` in one folder get their full ids.
 - unit: titles with characters, lengths, starts or ends that a system refuses give safe names, and links to them resolve, also for a title with line breaks, backticks or `<`.
 - unit: links that do not lead to an exported page, and text that looks like a link, stay as they are; images are written once and only when used.
+- unit: what is hidden from AI is exported like everything else; a drawing is exported as its picture.
 - unit: the table and the folder of a database have every row, and long cells whole.
 - unit: a second export into the same folder removes the files of pages deleted since, and keeps `.git` and everything else it did not write.
 - unit: a changed `.mincio-export` cannot make it remove anything else, inside or outside the folder.

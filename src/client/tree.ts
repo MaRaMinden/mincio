@@ -30,6 +30,7 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
     // DB-2: properties and cells belong to a database's table, not to the tree.
     case "property.create":
     case "property.rename":
+    case "property.hideFromAi":
     case "property.delete":
     case "property.move":
     case "cell.set":
@@ -47,6 +48,9 @@ function applyLocal(pages: TreePage[], m: Mutation): TreePage[] {
     case "page.rename":
       // AI-6: a person's rename ends the AI marker.
       return pages.map((p) => (p.id === m.id ? { ...p, title: m.title, aiEditedBy: null } : p));
+    // AI-11: a page or database; a row is not in the tree.
+    case "page.hideFromAi":
+      return pages.map((p) => (p.id === m.id ? { ...p, hiddenFromAi: m.hidden } : p));
     case "page.move":
       return pages.map((p) => (p.id === m.id ? { ...p, parentId: m.parentId } : p));
     case "page.delete": {

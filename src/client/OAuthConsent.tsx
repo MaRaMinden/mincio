@@ -64,8 +64,8 @@ export function OAuthConsent() {
         {!verified && <span className="muted">{host ? " · " : ""}Unverified app: it chose this name itself.</span>}
       </p>
       <p>
-        wants <strong>read access</strong> to everything you can see in mincio: it can search and read pages and
-        databases.{" "}
+        wants <strong>read access</strong> to everything you can see in mincio, except what is hidden from AI: it
+        can search and read pages and databases.{" "}
         {asksWrite ? "It also asks to make changes." : "It cannot change anything."}
       </p>
       {asksWrite && (

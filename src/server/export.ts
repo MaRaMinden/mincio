@@ -1,9 +1,10 @@
 // DS-3: `cli export <dir>` writes the workspace into a folder as Markdown files, made for `git diff`:
 // the same data gives the same bytes. It reads through the functions of read_page and query_database (read.ts)
-// and writes everything there is: whoever can run it can read the database file, too.
+// and writes everything there is, also what is hidden from AI (AI-11): whoever can run it can read the database file, too.
 import type { JSONContent } from "@tiptap/core";
 import { type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { DRAWING_ALT, drawingPicture } from "../shared/drawings.ts";
 import { IMAGE_URL } from "../shared/files.ts";
 import { compareTitles, displayTitle } from "../shared/pages.ts";
 import { linkedPageId } from "./collab.ts";
@@ -114,7 +115,7 @@ function render(db: DB, origin: string): { files: Map<string, string>; images: M
     /** The relative link to a page's file, or null for a page that is not exported. */
     const pageUrl = (id: string | null) => (id !== null && paths.has(id) ? relative(`${paths.get(id)}.md`) : null);
     const link = (id: string, title: string) => `[${linkText(title)}](${pageUrl(id) ?? `/p/${id}`})`;
-    /** PG-4, PG-5: a body with its links and images made relative; what is not exported stays as it is. */
+    /** PG-4, PG-5, PG-8: a body with its links and images made relative; what is not exported stays as it is. */
     const relink = (node: JSONContent): JSONContent => {
       const next = { ...node };
       if (node.marks) {
@@ -123,12 +124,16 @@ function render(db: DB, origin: string): { files: Map<string, string>; images: M
           return url === null ? m : { ...m, attrs: { ...m.attrs, href: url } };
         });
       }
-      const image = node.type === "image" ? IMAGE_URL.exec(String(node.attrs?.src))?.[1] : undefined;
+      // PG-8: a saved drawing is its picture.
+      const src = node.type === "image" ? node.attrs?.src : node.type === "drawing" ? drawingPicture(node.attrs) : null;
+      const image = src ? IMAGE_URL.exec(String(src))?.[1] : undefined;
       const mime = image && mimeOf.get(image);
       if (image && mime) {
         const path = `files/${image}.${mime === "image/png" ? "png" : "jpg"}`;
         images.set(path, image);
-        next.attrs = { ...node.attrs, src: relative(path) };
+        const drawing = node.type === "drawing";
+        next.type = "image";
+        next.attrs = { ...(drawing ? { alt: DRAWING_ALT } : node.attrs), src: relative(path) };
       }
       if (node.content) next.content = node.content.map(relink);
       return next;
@@ -149,7 +154,7 @@ function render(db: DB, origin: string): { files: Map<string, string>; images: M
       `created: ${page.created_at}`,
       `updated: ${page.updated_at}`,
       ...(page.ai_edited_by === null ? [] : [`ai_edited_by: ${JSON.stringify(page.ai_edited_by)}`]),
-      ...(page.kind === "row" ? cellLines(rows.get(page.id)!, link) : page.kind === "database" ? databaseFrontMatter(db, page.id, link) : []),
+      ...(page.kind === "row" ? cellLines(rows.get(page.id)!, link) : page.kind === "database" ? databaseFrontMatter(db, "person", page.id, link) : []),
       "---",
     ];
     const parts = [front.join("\n")];

@@ -29,6 +29,7 @@
     },
     { "type": "codeBlock", "attrs": { "language": "ts" }, "content": [{ "type": "text", "text": "const a = 1;" }] },
     { "type": "horizontalRule" },
-    { "type": "image", "attrs": { "src": "/files/01900000-0000-7000-8000-000000000001", "alt": "A picture", "title": "Picture", "width": 320, "height": 200 } }
+    { "type": "image", "attrs": { "src": "/files/01900000-0000-7000-8000-000000000001", "alt": "A picture", "title": "Picture", "width": 320, "height": 200 } },
+    { "type": "drawing", "attrs": { "id": "01900000-0000-7000-8000-000000000002", "src": "/files/01900000-0000-7000-8000-000000000003", "scene": "{\"elements\":[]}" } }
   ]
 }

@@ -3,6 +3,8 @@ import crossws from "crossws/adapters/node";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import * as Y from "yjs";
+import { sceneLabels } from "../shared/drawings.ts";
+import { ELEMENTS_VERSION } from "../shared/elements.ts";
 import { IMAGE_URL } from "../shared/files.ts";
 import { pageIdFromUrl } from "../shared/pages.ts";
 import type { Auth } from "./auth.ts";
@@ -25,11 +27,12 @@ const SESSION_HEADER = "x-mincio-session";
 /** The Yjs field Tiptap's Collaboration extension keeps the page body in. */
 export const BODY_FIELD = "default";
 
-/** The text of a page body for search (SE-1): one line per block, formatting dropped. */
+/** The text of a page body for search (SE-1): one line per block and per text label of a drawing (PG-8), formatting dropped. */
 export function plainText(doc: Y.Doc): string {
   const lines: string[] = [];
   // Text blocks hold only inline content, so pushing a block's text after visiting it keeps document order.
   const walk = (node: Y.XmlElement | Y.XmlFragment) => {
+    if (node instanceof Y.XmlElement && node.nodeName === "drawing") lines.push(...sceneLabels(node.getAttribute("scene")));
     let text: string | null = null;
     for (const child of node.toArray()) {
       if (child instanceof Y.XmlText) {
@@ -44,14 +47,16 @@ export function plainText(doc: Y.Doc): string {
   return lines.join("\n");
 }
 
-/** PG-5: the ids of the images a page body shows, from the `src` of its image nodes. */
-export function imageIds(doc: Y.Doc): string[] {
+const imageId = (src: unknown) => IMAGE_URL.exec(String(src ?? ""))?.[1];
+
+/** The ids of the images a page body shows, from the `src` of its images (PG-5) and drawings (PG-8). */
+export function imageIds(doc: Y.Doc, elements = ["image", "drawing"]): string[] {
   const ids: string[] = [];
   const walk = (node: Y.XmlElement | Y.XmlFragment) => {
     for (const child of node.toArray()) {
       if (!(child instanceof Y.XmlElement)) continue;
-      const match = child.nodeName === "image" ? IMAGE_URL.exec(String(child.getAttribute("src") ?? "")) : null;
-      if (match) ids.push(match[1]);
+      const id = elements.includes(child.nodeName) ? imageId(child.getAttribute("src")) : undefined;
+      if (id) ids.push(id);
       walk(child);
     }
   };
@@ -162,6 +167,9 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       events?.emit({ type: "tree" });
     }, 200).unref();
   };
+  // PG-8: the pictures drawings got or had replaced since the last save; the body itself only says what they show then.
+  const newPictures = new WeakMap<Y.Doc, Set<string>>();
+  const notePicture = db.prepare("insert into drawing_pictures (page_id, file_id) values (?, ?) on conflict do nothing");
   const hocuspocus = new Hocuspocus({
     quiet: true,
     debounce: 2000,
@@ -171,6 +179,14 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
       if (!row) throw new Error(`Page ${documentName} does not exist.`);
       if (row.doc) Y.applyUpdate(document, row.doc);
       document.on("update", () => unsaved.add(document));
+      const pictures = new Set<string>();
+      newPictures.set(document, pictures);
+      document.getXmlFragment(BODY_FIELD).observeDeep((events) => {
+        for (const { target, keys } of events) {
+          const src = target instanceof Y.XmlElement && target.nodeName === "drawing" ? keys.get("src") : undefined;
+          if (src) for (const url of [src.oldValue, (target as Y.XmlElement).getAttribute("src")]) if (imageId(url)) pictures.add(imageId(url)!);
+        }
+      });
     },
     // PG-6: a page in the trash keeps its body: edits from a tab that still has it open, or comes back online, are dropped.
     async beforeHandleMessage({ documentName, connection }) {
@@ -187,13 +203,17 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
     async onStoreDocument({ documentName, document }) {
       if (!unsaved.has(document)) return;
       const now = new Date().toISOString();
+      const pictures = newPictures.get(document);
       const linksDiffer = db.transaction(() => {
         const saved = db
           .prepare("update pages set doc = ?, plain_text = ?, updated_at = ? where id = ?")
           .run(Buffer.from(Y.encodeStateAsUpdate(document)), plainText(document), now, documentName);
         // The page may have been deleted permanently while it was open.
-        return saved.changes > 0 && storeLinks(db, documentName, document, origin, now);
+        if (!saved.changes) return false;
+        for (const id of new Set([...imageIds(document, ["drawing"]), ...(pictures ?? [])])) notePicture.run(documentName, id);
+        return storeLinks(db, documentName, document, origin, now);
       })();
+      pictures?.clear();
       unsaved.delete(document);
       if (linksDiffer) emitLinksChanged();
     },
@@ -208,6 +228,9 @@ export function createCollab(db: DB, auth: Auth, config: Config, events?: Events
   const ws = crossws({
     hooks: {
       open(peer) {
+        // PG-2: a tab from before an element existed would delete it. Closed only now, so that the tab says it is offline.
+        const version = Number(new URL(peer.request.url, origin).searchParams.get("elements"));
+        if (!(version >= ELEMENTS_VERSION)) return peer.close(1008, "Reload this tab: mincio was updated");
         const connection = hocuspocus.handleConnection(peer.websocket as unknown as WebSocketLike, peer.request as Request);
         (peer as unknown as Peer).collab = connection;
         open.set(peer, peer.request.headers.get(SESSION_HEADER) ?? "");

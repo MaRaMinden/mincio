@@ -11,6 +11,7 @@ import { listProperties, loadLinks, mergeTarget } from "./databases.ts";
 import type { DB } from "./db.ts";
 import { applyEdit, readBlocks, replaceSection, replaceText } from "./edit.ts";
 import { databaseChanged, type ChangeEvent } from "./events.ts";
+import { isHidden, visibleChildren } from "./hidden.ts";
 import { applyMutation, MutationError, setAiMark } from "./pages.ts";
 import { markdownText, pageLink } from "./read.ts";
 
@@ -18,6 +19,8 @@ import { markdownText, pageLink } from "./read.ts";
  * AI-6: the write tools' logic. Every database change runs through applyMutation (CO-4), as the
  * credential's user and with the AI marker; page bodies change through Hocuspocus, so open editors
  * get the edit at once and merge it with what people type.
+ * AI-11: what is hidden from AI does not exist here. The tools check that for their errors, and applyMutation
+ * checks it again in the transaction that changes the data.
  */
 export type Writer = {
   db: DB;
@@ -41,6 +44,7 @@ const schema = getSchema(elementExtensions);
 type PageRecord = { id: string; kind: "page" | "database" | "row"; title: string; parent_id: string | null; deleted_at: string | null };
 
 function find(db: DB, id: string): PageRecord | undefined {
+  if (isHidden(db, id)) return undefined;
   return db.prepare("select id, kind, title, parent_id, deleted_at from pages where id = ?").get(id) as PageRecord | undefined;
 }
 
@@ -115,6 +119,8 @@ async function writeBody(w: Writer, page: PageRecord, edit: BodyEdit, converted?
   let changed = true;
   try {
     await connection.transact((doc) => {
+      // AI-11: opening the document took a moment; the page may have been hidden or trashed meanwhile.
+      live(w.db, page.id);
       const fragment = doc.getXmlFragment(BODY_FIELD);
       if (mode === "replace_text" || mode === "replace_section") {
         const blocks = readBlocks(fragment);
@@ -161,7 +167,7 @@ function unknownProperty(name: string, names: string[]): MutationError {
  * The mutations that set `cells` (property name -> value) on a row of `databaseId`. Validates every
  * value first, so a bad one changes nothing. "Name" is the title.
  */
-function cellMutations(db: DB, rowId: string, databaseId: string, cells: Cells, properties: Property[] = listProperties(db, databaseId)): Mutation[] {
+function cellMutations(db: DB, rowId: string, databaseId: string, cells: Cells, properties: Property[] = listProperties(db, "ai", databaseId)): Mutation[] {
   const out: Mutation[] = [];
   for (const [name, value] of Object.entries(cells)) {
     if (isTitleName(name)) {
@@ -201,18 +207,22 @@ function cellText(property: Property, value: unknown): string | null {
 /** DB-3: the links and unlinks that make a relation cell hold exactly `value` (a list of row ids of the target database). */
 function relationMutations(db: DB, rowId: string, databaseId: string, property: Property, value: unknown): Mutation[] {
   const target = property.relation!;
+  if (isHidden(db, target.targetDatabaseId)) throw new MutationError(400, `An AI cannot change the cells of ${property.name}; leave it out, or ask a person.`);
+  const current = (loadLinks(db, "ai", databaseId, [rowId]).get(rowId)?.[property.id] ?? []).map((l) => l.id);
+  // AI-11: the cell's links to hidden rows stay, whether `value` names them (as read_page does) or not.
+  const kept = current.filter((id) => isHidden(db, id));
   const ids = value === null || value === "" ? [] : value;
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
     throw new MutationError(400, `${property.name} links to rows of ${target.targetTitle}: send a list of their ids, or null to empty it.`);
   }
   for (const id of ids) {
+    if (kept.includes(id)) continue;
     const row = find(db, id);
     if (!row || row.kind !== "row" || row.parent_id !== target.targetDatabaseId || row.deleted_at) {
       throw new MutationError(400, `${id} is not a row of ${target.targetTitle}; use query_database on ${target.targetTitle} to find its rows.`);
     }
   }
-  const current = (loadLinks(db, databaseId, [rowId]).get(rowId)?.[property.id] ?? []).map((l) => l.id);
-  const wanted = [...new Set(ids as string[])];
+  const wanted = [...new Set([...(ids as string[]), ...kept])];
   return [
     ...wanted.filter((id) => !current.includes(id)).map((id): Mutation => ({ type: "relation.link", propertyId: property.id, rowId, targetRowId: id })),
     ...current.filter((id) => !wanted.includes(id)).map((id): Mutation => ({ type: "relation.unlink", propertyId: property.id, rowId, targetRowId: id })),
@@ -278,7 +288,7 @@ type CheckedRow = RowInput & { body: JSONContent[] | null };
  */
 async function insertRows(w: Writer, databaseId: string, rows: CheckedRow[], name: (error: MutationError, index: number) => MutationError, invalid?: MutationError) {
   const database = liveDatabase(w.db, databaseId);
-  const properties = listProperties(w.db, database.id);
+  const properties = listProperties(w.db, "ai", database.id);
   // Rows of one call can share a creation time, and the table then orders them by id (DB-5), so the ids ascend.
   const ids = rows.map(() => uuidv7()).sort();
   const rowOf: number[] = [];
@@ -414,8 +424,13 @@ function propertyMutation(db: DB, database: { id: string; title: string }, { nam
   return { type: "relation.create", id: uuidv7(), pairId: uuidv7(), databaseId: database.id, targetDatabaseId: target, name } satisfies Mutation;
 }
 
-/** What to do about the mutation's two refusals of a new property: a taken name, or a full database. */
-const propertyFix = (message: string) => (/already exists/.test(message) ? "choose another name" : "use an existing property, or ask a person to delete one");
+/** What to do about the mutation's refusals of a new property: a taken name (for a relation also in the target database), or a full database. */
+const propertyFix = (message: string) =>
+  message.startsWith("The counterpart column")
+    ? "rename this database, or ask a person to add the relation"
+    : / already exists$| is not available$/.test(message)
+      ? "choose another name"
+      : "use an existing property, or ask a person to delete one";
 
 export function createDatabase(w: Writer, input: { title: string; parent_id?: string | null; properties: PropertyInput[] }): string {
   const database = { id: uuidv7(), title: input.title };
@@ -434,13 +449,13 @@ export function addProperty(w: Writer, input: { database_id: string } & Property
   apply(w, [mutation], (message) => `${message}; ${propertyFix(message)}.`);
   const added = `Added ${quoted(input.name)} to ${link(w.db, database.id)}`;
   if (mutation.type !== "relation.create") return `${added}.`;
-  const pair = listProperties(w.db, mutation.targetDatabaseId).find((p) => p.id === mutation.pairId)!;
+  const pair = listProperties(w.db, "ai", mutation.targetDatabaseId).find((p) => p.id === mutation.pairId)!;
   return `${added}, with the counterpart ${quoted(pair.name)} in ${link(w.db, mutation.targetDatabaseId)}.`;
 }
 
 export function renameProperty(w: Writer, input: { database_id: string; name: string; new_name: string }): string {
   const database = liveDatabase(w.db, input.database_id);
-  const properties = listProperties(w.db, database.id);
+  const properties = listProperties(w.db, "ai", database.id);
   const property = findProperty(properties, input.name);
   if (!property) {
     if (isTitleName(input.name)) throw new MutationError(400, '"Name" is the title column and cannot be renamed; name one of the other properties.');
@@ -453,7 +468,7 @@ export function renameProperty(w: Writer, input: { database_id: string; name: st
 
 export function renameOption(w: Writer, input: { database_id: string; property: string; name: string; new_name: string }): string {
   const database = liveDatabase(w.db, input.database_id);
-  const properties = listProperties(w.db, database.id);
+  const properties = listProperties(w.db, "ai", database.id);
   const property = findProperty(properties, input.property);
   if (!property) throw unknownProperty(input.property, properties.map((p) => p.name));
   if (property.type !== "select") {
@@ -473,8 +488,8 @@ export function renameOption(w: Writer, input: { database_id: string; property: 
   }
   const to = input.new_name;
   const merged = mergeTarget(options, from, to);
-  // Trashed rows count too: their cells change, and they show it when they are restored.
-  const changed = from === to ? 0 : (w.db.prepare("select count(*) from cell_values where property_id = ? and text_value = ?").pluck().get(property.id, from) as number);
+  // Trashed rows count too: their cells change, and they show it when they are restored. AI-11: hidden rows change as well, but are not counted.
+  const changed = from === to ? 0 : (w.db.prepare(`select count(*) from cell_values c join pages p on p.id = c.row_id where c.property_id = ? and c.text_value = ? ${visibleChildren("ai", "p")}`).pluck().get(property.id, from) as number);
   apply(w, [{ type: "select.renameOption", propertyId: property.id, from, to }]);
   return `Renamed option ${quoted(from)} to ${quoted(merged ?? to)} in ${quoted(property.name)}${merged === undefined ? "" : ", merging the two"}; ${changed} ${changed === 1 ? "row" : "rows"} changed.`;
 }

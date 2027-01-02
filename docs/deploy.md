@@ -98,7 +98,7 @@ Check that the data is there before deleting anything. **Try this once** before 
 
 `export <dir>` writes the whole workspace as Markdown files, safe while mincio runs: one file per page and row, with images and working links between the files (DS-3 in the [spec](spec/quality.md)). It is a readable copy and a way out of mincio; restoring needs a [backup](#backups). Committed to git once a week, it also shows what changed: ask an AI to summarise `git diff HEAD~1`.
 
-**The export holds everything,** whoever wrote it and whatever it is about. Every person and every AI you give the folder or the git repository to can read all of it, also what was deleted from mincio later, because git keeps it. Push it only to a private repository.
+**The export holds everything,** whoever wrote it and whatever it is about, also what is hidden from AI in mincio. Every person and every AI you give the folder or the git repository to can read all of it, also what was deleted from mincio later, because git keeps it. Push it only to a private repository.
 
 Set it up once, as root, in the folder with `docker-compose.yml` (here `/opt/mincio`):
 

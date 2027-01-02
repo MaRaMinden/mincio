@@ -17,6 +17,7 @@ import {
   type PropertyType,
 } from "../shared/databases.ts";
 import { uuidv7 } from "../shared/uuid.ts";
+import { AiAccessItem, AiHiddenMark } from "./AiAccess.tsx";
 import { useRows } from "./databases.ts";
 import { Menu } from "./Menu.tsx";
 import { enqueue } from "./mutations.ts";
@@ -580,7 +581,7 @@ function OptionRow({ property, option }: { property: Property; option: { name: s
   );
 }
 
-/** A column header: the property's name, which opens its menu (rename, options, delete). */
+/** A column header: the property's name, which opens its menu (rename, options, hide from AI, delete). */
 export function PropertyHeader({ property, properties, databaseId }: { property: Property; properties: Property[]; databaseId: string }) {
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "options" | null>(null);
@@ -606,6 +607,7 @@ export function PropertyHeader({ property, properties, databaseId }: { property:
       <button type="button" className="th-button" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu(!menu)}>
         {property.name}
       </button>
+      <AiHiddenMark property={property} />
       {menu && (
         <Menu onClose={() => setMenu(false)}>
           <div className="menu-label muted">{property.name} · {property.relation ? `relation to ${displayTitle(property.relation.targetTitle)}` : TYPE_NAMES[property.type].toLowerCase()}</div>
@@ -613,6 +615,7 @@ export function PropertyHeader({ property, properties, databaseId }: { property:
           {index < properties.length - 1 && <button type="button" role="menuitem" onClick={() => move(1)}>Move right<span aria-hidden> →</span></button>}
           <button type="button" role="menuitem" onClick={() => setDialog("rename")}>Rename</button>
           {property.type === "select" && <button type="button" role="menuitem" onClick={() => setDialog("options")}>Edit options</button>}
+          <AiAccessItem property={property} />
           <button type="button" role="menuitem" className="danger" onClick={remove}>Delete property</button>
         </Menu>
       )}

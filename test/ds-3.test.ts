@@ -359,6 +359,47 @@ test("DS-3: images of exported pages are written once with the ending of their t
   assert.ok(files[`A (${short(1)})/B (${short(2)}).md`]!.includes(`![](../files/${ID(200)}.png)\n\n![](../files/${ID(201)}.jpg)`));
 });
 
+test("DS-3: pages, databases, rows and columns hidden from AI are exported like the others", async () => {
+  const w = await workspace();
+  w.page(1, "Team", { body: `See [Pay](/p/${ID(2)}).` });
+  w.page(2, "Pay", { parent: 1, body: "Secret text" });
+  w.database(3, "Deals");
+  w.database(4, "People");
+  w.send({ type: "property.create", id: ID(5), databaseId: ID(3), name: "Phone", propertyType: "text" });
+  w.send({ type: "relation.create", id: ID(6), pairId: ID(7), databaseId: ID(3), targetDatabaseId: ID(4), name: "Contacts" });
+  w.row(8, 3, "Acme");
+  w.row(9, 4, "Ada");
+  w.send({ type: "cell.set", rowId: ID(8), propertyId: ID(5), value: "555" });
+  w.send({ type: "relation.link", propertyId: ID(6), rowId: ID(8), targetRowId: ID(9) });
+  w.run();
+  const visible = tree(w.out);
+  for (const n of [2, 4, 8]) w.send({ type: "page.hideFromAi", id: ID(n), hidden: true });
+  w.send({ type: "property.hideFromAi", id: ID(5), hidden: true });
+  w.run();
+  assert.deepEqual(tree(w.out), visible);
+  const all = Object.values(visible).join("\n");
+  for (const text of ["Secret text", '"Phone":', "555", "[Ada]", "[Pay]", "target:"]) assert.ok(all.includes(text), text);
+});
+
+test("DS-3: a drawing is exported as its picture; one that was never saved is left out", async () => {
+  const w = await workspace();
+  storeFile(w.db, ID(200), PNG, "image/png", w.userId);
+  w.page(1, "Parent");
+  w.page(2, "Plan", { parent: 1 });
+  const scene = JSON.stringify({ elements: [{ type: "text", id: "t", text: "Label" }] });
+  const drawing = (n: number, src: string | null) => ({ type: "drawing", attrs: { id: ID(n), src, scene } });
+  const doc = prosemirrorJSONToYDoc(
+    schema,
+    { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Before" }] }, drawing(20, `/files/${ID(200)}`), drawing(21, null), drawing(22, `/files/${ID(299)}`)] },
+    "default",
+  );
+  w.db.prepare("update pages set doc = ? where id = ?").run(Buffer.from(Y.encodeStateAsUpdate(doc)), ID(2));
+  assert.deepEqual(w.run(), { pages: 2, images: 1 });
+  const files = tree(w.out);
+  assert.equal(files[`files/${ID(200)}.png`], PNG.toString("hex"));
+  assert.ok(files[`Parent (${short(1)})/Plan (${short(2)}).md`]!.endsWith(`---\n\nBefore\n\n![Drawing](../files/${ID(200)}.png)\n\n\n\n![Drawing](/files/${ID(299)})\n`), "as in read_page, an empty drawing leaves only blank lines");
+});
+
 test("DS-3: a database's table holds every row and whole cells, sorted by title and then by id", async () => {
   const w = await workspace();
   w.database(1, "Big");

@@ -69,7 +69,7 @@ test("PG-2: a stored document with every element, mark and attribute loads into 
     nodes.add(node.type.name);
     for (const mark of node.marks) marks.add(mark.type.name);
   });
-  const extend = "add it to test/fixtures/pg-2-elements.json";
+  const extend = "add it to test/fixtures/pg-2-elements.json and raise ELEMENTS_VERSION";
   assert.deepEqual([...nodes].sort(), Object.keys(schema.nodes).sort(), `a new element: ${extend}`);
   assert.deepEqual([...marks].sort(), Object.keys(schema.marks).sort(), `a new mark: ${extend}`);
 });
