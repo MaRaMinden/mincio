@@ -204,16 +204,19 @@ function isTooLong(path: string): boolean {
   return false;
 }
 
+/** Stops the export, before it changes anything, if one of these paths is too long; it names the page nearest to the top. */
+function refuseTooLong(dir: string, paths: Iterable<string>) {
+  const tooLong = [...paths].filter((path) => isTooLong(join(dir, path))).sort((a, b) => a.length - b.length)[0];
+  if (tooLong) throw new Error(`The path of "${posix.basename(tooLong)}" is too long for this system; nothing was changed. Shorten its title or the titles above it, or export into a folder with a shorter path.`);
+}
+
 /**
  * Makes `dir` hold exactly `paths` of what exports wrote there. Files of an earlier export that are gone are removed;
  * nothing else is touched, no link is followed, and a file in the way that is not ours stops it before anything changes.
  * The manifest first names the old and the new files, so an export that stops half-way is finished by the next one.
  */
 function writeFiles(dir: string, paths: string[], read: (path: string) => string | Buffer) {
-  const tooLong = paths.filter((path) => isTooLong(join(dir, path))).sort((a, b) => a.length - b.length)[0];
-  if (tooLong) {
-    throw new Error(`The path of "${posix.basename(tooLong)}" is too long for this system; nothing was changed. Shorten the titles above it, move it further up, or export into a folder with a shorter path.`);
-  }
+  refuseTooLong(dir, [...paths, `${MANIFEST}.tmp`]);
   mkdirSync(dir, { recursive: true });
   // What is there, by the exact name: on a disk that ignores case, a page renamed from "a" to "A" is not in its own way.
   const listed = new Map<string, Map<string, Dirent>>();
@@ -225,6 +228,7 @@ function writeFiles(dir: string, paths: string[], read: (path: string) => string
   };
 
   const old = readManifest(dir);
+  refuseTooLong(dir, old); // written when the folder had a shorter path
   for (const path of paths) {
     const file = entryAt(path);
     const inTheWay = foldersOf(path).find((folder) => entryAt(folder)?.isDirectory() === false) ?? (file && !(file.isFile() && old.has(path)) ? path : undefined);

@@ -549,6 +549,25 @@ test("DS-3: a page nested so deeply that the system cannot hold its path stops t
   assert.equal(Object.keys(markdownFiles(w.out)).length, named! - 2);
 });
 
+test("DS-3: a page that is gone, but whose old file the system cannot reach by the folder's longer path, stops the export before anything changes", async () => {
+  const w = await workspace();
+  w.page(1, "Gone");
+  for (let n = 2; n <= 16; n++) w.page(n, `${n} ${"x".repeat(300)}`, { parent: n === 2 ? null : n - 1 });
+  const long = join(tempDir("export"), "y".repeat(200), "z".repeat(200));
+  mkdirSync(long, { recursive: true });
+  const short = join(tempDir("export"), "s");
+  symlinkSync(long, short);
+  w.run(short);
+  const before = tree(short);
+  w.send({ type: "page.delete", id: ID(16) });
+  w.send({ type: "page.delete", id: ID(1) });
+  w.page(17, "New");
+  assert.throws(() => w.run(long), /^Error: The path of "16 x+ \(\w{8}\)\.md" is too long .*nothing was changed\..* folder with a shorter path\.$/);
+  assert.deepEqual(tree(short), before);
+  w.run(short);
+  assert.equal(Object.keys(markdownFiles(short)).length, 15);
+});
+
 test("DS-3: cli export <dir> writes the export into a new folder and leaves the database as it is", async () => {
   const w = await seeded();
   w.run();
