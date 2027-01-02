@@ -63,6 +63,7 @@ export function Settings() {
       <ConnectAi newKey={newKey} />
       <ApiKeys created={newKey} setCreated={setNewKey} />
       <ConnectedApps />
+      <HiddenFromAi />
       {/* AGPL-3.0 §13: people using mincio over the network can get its source. */}
       <p className="muted hint">
         mincio is open source (AGPL-3.0). <a href="https://github.com/MaRaMinden/mincio" target="_blank" rel="noopener noreferrer">Source</a>
@@ -213,6 +214,22 @@ function ApiKeys({ created, setCreated }: { created: string | null; setCreated: 
   );
 }
 
+// AI-11: what hiding does, and what it does not cover.
+function HiddenFromAi() {
+  return (
+    <section className="settings-form" aria-labelledby="hidden-heading">
+      <h2 id="hidden-heading">Hidden from AI</h2>
+      <p className="muted hint">
+        Every page, database and row has a “Hide from AI” switch under its title, and every column has it in its menu. No key or app can then find, read or change it, or anything under it.
+      </p>
+      <p className="muted hint">
+        Mentions elsewhere are not covered: links in visible pages keep a hidden page’s title, a visible relation column still shows the titles of hidden rows (hide that column too),
+        and text copied to a visible page can be read. Nor is an AI that works in your browser, or what an AI read before.
+      </p>
+    </section>
+  );
+}
+
 type Consent = { id: string; clientId: string; scopes: string[] | string };
 
 // AI-2: the AI apps the user approved through OAuth; revoking ends their access on the next request.
@@ -249,7 +266,7 @@ function ConnectedApps() {
   return (
     <section className="settings-form" aria-labelledby="apps-heading">
       <h2 id="apps-heading">Connected apps</h2>
-      <p className="muted hint">AI apps you approved with “Allow”. They can read what you can see; those you also allowed changes can write.</p>
+      <p className="muted hint">AI apps you approved with “Allow”. They can read what you can see, except what is hidden from AI; those you also allowed changes can write.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {apps?.length === 0 && <p className="muted">No apps connected yet</p>}
       <ul className="key-list" aria-label="Connected apps">

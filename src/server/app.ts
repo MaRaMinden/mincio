@@ -15,10 +15,11 @@ import { readFile, storeFile } from "./files.ts";
 import { createCollab } from "./collab.ts";
 import { sessionCheck } from "./sessions.ts";
 import { createEvents, type ChangeEvent } from "./events.ts";
+import type { Reader } from "./hidden.ts";
 import { mcpFetch } from "./mcp.ts";
 import { gitSha, VERSION } from "./version.ts";
 import { pageMarkdown, ReadError, searchBox } from "./read.ts";
-import { applyMutation, getRow, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
+import { applyMutation, getRow, listBacklinks, listRows, listTrash, listTree, lookupTitles, MutationError, pageStatus } from "./pages.ts";
 
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -35,6 +36,8 @@ type Env = {
   Variables: {
     user: User;
     sessionId: string | null;
+    /** AI-11: an API key on an /api route is an AI: it gets nothing that is hidden from AI. */
+    reader: Reader;
   };
 };
 
@@ -168,6 +171,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     if (principal?.via !== "session" && !(keyAllowed && principal?.via === "api-key")) return c.json({ error: "Not signed in" }, 401);
     c.set("user", principal.user);
     c.set("sessionId", principal.sessionId);
+    c.set("reader", principal.via === "session" ? "person" : "ai");
     await next();
   });
 
@@ -201,11 +205,11 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
 
   // PG-4: what a link to a page finds: open, in the trash (with what to restore), or gone.
   app.get("/api/pages/:id", (c) => {
-    // AI-5: `<id>.md` is the page as Markdown, the complete read_page output.
+    // AI-5: `<id>.md` is the page as Markdown, the complete read_page output (for a session with what is hidden from AI, AI-11).
     const markdownId = c.req.param("id").match(/^(.+)\.md$/)?.[1];
     if (markdownId) {
       try {
-        return c.body(pageMarkdown(db, markdownId), 200, { "Content-Type": "text/markdown; charset=utf-8" });
+        return c.body(pageMarkdown(db, markdownId, c.get("reader")), 200, { "Content-Type": "text/markdown; charset=utf-8" });
       } catch (error) {
         if (error instanceof ReadError) return c.json({ error: error.message }, error.status);
         throw error;
@@ -214,6 +218,9 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     const status = pageStatus(db, c.req.param("id"));
     return status ? c.json(status) : c.json({ error: "Page not found" }, 404);
   });
+
+  // PG-7: the "Linked from" list of a page, row or database.
+  app.get("/api/pages/:id/backlinks", (c) => c.json(listBacklinks(db, "person", c.req.param("id"))));
 
   // DB-1: a database's rows for the table, and a row for its page.
   app.get("/api/databases/:id/rows", (c) => {
@@ -270,7 +277,7 @@ export function createApp(db: DB, auth: Auth, config: Config, clientDir?: string
     return views ? c.json(views) : c.json({ error: "Database not found" }, 404);
   });
   app.get("/api/rows/:id", (c) => {
-    const row = getRow(db, c.req.param("id"));
+    const row = getRow(db, "person", c.req.param("id"));
     return row ? c.json(row) : c.json({ error: "Row not found" }, 404);
   });
 

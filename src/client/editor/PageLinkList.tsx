@@ -1,13 +1,7 @@
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
-import { displayTitle, type TitleHit } from "../../shared/pages.ts";
+import { displayTitle, hitContext, type TitleHit } from "../../shared/pages.ts";
 
 export type PageLinkListHandle = { onKeyDown: (event: KeyboardEvent) => boolean };
-
-/** What follows a hit's title: " · Team" for a page under Team, " · row in Contacts" for a row. */
-export function hitContext(hit: TitleHit): string {
-  if (!hit.parentTitle && hit.parentTitle !== "") return "";
-  return hit.kind === "row" ? `row in ${displayTitle(hit.parentTitle)}` : displayTitle(hit.parentTitle);
-}
 
 /** PG-4: the popup that opens when you type @: up to 10 matching pages and rows. */
 export function PageLinkList({
